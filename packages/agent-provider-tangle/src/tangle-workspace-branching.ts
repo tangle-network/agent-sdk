@@ -502,12 +502,7 @@ export function createTangleWorkspaceBranching(
         true
       );
     }
-    const outcome =
-      result &&
-      result.snapshotId === known.snapshotId &&
-      (result.outcome === "deleted" || result.outcome === "already_absent")
-        ? result.outcome
-        : "unknown";
+    const outcome = snapshotDeleteOutcome(result, known.snapshotId);
     if (outcome !== "deleted" && outcome !== "already_absent") {
       return cleanupUnknown(
         request,
@@ -1424,6 +1419,25 @@ function forkLookupUnknown(
     message: boundedString(message, "Tangle fork lookup error"),
     retryable,
   });
+}
+
+/**
+ * What a Sandbox snapshot delete of a snapshot this handle just listed did. Sandbox answers 200 for
+ * "deleted, or already absent" and says which only when its controller can attest it; an explicit
+ * `unknown` declines to say which and never means the snapshot remains, since the controller
+ * tombstones it and refuses every later restore. The listing is the witness the controller lacked,
+ * so the delete removed it. Read as `unknown` on real-work-benchmark-20261129b, such a delete left
+ * Runtime naming the removed checkpoint as its restore point, and a reopen's create from it was
+ * refused "Snapshot not found". A body that names no outcome stays unknown.
+ */
+function snapshotDeleteOutcome(
+  result: SandboxSnapshotDeleteAcknowledgementLike | undefined,
+  snapshotId: string
+): "deleted" | "already_absent" | "unknown" {
+  if (!result || result.snapshotId !== snapshotId) return "unknown";
+  if (result.outcome === "deleted" || result.outcome === "already_absent")
+    return result.outcome;
+  return result.response?.attestation?.outcome === "unknown" ? "deleted" : "unknown";
 }
 
 function cleanupDeleted(

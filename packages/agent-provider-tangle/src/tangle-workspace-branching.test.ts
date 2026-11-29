@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
-import { SandboxInstance } from "@tangle-network/sandbox";
+import { createServer } from "node:http";
+import { describe, expect, it, onTestFinished } from "vitest";
+import { Sandbox, SandboxInstance } from "@tangle-network/sandbox";
 import {
   canonicalCandidateDigest,
   confidentialExecutionRequestDigest,
@@ -825,6 +826,65 @@ describe("Tangle workspace branching", () => {
       status: "already_absent",
     });
   });
+
+  // real-work-benchmark-20261129b, 20:37:58Z: Sandbox removed a checkpoint and answered 200 with
+  // outcome `unknown`, because its controller could not attest whether this call or an earlier one
+  // removed it. This handle answered `unknown`, Runtime went on naming the removed checkpoint as its
+  // restore point, and the reopen's create from it was refused with HTTP 404 "Snapshot not found".
+  // A 200 that names no outcome says nothing about the delete and stays unknown.
+  it.each([
+    ["an explicit unknown outcome", { outcome: "unknown" }, "deleted"],
+    ["no outcome", {}, "unknown"],
+  ] as const)(
+    "reads a 200 delete whose body carries %s, through the Sandbox SDK",
+    async (_body, outcome, expected) => {
+      const deletes: string[] = [];
+      const peer = createServer((request, response) => {
+        if (request.method !== "DELETE") {
+          response.writeHead(404, { "content-type": "application/json" });
+          response.end(JSON.stringify({ error: "not served by this peer" }));
+          return;
+        }
+        deletes.push(request.url ?? "");
+        response.writeHead(200, { "content-type": "application/json" });
+        // The Sandbox API's own 200 body (products/sandbox/api sandbox-snapshots.ts).
+        response.end(JSON.stringify({ success: true, snapshotId: "listed", ...outcome, reclaim: "pending" }));
+      });
+      await new Promise<void>((resolve) => peer.listen(0, "127.0.0.1", resolve));
+      onTestFinished(() => new Promise<void>((resolve) => peer.close(() => resolve())));
+      const address = peer.address();
+      if (!address || typeof address === "string") throw new Error("peer did not bind");
+      const sdkBox = new SandboxInstance(
+        new Sandbox({ baseUrl: `http://127.0.0.1:${address.port}`, apiKey: "local-peer-only" }),
+        { id: sourceEnvironmentId, status: "running", createdAt: new Date(0) }
+      );
+      const { box, client } = createFakeSandbox();
+      const operations = createTangleWorkspaceBranching({
+        box: { ...box, deleteSnapshot: (snapshotId) => sdkBox.deleteSnapshot(snapshotId) },
+        client,
+        provider,
+      });
+      const checkpoint = await operations!.checkpoint(checkpointRequest());
+      if (checkpoint.status !== "created")
+        throw new Error("checkpoint setup failed");
+      const material = {
+        kind: "checkpoint" as const,
+        targetId: checkpoint.checkpoint.checkpointId,
+        provider,
+      };
+      const cleanup: WorkspaceCleanupRequest & { kind: "checkpoint" } = {
+        ...material,
+        operationId: `cleanup-200-${expected}`,
+        requestDigest: workspaceCleanupRequestDigest(material),
+      };
+      await expect(operations!.deleteCheckpoint(cleanup)).resolves.toMatchObject({
+        status: expected,
+      });
+      expect(deletes).toEqual([
+        expect.stringContaining(`/sandboxes/${sourceEnvironmentId}/snapshots/`),
+      ]);
+    }
+  );
 
   it("uses the reconstructed fork child for replay cleanup", async () => {
     const { box, client } = createFakeSandbox();

@@ -273,6 +273,12 @@ export interface SandboxSnapshotInfoLike {
 export interface SandboxSnapshotDeleteAcknowledgementLike {
   snapshotId: string;
   outcome: "deleted" | "already_absent" | "unknown";
+  /** What the 2xx body itself said; `outcome` folds a missing field and an explicit `unknown`. */
+  response?: {
+    attestation?: {
+      outcome?: "deleted" | "already_absent" | "unknown" | "missing" | "unrecognized";
+    };
+  };
 }
 
 /** Result returned by the SDK's durable operation lookup route. */
