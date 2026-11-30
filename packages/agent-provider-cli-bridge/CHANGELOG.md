@@ -1,5 +1,11 @@
 # @tangle-network/agent-provider-cli-bridge
 
+## 2.0.20
+
+### Patch Changes
+
+- 536cd7e: Preserve Bridge tool completions and errors as canonical retained tool parts, with the original arguments when available.
+
 ## 2.0.19
 
 ### Patch Changes
