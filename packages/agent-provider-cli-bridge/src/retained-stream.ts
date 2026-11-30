@@ -2,7 +2,6 @@ import type {
   MessagePartUpdatedEvent,
   TextPart,
   TokenUsage,
-  ToolPart,
 } from "@tangle-network/agent-interface";
 import type {
   AgentEnvironmentEvent,
@@ -17,6 +16,7 @@ import {
   retainedCanonicalEvent,
 } from "./retained-canonical-event.js";
 import { detachCliBridgeReader } from "./retained-control.js";
+import { createRetainedToolParts } from "./retained-tool-parts.js";
 import type { CliBridgeProviderOptions } from "./provider-options.js";
 import type { CliBridgeRunSnapshot } from "./retained-run-state.js";
 import type { CliBridgeResponse, CliBridgeTransport } from "./transport.js";
@@ -34,6 +34,7 @@ import {
   responseIdentityFromOpenAi,
   safeJson,
   toolCallsFromDelta,
+  toolResultsFromDelta,
   usageFromOpenAi,
 } from "./wire.js";
 
@@ -72,7 +73,7 @@ export async function* streamCliBridgeTurn(
   let text = "";
   const sessionId = turn.sessionId ?? runId;
   const messageId = turn.turnId ?? `${sessionId}:assistant`;
-  const emittedToolCalls = new Set<string>();
+  const toolParts = createRetainedToolParts(sessionId, messageId);
   let completed = false;
   let observedModelRequests = 0;
   let modelRequestsKnown = false;
@@ -235,33 +236,12 @@ export async function* streamCliBridgeTurn(
         normalized,
       });
     }
-    for (const toolCall of toolCallDeltas) {
-      const callId = toolCall.id ?? `${messageId}:tool:${toolCall.index}`;
-      if (!toolCall.name || emittedToolCalls.has(callId)) continue;
-      emittedToolCalls.add(callId);
-      const part: ToolPart = {
-        id: callId,
-        sessionID: sessionId,
-        messageID: messageId,
-        type: "tool",
-        callID: callId,
-        tool: toolCall.name,
-        state: { status: "pending", input: {} },
-      };
-      const normalized: MessagePartUpdatedEvent = {
-        type: "message.part.updated",
-        part,
-      };
-      frameEvents.push({
-        type: "message.part.updated",
-        data: { part },
-        normalized,
-      });
-    }
+    frameEvents.push(...toolParts.calls(toolCallDeltas));
     if (toolCallDeltas.length > 0) textBoundaryPending = true;
     if (responseIdentity?.provider_models && !frameEvents.some(event => event.data.provider_models !== undefined)) {
       frameEvents.push({ type: "raw", data: identityData, providerEvent: parsed });
     }
+    frameEvents.push(...toolParts.results(toolResultsFromDelta(delta)));
     if (choice?.finish_reason) {
       terminalFrameSeen = true;
       if (choice.finish_reason === "error") {
