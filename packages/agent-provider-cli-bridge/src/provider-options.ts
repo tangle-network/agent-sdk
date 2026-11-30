@@ -20,6 +20,13 @@ export type CliBridgeExecution =
         allow?: string[];
       };
       timeoutMs?: number;
+      /**
+       * How long a turn may wait for a host executor slot before cli-bridge answers
+       * `executor_saturated` (HTTP 429). cli-bridge caps it at its own ceiling,
+       * `BRIDGE_HOST_MAX_ACQUIRE_DEADLINE_MS`; without it a turn waits the Bridge
+       * default, `BRIDGE_HOST_ACQUIRE_DEADLINE_MS`.
+       */
+      acquireTimeoutMs?: number;
     }
   | {
       kind: "sandbox";

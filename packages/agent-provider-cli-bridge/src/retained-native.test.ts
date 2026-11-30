@@ -773,7 +773,7 @@ describe("cli-bridge native retained sessions", () => {
     const provider = createCliBridgeProvider({
       baseUrl,
       defaultModel: model,
-      defaultExecution: { kind: "host", jail: { mode: "fs-jail" } },
+      defaultExecution: { kind: "host", jail: { mode: "fs-jail" }, acquireTimeoutMs: 900_000 },
       capabilities: defaultCliBridgeCapabilities("pi"),
       fetch: createNativeFetch(requests),
     });
@@ -802,7 +802,7 @@ describe("cli-bridge native retained sessions", () => {
       model,
       interaction_policy: "interactive",
       cwd: "",
-      execution: { kind: "host", jail: { mode: "fs-jail" } },
+      execution: { kind: "host", jail: { mode: "fs-jail" }, acquireTimeoutMs: 900_000 },
       env: { BRIDGE_TEST_MODE: "retained" },
       metadata: { source: "focused-test" },
       provider_options: { route: "native" },
