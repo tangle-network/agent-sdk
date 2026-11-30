@@ -353,21 +353,41 @@ function dataFromFrame(frame: string): CliBridgeSseFrame | undefined {
 
 export function toolCallsFromDelta(
   value: unknown,
-): Array<{ id?: string; index: number; name?: string }> {
+): Array<{ id?: string; index: number; name?: string; arguments?: string }> {
   if (!value || typeof value !== "object") return [];
   const calls = (value as Record<string, unknown>).tool_calls;
   if (!Array.isArray(calls)) return [];
   return calls.flatMap((call, position) => {
     if (!call || typeof call !== "object") return [];
     const record = call as Record<string, unknown>;
-    const fn = record.function;
-    const name =
-      fn && typeof fn === "object" && typeof (fn as Record<string, unknown>).name === "string"
-        ? ((fn as Record<string, unknown>).name as string)
-        : undefined;
+    const fn = providerUsageFromOpenAi(record.function);
+    const name = typeof fn?.name === "string" ? fn.name : undefined;
+    const args = typeof fn?.arguments === "string" ? fn.arguments : undefined;
     const index = nonNegativeSafeInteger(record.index) ?? position;
     const id = typeof record.id === "string" ? record.id : undefined;
-    return [{ ...(id ? { id } : {}), index, ...(name ? { name } : {}) }];
+    return [{ ...(id ? { id } : {}), index, ...(name ? { name } : {}), ...(args === undefined ? {} : { arguments: args }) }];
+  });
+}
+
+export function toolResultsFromDelta(value: unknown): Array<{
+  id: string;
+  name: string;
+  status: "completed" | "error";
+  output?: string;
+  error?: string;
+}> {
+  const results = providerUsageFromOpenAi(value)?.tool_results;
+  if (!Array.isArray(results)) return [];
+  return results.flatMap((entry) => {
+    const result = providerUsageFromOpenAi(entry);
+    if (!result) return [];
+    const { id, name, status, output, error } = result;
+    if (typeof id !== "string" || !id || typeof name !== "string" || !name ||
+      (status !== "completed" && status !== "error")) return [];
+    return [{ id, name, status,
+      ...(typeof output === "string" ? { output } : {}),
+      ...(typeof error === "string" ? { error } : {}),
+    }];
   });
 }
 

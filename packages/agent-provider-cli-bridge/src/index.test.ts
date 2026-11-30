@@ -1404,6 +1404,41 @@ describe("createCliBridgeProvider", () => {
     expect(called).toBe(false);
   });
 
+  it("retains completed and failed native tool outcomes from the one-shot Bridge stream", async () => {
+    const result = { id: "read", name: "read_file", status: "completed", output: "exact contents" };
+    const frames = [
+      { tool_calls: [{ index: 0, id: "read", function: { name: "read_file", arguments: '{"path":' } }] },
+      { tool_calls: [{ index: 0, function: { arguments: '"README.md"}' } }] },
+      { tool_calls: [{ index: 0, id: "shell", function: { name: "Bash", arguments: '{"command":"false"}' } }] },
+      { tool_results: [result, result] },
+      { tool_results: [{ id: "shell", name: "Bash", status: "error", error: "exit 1" }] },
+      { tool_results: [{ id: "before-resume", name: "read_file", status: "completed" }] },
+    ];
+    const provider = createCliBridgeProvider({
+      baseUrl: "http://bridge.local",
+      defaultModel: "claude-code/anthropic/claude-sonnet-4-6",
+      fetch: async (_url, init) => exactCompletionResponse(init,
+        frames.map((delta) => `data: ${JSON.stringify({ choices: [{ delta }] })}\n\n`).join("") +
+          'data: {"choices":[{"delta":{"content":"done"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n'),
+    });
+    const environment = await provider.create({ profile: { name: "worker" } });
+    const parts = [];
+    for await (const event of environment.stream({ prompt: "inspect", sessionId: "s1" })) {
+      const normalized = event.normalized;
+      if (normalized?.type === "message.part.updated" && normalized.part.type === "tool") {
+        expect(CanonicalStreamEventSchema.safeParse(normalized).success).toBe(true);
+        parts.push(normalized.part);
+      }
+    }
+    expect(parts.map(({ callID, state }) => [callID, state])).toEqual([
+      ["read", { status: "pending", input: {} }],
+      ["shell", { status: "pending", input: {} }],
+      ["read", { status: "completed", input: { path: "README.md" }, output: "exact contents" }],
+      ["shell", { status: "error", input: { command: "false" }, error: "exit 1", metadata: { outputCaptured: false } }],
+      ["before-resume", { status: "completed", input: {}, output: null, metadata: { argsCaptured: false, outputCaptured: false } }],
+    ]);
+  });
+
   it("keeps text after tool activity as a separate transcript paragraph", async () => {
     const provider = createCliBridgeProvider({
       baseUrl: "http://bridge.local",
