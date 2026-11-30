@@ -77,7 +77,7 @@ Execution fails before network use when none is present.
 The provider forwards it unchanged to the Bridge session or chat request.
 Host execution accepts `jail`, `netJail`, `timeoutMs`, and `acquireTimeoutMs`.
 `acquireTimeoutMs` is how long a turn may wait for a Bridge executor slot before the Bridge answers `executor_saturated`; the Bridge caps it at its own ceiling, and without it a turn waits the Bridge default.
-A caller whose work queues behind its own turns, such as a graph map wider than the host's slots, sets it so those turns wait instead of failing.
+A caller whose work queues behind its own turns, such as a graph map wider than the host's slots, sets it so those turns wait instead of failing; `MAX_CLI_BRIDGE_TIMEOUT_MS` is the largest value the Bridge accepts.
 Sandbox execution accepts `repoUrl`, `gitRef`, `capability`, `ttlSeconds`, `netJail`, and `timeoutMs`.
 The Bridge validates the object and applies its operator confinement rules.
 Retained native sessions currently require `kind: 'host'`.

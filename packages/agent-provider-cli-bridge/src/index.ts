@@ -54,6 +54,7 @@ import { resolveBridgeModel } from "./wire.js";
 
 export type { CliBridgeProviderOptions } from "./provider-options.js";
 export type { CliBridgeExecution } from "./provider-options.js";
+export { MAX_CLI_BRIDGE_TIMEOUT_MS } from "./provider-options.js";
 export type { CliBridgeRunLookupInput } from "./retained-control.js";
 export { safeEndpointFromBaseUrl } from "./observation.js";
 export { closeExactCliBridgeSession } from "./retained-control.js";

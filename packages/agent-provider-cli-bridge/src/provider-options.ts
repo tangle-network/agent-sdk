@@ -1,5 +1,6 @@
 import type { AgentEnvironmentCapabilities } from "@tangle-network/agent-interface/environment-provider";
 
+/** The largest timeout or slot wait cli-bridge accepts on the wire: the Node timer ceiling. */
 export const MAX_CLI_BRIDGE_TIMEOUT_MS = 2_147_483_647;
 
 /**
