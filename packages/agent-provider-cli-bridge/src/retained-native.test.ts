@@ -16,6 +16,7 @@ import { describe, expect, it } from "vitest";
 import {
   createCliBridgeProvider,
   defaultCliBridgeCapabilities,
+  MAX_CLI_BRIDGE_TIMEOUT_MS,
 } from "./index.js";
 import { discoverCliBridgeCapabilities } from "./capability-discovery.js";
 import { cliBridgeEnvironmentId } from "./environment-identity.js";
@@ -773,7 +774,7 @@ describe("cli-bridge native retained sessions", () => {
     const provider = createCliBridgeProvider({
       baseUrl,
       defaultModel: model,
-      defaultExecution: { kind: "host", jail: { mode: "fs-jail" } },
+      defaultExecution: { kind: "host", jail: { mode: "fs-jail" }, acquireTimeoutMs: MAX_CLI_BRIDGE_TIMEOUT_MS },
       capabilities: defaultCliBridgeCapabilities("pi"),
       fetch: createNativeFetch(requests),
     });
@@ -802,7 +803,7 @@ describe("cli-bridge native retained sessions", () => {
       model,
       interaction_policy: "interactive",
       cwd: "",
-      execution: { kind: "host", jail: { mode: "fs-jail" } },
+      execution: { kind: "host", jail: { mode: "fs-jail" }, acquireTimeoutMs: MAX_CLI_BRIDGE_TIMEOUT_MS },
       env: { BRIDGE_TEST_MODE: "retained" },
       metadata: { source: "focused-test" },
       provider_options: { route: "native" },

@@ -1,5 +1,6 @@
 import type { AgentEnvironmentCapabilities } from "@tangle-network/agent-interface/environment-provider";
 
+/** The largest timeout or slot wait cli-bridge accepts on the wire: the Node timer ceiling. */
 export const MAX_CLI_BRIDGE_TIMEOUT_MS = 2_147_483_647;
 
 /**
@@ -20,6 +21,13 @@ export type CliBridgeExecution =
         allow?: string[];
       };
       timeoutMs?: number;
+      /**
+       * How long a turn may wait for a host executor slot before cli-bridge answers
+       * `executor_saturated` (HTTP 429). cli-bridge caps it at its own ceiling,
+       * `BRIDGE_HOST_MAX_ACQUIRE_DEADLINE_MS`; without it a turn waits the Bridge
+       * default, `BRIDGE_HOST_ACQUIRE_DEADLINE_MS`.
+       */
+      acquireTimeoutMs?: number;
     }
   | {
       kind: "sandbox";
