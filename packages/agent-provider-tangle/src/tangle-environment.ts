@@ -51,7 +51,7 @@ import {
   frozenCapabilityDocument,
   sandboxCapabilitySupport,
 } from "./tangle-capabilities.js";
-import { profileCredentialSource, type ProfileCredentialSource } from "./model-credential-source.js";
+import { nativeFreeModel, profileCredentialSource, TANGLE_NATIVE_FREE_MODEL, type ProfileCredentialSource } from "./model-credential-source.js";
 import { deploymentCapabilitySupport, readDeploymentCapabilitySupport, type DeploymentCapabilitySupport } from "./tangle-deployment-capabilities.js";
 import {
   awaitWithSignal,
@@ -101,6 +101,7 @@ export async function sandboxInstanceAsEnvironment(
     ephemeral?: boolean;
     requireCliAuthReferences?: boolean;
     credentialSource?: ProfileCredentialSource;
+    freeModel?: string;
     credentialHarness?: string;
     nativeAuth?: { harness: string; cliAuth: CliAuthReference };
     resolveModelCredentials?: TangleModelCredentialResolver;
@@ -145,8 +146,13 @@ export async function sandboxInstanceAsEnvironment(
   }
   const nativeReference = request?.nativeAuth?.cliAuth ?? persistedReference;
   const credentialHarness = request?.nativeAuth?.harness ?? request?.credentialHarness;
+  const freeModel = box.metadata?.[TANGLE_NATIVE_FREE_MODEL];
   const boundCredentialSource = request?.credentialSource ??
-    (recordedCredentials !== undefined ? "subscription" : "router");
+    (typeof freeModel === "string" ? "free" : recordedCredentials !== undefined ? "subscription" : "router");
+  if (boundCredentialSource === "free" && (typeof freeModel !== "string" ||
+      (request?.freeModel !== undefined && request.freeModel !== freeModel) || recordedCredentials !== undefined)) {
+    throw new Error("Tangle Sandbox did not retain the exact keyless model binding");
+  }
   const creation = creationFromSandboxCreateReceipt(box.createReceipt?.());
   const sourceCreatedAt = box.createdAt instanceof Date ? box.createdAt.toISOString() : box.createdAt;
   const measuredCapabilities = capabilitiesForSandbox(
@@ -181,7 +187,8 @@ export async function sandboxInstanceAsEnvironment(
   // Observations report the newest usage measured through this handle.
   const usageLog = createExecutionUsageLog();
   const prepareTurn = environmentTurnPreparation(box, providerName, environmentId, request,
-    deployment, nativeReference, credentialHarness, boundCredentialSource, proxySecrets);
+    deployment, nativeReference, credentialHarness, boundCredentialSource, proxySecrets,
+    typeof freeModel === "string" ? freeModel : undefined);
   const prepareOptions = (options: PromptOptions) => preparePromptOptions(box, options, providerName,
     request?.proxySecrets ?? options.backend?.profile?.proxySecrets);
   const dispatchRun =
@@ -357,6 +364,7 @@ function environmentTurnPreparation(
   request: EnvironmentRequest | undefined, deployment: DeploymentCapabilitySupport,
   nativeReference: CliAuthReference | undefined, credentialHarness: string | undefined,
   boundCredentialSource: ProfileCredentialSource, proxySecrets: ProxySecretBinding[] | undefined,
+  freeModel: string | undefined,
 ): (input: AgentTurnInput) => Promise<AgentTurnInput> {
   const assertCaptureInput = (input: AgentTurnInput): void => {
     const backend = promptOptionsFromTurnInput(input, { provider: providerName, environmentId }).backend;
@@ -398,6 +406,32 @@ function environmentTurnPreparation(
       throw new Error("Tangle turn proxy-secret declarations differ from its environment");
     }
     const replay = input.lastEventId !== undefined || input.controlRef !== undefined;
+    if (boundCredentialSource === "free" && freeModel !== undefined) {
+      const backend = promptOptionsFromTurnInput(input, { provider: providerName, environmentId }).backend;
+      if (replay && backend === undefined && input.model === undefined) return input;
+      const model = backend?.model;
+      if (!backend?.profile || nativeFreeModel(backend.profile) !== freeModel ||
+          (backend.type !== undefined && backend.type !== "opencode") ||
+          (input.model !== undefined && input.model.replace(/^opencode\//, "") !== freeModel) ||
+          (model?.model !== undefined && model.model.replace(/^opencode\//, "") !== freeModel) ||
+          (model?.provider !== undefined && model.provider !== "opencode") ||
+          (model?.mode !== undefined && model.mode !== "cli") ||
+          model?.apiKey || model?.apiKeyEnv || model?.cliAuth || model?.baseUrl ||
+          model?.authMode || model?.authFiles?.length) {
+        throw new Error("Tangle keyless turn cannot replace its exact native model or supply credentials");
+      }
+      return {
+        ...input,
+        ...(input.model === undefined ? {} : { model: freeModel }),
+        providerOptions: {
+          backend: {
+            ...backend,
+            type: "opencode",
+            model: { mode: "cli", provider: "opencode", model: freeModel },
+          },
+        },
+      };
+    }
     if (nativeReference === undefined) return input;
     const backend = promptOptionsFromTurnInput(input, { provider: providerName, environmentId }).backend;
 

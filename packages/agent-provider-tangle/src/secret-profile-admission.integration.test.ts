@@ -14,14 +14,20 @@ import { RETAINED_DEPLOYMENT_DOCUMENT } from "./retained-control-test-helpers.js
 const execute = promisify(execFile);
 const cleanups: Array<() => Promise<void>> = [];
 afterEach(async () => { await Promise.all(cleanups.splice(0).map(cleanup => cleanup())); });
-const profile = { name: "exact-root", harness: "codex" as const,
+const ordinaryProfile = { name: "exact-root", harness: "codex" as const,
   model: { provider: "openai", default: "fixture-model" },
   prompt: { systemPrompt: "Read the compiled commission and owned repository." },
   tools: { agent_runtime_coordination_knowledge_read: true } };
 const firstBearer = "fixture-runtime-authority-first", nextBearer = "fixture-runtime-authority-rotated";
 
 /** Only the peer/external native process is controlled; provider, published SDK and HTTP are real. */
-async function fixture(fault?: "prepare-refused" | "invalid-receipt" | "active", cwd?: string, repoUrl?: string) {
+async function fixture(fault?: "prepare-refused" | "invalid-receipt" | "active", cwd?: string, repoUrl?: string, free = false) {
+  const profile = free
+    ? { ...ordinaryProfile, harness: "opencode" as const, model: {
+        provider: "opencode", default: "hy4-flash-free", metadata: { credentialSource: "free" },
+      } }
+    : ordinaryProfile;
+  const keylessModel = { mode: "cli", provider: "opencode", model: "hy4-flash-free" };
   const directory = await mkdtemp(join(tmpdir(), "provider-secret-admission-"));
   cleanups.push(() => rm(directory, { recursive: true, force: true }));
   const volume = join(directory, "volume");
@@ -30,14 +36,15 @@ async function fixture(fault?: "prepare-refused" | "invalid-receipt" | "active",
   const runs = new Map<string, { sessionId: string; executionId: string; turnId: string; runControlRef: unknown; text: string }>();
   const requests: Array<{ path: string; body: Record<string, any> }> = [], errors: unknown[] = [];
   let root = "", baseUrl = "", creates = 0, nativeProcesses = 0, currentBearer = firstBearer;
+  let sandboxMetadata: unknown;
   const proof = { hostId: "fixture-host", containerId: "a".repeat(64), imageId: `sha256:${"b".repeat(64)}`, bundleRevision: "c".repeat(40), bundleChecksum: `sha256:${"d".repeat(64)}` };
-  const info = () => ({ id: "sandbox-secret", status: "running", createdAt: new Date(0).toISOString(),
+  const info = () => ({ id: "sandbox-secret", status: "running", createdAt: new Date(0).toISOString(), metadata: sandboxMetadata,
     filesystemIncarnationId: "11111111-1111-4111-8111-111111111111", filesystemIncarnationProvenance: "fresh", filesystemIncarnationReadiness: "ready",
     connection: { runtimeUrl: `${baseUrl}/v1/sandboxes/sandbox-secret/runtime`, authToken: "fixture-runtime-key", edgeStatus: "ready" },
     captureProof: proof, createReceipt: { outcome: creates > 1 ? "idempotent_replay" : "created", idempotencyKeyApplied: true, captureProof: proof } });
   const sessionInfo = (id: string) => {
     const session = sessions.get(id), run = [...runs.values()].find(run => run.sessionId === id);
-    return session && { id, status: run ? fault === "active" ? "running" : "completed" : "queued", backendType: "codex", createdAt: new Date(0).toISOString(),
+    return session && { id, status: run ? fault === "active" ? "running" : "completed" : "queued", backendType: profile.harness, createdAt: new Date(0).toISOString(),
       metadata: { backend: session.backend, workspacePath: session.root },
       ...(run ? { latestExecutionId: run.executionId, ...(fault === "active" ? { activeExecutionId: run.executionId } : {}), runControlRef: run.runControlRef } : {}) };
   };
@@ -56,6 +63,8 @@ async function fixture(fault?: "prepare-refused" | "invalid-receipt" | "active",
       if (url.pathname === "/v1/backends") return answer(200, { backends: [], timestamp: new Date(0).toISOString() });
       if (url.pathname === "/v1/sandboxes" && request.method === "POST") {
         creates++;
+        sandboxMetadata = body.metadata;
+        if (free) expect(body.backend.model).toEqual(keylessModel);
         expect(body.cwd).toBe(cwd ?? (repoUrl ? undefined : "workspace"));
         if (repoUrl) expect(body.git.url).toBe(repoUrl);
         root = join(volume, body.cwd ?? "checked-out-repo");
@@ -66,14 +75,15 @@ async function fixture(fault?: "prepare-refused" | "invalid-receipt" | "active",
         return answer(200, info());
       }
       if (url.pathname === "/v1/sandboxes/sandbox-secret") return answer(200, info());
-      if (url.pathname.endsWith("/capabilities")) return answer(200, { ...RETAINED_DEPLOYMENT_DOCUMENT, interactions: { responseDedupe: false }, nativeSessionCaptureVersion: 2, nativeSessionCaptureHarnesses: ["codex"] });
-      if (url.pathname.endsWith("/backend")) return answer(200, { type: "codex" });
+      if (url.pathname.endsWith("/capabilities")) return answer(200, { ...RETAINED_DEPLOYMENT_DOCUMENT, interactions: { responseDedupe: false }, nativeSessionCaptureVersion: 2, nativeSessionCaptureHarnesses: [profile.harness] });
+      if (url.pathname.endsWith("/backend")) return answer(200, { type: profile.harness });
       if (url.pathname.endsWith("/agents/sessions") && request.method === "POST") {
         expect(body.backend.metadata.profileSecretIsolation).toBe(true);
         expect(body.retention).toBe("workspace"); expect(body.backend.runtimeSecrets).toBeUndefined();
         expect(JSON.stringify(body)).not.toContain(firstBearer);
         expect(JSON.stringify(body)).not.toContain(nextBearer);
         expect(body.backend.profile).toEqual(profile);
+        if (free) expect(body.backend.model).toEqual(keylessModel);
         const prior = sessions.get(body.sessionId);
         if (prior) expect(prior.backend).toEqual(body.backend);
         else sessions.set(body.sessionId, { backend: body.backend, root });
@@ -87,7 +97,10 @@ async function fixture(fault?: "prepare-refused" | "invalid-receipt" | "active",
         expect(body.secret).toBe(true);
         expect(body.backend.metadata.profileSecretIsolation).toBe(true);
         expect(body.backend.profile).toEqual(profile);
-        expect(body.backend.runtimeSecrets.AGENT_RUNTIME_COORDINATION_TOKEN).toBe(currentBearer);
+        if (free) {
+          expect(body.backend.model).toEqual(keylessModel);
+          expect(body.backend.runtimeSecrets).toBeUndefined();
+        } else expect(body.backend.runtimeSecrets.AGENT_RUNTIME_COORDINATION_TOKEN).toBe(currentBearer);
         expect(body.expectedPublicProfileRequestDigest).toMatch(/^sha256:[a-f0-9]{64}$/);
         if (fault === "prepare-refused") return answer(400, { error: { code: "SECRET_PROFILE_PREPARATION_FAILED", message: "native preparation refused" } });
         const receipt = "hmac-sha256:" + createHmac("sha256", "fixture-executor-key").update(JSON.stringify({ id, backend: body.backend })).digest("hex");
@@ -122,13 +135,16 @@ async function fixture(fault?: "prepare-refused" | "invalid-receipt" | "active",
           const source = await readFile('repo/source.rs', 'utf8');
           const profile = JSON.parse(await readFile('prepared-public-profile.json', 'utf8'));
           assert.match(commission, /compiled commission/); assert.match(source, /pub fn/);
-          assert.equal(profile.model.default, 'fixture-model');
+          assert.equal(profile.model.default, ${JSON.stringify(profile.model.default)});
           assert.equal(profile.prompt.systemPrompt, 'Read the compiled commission and owned repository.');
           assert.equal(profile.tools.agent_runtime_coordination_knowledge_read, true);
-          const response = await fetch(${JSON.stringify(baseUrl + "/coordination")}, { headers: { Authorization: 'Bearer ' + process.env.AGENT_RUNTIME_COORDINATION_TOKEN } });
-          assert.equal(response.status, 200); assert.equal((await response.json()).observation, 'authenticated Runtime authority');
+          if (${free}) assert.equal(process.env.AGENT_RUNTIME_COORDINATION_TOKEN, undefined);
+          else {
+            const response = await fetch(${JSON.stringify(baseUrl + "/coordination")}, { headers: { Authorization: 'Bearer ' + process.env.AGENT_RUNTIME_COORDINATION_TOKEN } });
+            assert.equal(response.status, 200); assert.equal((await response.json()).observation, 'authenticated Runtime authority');
+          }
           process.stdout.write(JSON.stringify({ pid: process.pid, cwd: process.cwd(), text: source.trim() }));
-        `], { cwd: session!.root, env: { PATH: process.env.PATH, AGENT_RUNTIME_COORDINATION_TOKEN: currentBearer } });
+        `], { cwd: session!.root, env: { PATH: process.env.PATH, ...(free ? {} : { AGENT_RUNTIME_COORDINATION_TOKEN: currentBearer }) } });
         const observation = JSON.parse(native.stdout);
         // A process reports its cwd as the realpath (macOS resolves /var → /private/var).
         expect(await realpath(observation.cwd)).toBe(await realpath(root));
@@ -161,15 +177,29 @@ async function fixture(fault?: "prepare-refused" | "invalid-receipt" | "active",
     ...(cwd ? { cwd: { base: "repository", path: cwd } } : {}), ...(repoUrl ? { repoUrl } : {}),
   } });
   const turn = (id: string) => ({ profile, prompt: "Read the owned commission and repository.", executionId: id, turnId: id,
-    providerOptions: { backend: { type: "codex", runtimeSecrets: { AGENT_RUNTIME_COORDINATION_TOKEN: currentBearer },
+    providerOptions: { backend: free ? { type: "opencode" } : { type: "codex", runtimeSecrets: { AGENT_RUNTIME_COORDINATION_TOKEN: currentBearer },
       runtimeAttachments: { mcp: { "agent-runtime-coordination": { transport: "http", url: baseUrl + "/coordination",
         headers: { Authorization: { kind: "secret-ref", key: "AGENT_RUNTIME_COORDINATION_TOKEN", format: "bearer" } } } } } } } });
   return { environment, requests, errors, sessions, prepared, turn, rotate: () => { currentBearer = nextBearer; },
     count: () => nativeProcesses, creates: () => creates, root: () => root };
 }
 
+it("prepares the exact free model under sealed native custody without a model credential", async () => {
+  const f = await fixture(undefined, undefined, undefined, true);
+  await expect(f.environment.dispatch!({
+    ...f.turn("different-model"),
+    model: "glm-5.3-flash",
+  })).rejects.toThrow(/cannot replace its exact native model/);
+  expect(f.count()).toBe(0);
+  const result = await f.environment.dispatch!(f.turn("keyless-turn"));
+  expect(result.controlRef?.executionId).toBe("keyless-turn");
+  expect(f.count()).toBe(1);
+  expect(f.creates()).toBe(1);
+  expect(f.errors).toEqual([]);
+});
+
 it.each([{ cwd: undefined, repoUrl: undefined }, { cwd: "authored-directory", repoUrl: undefined }, { cwd: undefined, repoUrl: "https://git.invalid/owner/checked-out-repo.git" }])("prepares exact secret stream, detached and session turns in the original cwd (%j)", async ({ cwd, repoUrl }) => {
-  const f = await fixture(undefined, cwd, repoUrl), original = JSON.stringify(profile);
+  const f = await fixture(undefined, cwd, repoUrl), original = JSON.stringify(ordinaryProfile);
   const input = f.turn("detached-one"), originalInput = JSON.stringify(input);
   const reference = await f.environment.dispatch!(input);
   expect(f.count()).toBe(1);
@@ -199,7 +229,7 @@ it.each([{ cwd: undefined, repoUrl: undefined }, { cwd: "authored-directory", re
   expect(f.creates()).toBe(1);
   expect(new Set([...f.sessions.values()].map(session => session.root))).toEqual(new Set([f.root()]));
   expect(JSON.stringify([...f.sessions.values()])).not.toMatch(/fixture-runtime-authority/);
-  expect(JSON.stringify(profile)).toBe(original);
+  expect(JSON.stringify(ordinaryProfile)).toBe(original);
   expect(JSON.stringify(input)).toBe(originalInput);
   expect(await readFile(join(f.root(), "inputs/commission.md"), "utf8")).toContain("already present");
   expect(f.errors).toEqual([]);

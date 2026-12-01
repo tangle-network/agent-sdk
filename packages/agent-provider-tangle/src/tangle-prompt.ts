@@ -167,7 +167,9 @@ export async function preparePromptOptions(
   if (options.lastEventId !== undefined) return options;
   const selected = bindings ?? [];
   const canonical = selected.length > 0;
-  const isolated = options.backend?.runtimeSecrets !== undefined || options.backend?.metadata?.profileSecretIsolation === true;
+  const isolated = options.backend?.runtimeSecrets !== undefined ||
+    options.backend?.metadata?.profileSecretIsolation === true ||
+    options.backend?.profile?.model?.metadata?.credentialSource === "free";
   const native = canonical ? options.backend?.model?.cliAuth : undefined;
   if (!canonical && !isolated) return options;
   if (canonical && !box.refresh) throw new Error("Tangle canonical launch requires current sandbox information");

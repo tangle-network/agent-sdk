@@ -74,8 +74,11 @@ export function validateBoxProfile(
   for (const axis of REFUSED_PROFILE_AXES) {
     if (axis.present(profile)) error("axis_refused", axis.path, axis.reason);
   }
-  if (metadataCredentialSource(profile) === "subscription") {
+  const source = metadataCredentialSource(profile);
+  if (source === "subscription") {
     error("subscription_refused", "profile.model.metadata.credentialSource", "subscription credentials are not delivered into a cloud box; the model routes through the Router, and a subscription profile is never run on a managed key");
+  } else if (source === "free") {
+    error("free_route_refused", "profile.model.metadata.credentialSource", "this Router-backed placement cannot verify the required keyless native model");
   }
   if (harness !== undefined) {
     const intents = harnessSystemPromptIntents(harness);
