@@ -179,7 +179,7 @@ export interface AgentProfileModelHints {
   metadata?: Record<string, unknown>;
 }
 
-/** An authored model route. The executor verifies availability and credential intent at run time. */
+/** An authored subscription choice. The executor resolves account availability at run time. */
 export interface AgentProfileSeat {
   /** Exact harness to use for this segment. */
   harness: HarnessType;
@@ -189,9 +189,8 @@ export interface AgentProfileSeat {
   model: string;
   /** Override profile.model.reasoningEffort for this stage; omission inherits, none disables thinking. */
   reasoningEffort?: ReasoningEffort;
-  /** This stage's credential intent. Free requests require a verified keyless route at dispatch.
-   * Omitted inherits profile.model.metadata.credentialSource, which defaults to router. */
-  credentialSource?: "router" | "api-key" | "subscription" | "free" | "managed";
+  /** This stage's credential intent; omitted inherits profile.model.metadata.credentialSource (absent there means router). */
+  credentialSource?: "router" | "api-key" | "subscription" | "managed";
   /** Select all eligible accounts in account-manager order, or one named account. */
   selector: { kind: "all-eligible" } | { kind: "seat"; id: string };
   /** Replace the profile-level native tool map for this stage; `{}` clears it. */

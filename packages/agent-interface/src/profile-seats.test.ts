@@ -91,23 +91,7 @@ describe("AgentProfile.seats", () => {
     expect(agentProfileSchema.safeParse({ ...pool, seats: [{ ...fable, credentialSource: "managed" }, managedStage] }).success).toBe(true);
     expect(agentProfileSchema.safeParse({ ...pool, seats: [fable, { ...keyless, credentialSource: "byok" }] }).success).toBe(false);
 
-    const freeStage = { ...keyless, model: "hy4-flash-free", credentialSource: "free" } as const;
-    const explicitFree = {
-      ...free,
-      model: {
-        ...free.model,
-        default: freeStage.model,
-        metadata: { credentialSource: "free" },
-      },
-      seats: [freeStage],
-    };
-    expect(agentProfileSchema.parse(explicitFree).seats?.[0]).toEqual(freeStage);
-    expect(agentProfileSchema.safeParse({
-      ...explicitFree,
-      seats: [{ ...freeStage, credentialSource: "api-key" }],
-    }).success).toBe(false);
-
-    // #440: `managed` remains a
+    // #440: the credential vocabulary is router | api-key | subscription; `managed` remains a
     // deprecated spelling of `router`, and the first-seat agreement accepts either spelling
     // against either default.
     expect(agentProfileSchema.safeParse({ ...pool, seats: [{ ...fable, credentialSource: "router" }, { ...keyless, credentialSource: "router" }] }).success).toBe(true);

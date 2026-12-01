@@ -36,7 +36,7 @@ import {
   DEFAULT_TANGLE_READY_TIMEOUT_MS,
   servedSandbox,
 } from "./tangle-readiness.js";
-import { profileCredentialSource, type ProfileCredentialSource } from "./model-credential-source.js";
+import { nativeFreeModel, profileCredentialSource, TANGLE_NATIVE_FREE_MODEL, type ProfileCredentialSource } from "./model-credential-source.js";
 import { requestedResourceProfile } from "./tangle-resources.js";
 import type {
   SandboxInstanceLike,
@@ -179,8 +179,14 @@ export function createTangleProvider(
     const requestedReason = requestedSecrets?.some((entry) => typeof entry !== "string" && "exposeInBox" in entry) ? input.metadata?.reason : undefined;
     const credentialSource: ProfileCredentialSource = typeof input.profile === "string" ? "router" : profileCredentialSource(input.profile);
     const subscription = credentialSource === "subscription";
+    const freeModel = credentialSource === "free" && typeof input.profile !== "string"
+      ? nativeFreeModel(input.profile) : undefined;
     if (Object.hasOwn(input.metadata ?? {}, "modelCredentials")) {
       throw new Error("Tangle credential selection owns metadata.modelCredentials");
+    }
+    if (Object.hasOwn(input.metadata ?? {}, TANGLE_NATIVE_FREE_MODEL) ||
+        (freeModel !== undefined && (mapCreateInput !== undefined || requestedRouting !== undefined))) {
+      throw new Error("Tangle native free placement owns the exact backend and does not accept routing overrides");
     }
     const explicitCredentialIntent = typeof input.profile !== "string" && input.profile.model?.metadata?.credentialSource !== undefined;
     const availableStaticCredentials = modelCredentials !== undefined &&
@@ -244,9 +250,20 @@ export function createTangleProvider(
     }
     const createOptions = deepFreeze(structuredClone({
       ...mappedOptions,
+      ...(freeModel === undefined ? {} : {
+        backend: {
+          ...mappedOptions.backend,
+          type: "opencode" as const,
+          model: { mode: "cli" as const, provider: "opencode", model: freeModel },
+        },
+      }),
       ...(options.ephemeral === undefined ? {} : { ephemeral: options.ephemeral }),
-      ...(selectedProxySecrets === undefined ? {} : {
-        metadata: { ...mappedOptions.metadata, [PROXY_SECRETS_METADATA_KEY]: selectedProxySecrets },
+      ...(freeModel === undefined && selectedProxySecrets === undefined ? {} : {
+        metadata: {
+          ...mappedOptions.metadata,
+          ...(freeModel === undefined ? {} : { [TANGLE_NATIVE_FREE_MODEL]: freeModel }),
+          ...(selectedProxySecrets === undefined ? {} : { [PROXY_SECRETS_METADATA_KEY]: selectedProxySecrets }),
+        },
       }),
       ...(options.requireNativeSessionCapture ? { requireNativeSessionCapture: true } : {}),
     }));
@@ -363,6 +380,7 @@ export function createTangleProvider(
             ? {}
             : { resources: requestedResources }),
           credentialSource,
+          ...(freeModel === undefined ? {} : { freeModel }),
           ...(options.ephemeral ? { ephemeral: true } : {}),
           ...(selectedProxySecrets === undefined ? {} : { proxySecrets: selectedProxySecrets }),
           ...(resolveModelCredentials === undefined ? {} : { resolveModelCredentials }),

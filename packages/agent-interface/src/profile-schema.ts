@@ -169,7 +169,7 @@ export const agentProfileSeatSchema = z.strictObject({
   provider: z.string().regex(/^[a-z][a-z0-9-]*$/),
   model: z.string().min(1).refine((value) => value.trim() === value, "model must be canonical"),
   reasoningEffort: reasoningEffortSchema.optional(),
-  credentialSource: z.enum(["router", "api-key", "subscription", "free", "managed"]).optional(),
+  credentialSource: z.enum(["router", "api-key", "subscription", "managed"]).optional(),
   selector: z.union([
     z.strictObject({ kind: z.literal("all-eligible") }),
     z.strictObject({ kind: z.literal("seat"), id: z.string().min(1).refine((value) => value.trim() === value, "seat id must be canonical") }),
