@@ -1,5 +1,12 @@
 # @tangle-network/agent-interface
 
+## 5.10.33
+
+### Patch Changes
+
+- 3d18914: Add a versioned identity for evaluator-admitted single-bundle search cells.
+- eef9371: Add separately versioned protected plans and evidence for admitted single-bundle search attempts.
+
 ## 5.10.32
 
 ### Patch Changes
