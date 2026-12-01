@@ -1,5 +1,11 @@
 # @tangle-network/harness-sessions
 
+## 1.0.20
+
+### Patch Changes
+
+- d22295d: Read OpenCode session exports from the shared native capture archive.
+
 ## 1.0.19
 
 ### Patch Changes
