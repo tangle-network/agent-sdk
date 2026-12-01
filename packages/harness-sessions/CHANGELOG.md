@@ -1,8 +1,8 @@
 # @tangle-network/harness-sessions
 
-## 1.1.0
+## 1.0.19
 
-### Minor Changes
+### Patch Changes
 
 - b9b94a1: Read protected OpenCode session exports with the same message, tool and usage semantics as the SQLite reader.
 
