@@ -428,7 +428,6 @@ function environmentTurnPreparation(
             ...backend,
             type: "opencode",
             model: { mode: "cli", provider: "opencode", model: freeModel },
-            metadata: { ...backend.metadata, profileSecretIsolation: true },
           },
         },
       };
