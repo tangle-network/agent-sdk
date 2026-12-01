@@ -11,6 +11,24 @@ const selected = process.env.LIVE_CONFORMANCE_HARNESSES?.split(",").map((name) =
 const harnesses = (Object.keys(BOX_HARNESSES) as HarnessType[]).filter((harness) => selected === undefined || selected.includes(harness));
 const unknown = selected?.filter((harness) => !(harness in BOX_HARNESSES)) ?? [];
 
+it("refuses native free intent before creating a Router-backed sandbox", async () => {
+  const provider = createBridgeSandboxProvider({
+    vendor: dockerBoxVendor("unallocated"),
+    harnesses: ["opencode"],
+    router: { key: "unused-router-credential" },
+  });
+  await expect(provider.create({
+    profile: {
+      harness: "opencode",
+      model: {
+        provider: "opencode",
+        default: "hy4-flash-free",
+        metadata: { credentialSource: "free" },
+      },
+    },
+  })).rejects.toThrow("cannot verify the required keyless native model");
+});
+
 describe("live profile conformance through a vendor sandbox running CLI Bridge", () => {
   it("selects only harnesses the box carries", () => {
     expect(unknown).toEqual([]);
