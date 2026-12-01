@@ -1,8 +1,8 @@
 import { z } from "zod";
 import type {
+  AgentCandidateBenchmarkCellRef,
   AgentCandidateBenchmarkSuiteInputs,
-  AgentCandidateSearchAdmission,
-  AgentCandidateSearchAdmissionMaterial,
+  Sha256Digest,
 } from "./agent-candidate.js";
 import { agentCandidateBenchmarkCellRefSchema } from "./agent-candidate-execution-plan-schema.js";
 import {
@@ -11,6 +11,28 @@ import {
   omitTopLevelDigest,
   sha256DigestSchema,
 } from "./agent-candidate-schema-common.js";
+
+/** An evaluator-owned admission to score one bundle during search. */
+export interface AgentCandidateSearchAdmissionMaterial
+  extends AgentCandidateBenchmarkCellRef {
+  kind: "agent-candidate-search-admission-v1";
+  searchId: string;
+  cellId: string;
+  split: "train" | "selection";
+  unitId: string;
+  taskId: string;
+  bundleDigest: Sha256Digest;
+  taskDigest: Sha256Digest;
+  seed: number;
+  /** Selects which measured Knowledge hash the exact snapshot must verify. */
+  knowledgeRole?: "baseline" | "candidate";
+}
+
+/** Stable across the attempts allowed by the admitted benchmark task. */
+export interface AgentCandidateSearchAdmission
+  extends AgentCandidateSearchAdmissionMaterial {
+  digest: Sha256Digest;
+}
 
 const identifier = z.string().refine(
   (value) => value.trim().length > 0 && isWellFormedUnicode(value),
@@ -52,7 +74,14 @@ export function verifyAgentCandidateSearchAdmission(
   input: unknown,
   expected: Pick<
     AgentCandidateSearchAdmissionMaterial,
-    "searchId" | "cellId" | "split" | "unitId" | "taskId" | "repetition" | "bundleDigest" | "knowledgeRole"
+    | "searchId"
+    | "cellId"
+    | "split"
+    | "unitId"
+    | "taskId"
+    | "repetition"
+    | "bundleDigest"
+    | "knowledgeRole"
   > & { benchmark: AgentCandidateBenchmarkSuiteInputs },
 ): AgentCandidateSearchAdmission {
   const admission = agentCandidateSearchAdmissionSchema.parse(input);

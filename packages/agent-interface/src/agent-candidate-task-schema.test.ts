@@ -215,8 +215,9 @@ describe("agent candidate benchmark suite", () => {
     const admitted = sealAgentCandidateSearchAdmission(material);
     expect(verifyAgentCandidateSearchAdmission(admitted, expected)).toEqual(admitted);
 
-    expect(() => verifyAgentCandidateSearchAdmission({ ...admitted, seed: 42 }, expected))
-      .toThrow("admission digest is invalid");
+    expect(() =>
+      verifyAgentCandidateSearchAdmission({ ...admitted, seed: 42 }, expected),
+    ).toThrow("admission digest is invalid");
     for (const changes of [
       { bundleDigest: candidateSha("9") },
       { taskId: "unapproved-case" },
@@ -226,16 +227,25 @@ describe("agent candidate benchmark suite", () => {
       { knowledgeRole: "baseline" as const },
       { split: "train" as const },
     ]) {
-      expect(() => verifyAgentCandidateSearchAdmission(
-        sealAgentCandidateSearchAdmission({ ...material, ...changes }),
-        expected,
-      )).toThrow("does not match the approved cell and benchmark");
+      expect(() =>
+        verifyAgentCandidateSearchAdmission(
+          sealAgentCandidateSearchAdmission({ ...material, ...changes }),
+          expected,
+        ),
+      ).toThrow("does not match the approved cell and benchmark");
     }
-    expect(() => verifyAgentCandidateSearchAdmission(admitted, {
-      ...expected,
-      benchmark: { ...benchmark, tasks: [{ ...signedTask, instruction: "Different task bytes" }] },
-    })).toThrow("does not match the approved cell and benchmark");
-    expect(agentCandidateSearchAdmissionSchema.safeParse({ ...admitted, split: "test" }).success).toBe(false);
+    expect(() =>
+      verifyAgentCandidateSearchAdmission(admitted, {
+        ...expected,
+        benchmark: {
+          ...benchmark,
+          tasks: [{ ...signedTask, instruction: "Different task bytes" }],
+        },
+      }),
+    ).toThrow("does not match the approved cell and benchmark");
+    expect(
+      agentCandidateSearchAdmissionSchema.safeParse({ ...admitted, split: "test" }).success,
+    ).toBe(false);
 
     const pairedMaterial = {
       kind: "agent-candidate-run-cell" as const,
