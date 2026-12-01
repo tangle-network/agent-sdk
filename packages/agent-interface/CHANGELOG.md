@@ -1,5 +1,11 @@
 # @tangle-network/agent-interface
 
+## 5.10.34
+
+### Patch Changes
+
+- 94a99fd: Record symbolic links as Git mode 120000 in candidate workspace manifests. Their digest and length identify the link target bytes.
+
 ## 5.10.33
 
 ### Patch Changes
