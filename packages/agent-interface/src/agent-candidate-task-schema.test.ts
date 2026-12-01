@@ -1,10 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { candidateSha } from "./agent-candidate.test-fixture.js";
+import { candidateFixture, candidateSha } from "./agent-candidate.test-fixture.js";
 import {
   agentCandidateBenchmarkSuiteInputsSchema,
   agentCandidateBenchmarkSuiteSchema,
   agentCandidateBenchmarkTaskSchema,
 } from "./agent-candidate-task-schema.js";
+import {
+  agentCandidateRunCellSchema,
+  agentCandidateSearchAdmissionSchema,
+  canonicalCandidateDigest,
+  omitTopLevelDigest,
+  sealAgentCandidateSearchAdmission,
+  verifyAgentCandidateSearchAdmission,
+} from "./index.js";
 
 function artifact(key: string, digit: string) {
   return {
@@ -170,6 +178,93 @@ describe("agent candidate benchmark task", () => {
 });
 
 describe("agent candidate benchmark suite", () => {
+  it("binds a standalone search cell to its owner-approved bundle, suite, task and seed", () => {
+    const taskMaterial = omitTopLevelDigest(task());
+    const signedTask = agentCandidateBenchmarkTaskSchema.parse({
+      ...taskMaterial,
+      digest: canonicalCandidateDigest(taskMaterial),
+    });
+    const suiteMaterial = {
+      ...omitTopLevelDigest(suite()),
+      taskDigests: [signedTask.digest],
+    };
+    const benchmark = agentCandidateBenchmarkSuiteInputsSchema.parse({
+      suite: { ...suiteMaterial, digest: canonicalCandidateDigest(suiteMaterial) },
+      tasks: [signedTask],
+    });
+    const bundleDigest = canonicalCandidateDigest(omitTopLevelDigest(candidateFixture()));
+    const coordinates = {
+      searchId: "support-search",
+      cellId: "case-17-rep-1",
+      split: "selection" as const,
+      unitId: "customer-1",
+      taskId: signedTask.scenario.id,
+      bundleDigest,
+      repetition: 1,
+      knowledgeRole: "candidate" as const,
+    };
+    const material = {
+      kind: "agent-candidate-search-admission-v1" as const,
+      ...coordinates,
+      suiteDigest: benchmark.suite.digest,
+      taskIndex: 0,
+      taskDigest: signedTask.digest,
+      seed: 43,
+    };
+    const expected = { ...coordinates, benchmark };
+    const admitted = sealAgentCandidateSearchAdmission(material);
+    expect(verifyAgentCandidateSearchAdmission(admitted, expected)).toEqual(admitted);
+
+    expect(() =>
+      verifyAgentCandidateSearchAdmission({ ...admitted, seed: 42 }, expected),
+    ).toThrow("admission digest is invalid");
+    for (const changes of [
+      { bundleDigest: candidateSha("9") },
+      { taskId: "unapproved-case" },
+      { taskIndex: 1 },
+      { repetition: 0 },
+      { seed: 42 },
+      { knowledgeRole: "baseline" as const },
+      { split: "train" as const },
+    ]) {
+      expect(() =>
+        verifyAgentCandidateSearchAdmission(
+          sealAgentCandidateSearchAdmission({ ...material, ...changes }),
+          expected,
+        ),
+      ).toThrow("does not match the approved cell and benchmark");
+    }
+    expect(() =>
+      verifyAgentCandidateSearchAdmission(admitted, {
+        ...expected,
+        benchmark: {
+          ...benchmark,
+          tasks: [{ ...signedTask, instruction: "Different task bytes" }],
+        },
+      }),
+    ).toThrow("does not match the approved cell and benchmark");
+    expect(
+      agentCandidateSearchAdmissionSchema.safeParse({ ...admitted, split: "test" }).success,
+    ).toBe(false);
+
+    const pairedMaterial = {
+      kind: "agent-candidate-run-cell" as const,
+      experimentDigest: candidateSha("9"),
+      arm: "candidate" as const,
+      bundleDigest,
+      suiteDigest: benchmark.suite.digest,
+      taskDigest: signedTask.digest,
+      taskIndex: 0,
+      repetition: 1,
+      seed: 43,
+      attempt: 1,
+    };
+    const paired = { ...pairedMaterial, digest: canonicalCandidateDigest(pairedMaterial) };
+    expect(agentCandidateRunCellSchema.parse(paired)).toEqual(paired);
+    expect(agentCandidateRunCellSchema.safeParse(admitted).success).toBe(false);
+    expect(agentCandidateSearchAdmissionSchema.safeParse(paired).success).toBe(false);
+  });
+
   it("enumerates the complete ordered task and repetition denominator", () => {
     expect(agentCandidateBenchmarkSuiteSchema.parse(suite())).toEqual(suite());
     expect(
