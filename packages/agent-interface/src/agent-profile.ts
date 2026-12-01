@@ -1,4 +1,5 @@
 import type { AgentFileOutputPolicy } from "./profile-file-output.js";
+import type { AgentOutputSchema } from "./profile-output-schema.js";
 /**
  * Provider-neutral agent profile types for public SDK consumers.
  *
@@ -492,6 +493,8 @@ export interface AgentProfileMetadata extends Record<string, unknown> {
 export interface AgentProfile {
   /** Runtime-owned retained regular-file output for this profile only. */
   outputFile?: AgentFileOutputPolicy;
+  /** Native structured output for this profile only, bound to its retained terminal result. */
+  outputSchema?: AgentOutputSchema;
   name?: string;
   description?: string;
   version?: string;

@@ -446,6 +446,8 @@ export interface AgentEnvironmentCapabilities {
   };
   /** Absent when the provider cannot originate or answer interactions. */
   interactions?: InteractionCapabilities;
+  /** The provider can enforce an authored schema and attest its terminal value. */
+  structuredOutput?: { jsonSchema: true };
   workspace: {
     read: boolean;
     write: boolean;
@@ -589,6 +591,7 @@ export const AgentEnvironmentCapabilitiesSchema = z
       })
       .optional(),
     interactions: InteractionCapabilitiesSchema.optional(),
+    structuredOutput: z.strictObject({ jsonSchema: z.literal(true) }).optional(),
     workspace: z.strictObject({
       read: z.boolean(),
       write: z.boolean(),

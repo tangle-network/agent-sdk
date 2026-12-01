@@ -12,6 +12,7 @@ type AgentProfileDiffPropertyAxis = Exclude<keyof AgentProfile, AgentProfileIden
 
 const agentProfileDiffPropertyAxes = [
   "outputFile",
+  "outputSchema",
   "prompt",
   "model",
   "harness",
@@ -64,6 +65,7 @@ export interface AgentProfileResourceRemoval {
 
 export interface AgentProfileDiffRemoval {
   outputFile?: true;
+  outputSchema?: true;
   identity?: true;
   tags?: AgentProfileRemoveList;
   prompt?: true | AgentProfilePromptRemoval;
@@ -439,6 +441,7 @@ function applyRemoval(profile: AgentProfile, remove?: AgentProfileDiffRemoval): 
     setOrDelete(next, "model", removeKeys(next.model, remove.model));
   }
   if (remove.outputFile !== undefined) delete next.outputFile;
+  if (remove.outputSchema !== undefined) delete next.outputSchema;
   if (remove.harness !== undefined) delete next.harness;
   if (remove.seats !== undefined) delete next.seats;
   if (remove.proxySecrets !== undefined) delete next.proxySecrets;

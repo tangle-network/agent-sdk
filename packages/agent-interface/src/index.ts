@@ -119,6 +119,7 @@ export * from "./profile-provenance.js";
 export * from "./harness.js";
 export * from "./harness-capabilities.js";
 export * from "./profile-schema.js";
+export * from "./profile-output-schema.js";
 export * from "./profile-security.js";
 export * from "./sandbox-size.js";
 export {
