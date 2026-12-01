@@ -136,6 +136,7 @@ export * from "./agent-candidate-lineage-schema.js";
 export * from "./agent-candidate-outcome-schema.js";
 export * from "./agent-candidate-profile-schema.js";
 export * from "./agent-candidate-receipt-schema.js";
+export * from "./agent-candidate-search-admission.js";
 export * from "./agent-candidate-task-schema.js";
 export {
   canonicalCandidateBytes,

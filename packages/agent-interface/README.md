@@ -5,6 +5,14 @@ agents, the sidecar, and provider adapters: capabilities, agent profiles,
 message parts, and harness descriptors. This is the canonical home for those
 shapes; higher-level packages import from here rather than redefining them.
 
+`AgentCandidateSearchAdmission` identifies one candidate, task, and repetition
+in the train or selection part of a search. The evaluator seals the authorized
+coordinates with `sealAgentCandidateSearchAdmission`. The receiver verifies them
+with `verifyAgentCandidateSearchAdmission` using its own admitted task roster and
+bundle identity. The document carries no task instructions or grader contents.
+It provides identity, while the evaluator still owns access and execution limits.
+Final comparison uses the existing paired candidate experiment.
+
 `partitionBySpeaker` and its `Speaker`, `SpeakerPart`, `SpeakerState` and
 `SpeakerSection` types are available from the root and the server-safe `/speaker`
 entry. Stored parts follow their preceding speaker; explicit live `speaker` tags

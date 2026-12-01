@@ -721,6 +721,28 @@ export interface AgentCandidateRunCell extends AgentCandidateRunCellMaterial {
   digest: Sha256Digest;
 }
 
+/** An evaluator-owned admission to score one bundle during search. */
+export interface AgentCandidateSearchAdmissionMaterial
+  extends AgentCandidateBenchmarkCellRef {
+  kind: "agent-candidate-search-admission-v1";
+  searchId: string;
+  cellId: string;
+  split: "train" | "selection";
+  unitId: string;
+  taskId: string;
+  bundleDigest: Sha256Digest;
+  taskDigest: Sha256Digest;
+  seed: number;
+  /** Selects which measured Knowledge hash the exact snapshot must verify. */
+  knowledgeRole?: "baseline" | "candidate";
+}
+
+/** Stable across the attempts allowed by the admitted benchmark task. */
+export interface AgentCandidateSearchAdmission
+  extends AgentCandidateSearchAdmissionMaterial {
+  digest: Sha256Digest;
+}
+
 /**
  * Canonical, digest-free per-task execution identity document.
  *
