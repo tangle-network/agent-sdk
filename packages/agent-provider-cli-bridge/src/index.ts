@@ -431,6 +431,7 @@ export function defaultCliBridgeCapabilities(
           },
         }
       : {}),
+    ...(harness === "claude-code" ? { structuredOutput: { jsonSchema: true } } : {}),
     workspace: {
       read: false,
       write: false,

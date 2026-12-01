@@ -1,4 +1,5 @@
 import { AgentFileOutputPolicySchema } from "./profile-file-output.js";
+import { agentOutputSchema } from "./profile-output-schema.js";
 import { agentCandidateSecretRefSchema } from "./agent-candidate-schema-common.js";
 import { z } from "zod";
 import { CONTRACT_MAX_ARRAY_LENGTH, isBoundedJsonMaterial } from "./contract-limits.js";
@@ -386,6 +387,7 @@ export const agentProfileResourceRemovalSchema = z.strictObject({
 
 export const agentProfileDiffRemovalSchema = z.strictObject({
   outputFile: z.literal(true).optional(),
+  outputSchema: z.literal(true).optional(),
   identity: z.literal(true).optional(),
   tags: removeListSchema.optional(),
   prompt: z
@@ -520,6 +522,7 @@ export const agentProfileMetadataSchema: z.ZodType<AgentProfileMetadata> =
 export const recordedAgentProfileSchema = z
   .strictObject({
     outputFile: AgentFileOutputPolicySchema.optional(),
+    outputSchema: agentOutputSchema.optional(),
     name: z.string().optional(),
     description: z.string().optional(),
     version: z.string().optional(),
@@ -546,6 +549,13 @@ export const recordedAgentProfileSchema = z
     ).optional(),
   })
   .superRefine((profile, context) => {
+    if (profile.outputSchema !== undefined && profile.outputFile !== undefined) {
+      context.addIssue({
+        code: "custom",
+        path: ["outputSchema"],
+        message: "Select either native structured output or retained file output",
+      });
+    }
     validateNestedRecordKeys(profile, context, [], new Set<object>());
     if (profile.seats?.length) {
       const first = profile.seats[0]!, source = profile.model?.metadata?.credentialSource ?? "router";

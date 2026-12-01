@@ -198,6 +198,9 @@ export function narrowCliBridgeCapabilities(
     ...(nativeContinuation === undefined ? {} : { nativeContinuation }),
     ...(contextTransfer === undefined ? {} : { contextTransfer }),
     ...(interactions === undefined ? {} : { interactions }),
+    ...(adapter.structuredOutput?.jsonSchema === true && reported.structuredOutput?.jsonSchema === true
+      ? { structuredOutput: { jsonSchema: true } }
+      : {}),
     // Remote workspace support cannot create absent adapter methods.
     workspace: {
       read: false,

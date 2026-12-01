@@ -234,6 +234,25 @@ describe("AgentProfileDiff", () => {
     },
   );
 
+  it("binds native structured output to the profile in both directions", () => {
+    const baseline: AgentProfile = {};
+    const candidate = agentProfileSchema.parse({
+      outputSchema: {
+        type: "object",
+        properties: { accepted: { type: "boolean" } },
+        required: ["accepted"],
+        additionalProperties: false,
+      },
+    });
+    expect(applyProfileDiffs(baseline, verifiedProfileDiffs(baseline, candidate))).toEqual(candidate);
+    expect(applyProfileDiffs(candidate, verifiedProfileDiffs(candidate, baseline))).toEqual(baseline);
+    expect(canonicalAgentProfileDigest(candidate)).not.toBe(canonicalAgentProfileDigest(baseline));
+    expect(agentProfileSchema.safeParse({
+      ...candidate,
+      outputFile: { name: "receipt", path: "receipt.json" },
+    }).success).toBe(false);
+  });
+
   it("round-trips the resource state matrix without copying unchanged nonempty siblings", () => {
     const states = {
       files: [undefined, [], resourceFieldCases.files.files, [{

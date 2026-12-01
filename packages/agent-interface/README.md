@@ -105,6 +105,11 @@ Use the host base for CLI Bridge native process paths.
 
 An environment may expose `retainFileOutput` and advertise `workspace.retainFileOutput`.
 An authored `AgentProfile.outputFile` selects that output for one profile; it is part of the strict profile schema and canonical profile digest.
+
+Use `AgentProfile.outputSchema` to require a native JSON object result for one
+profile. The schema participates in profile identity. A provider must advertise
+`structuredOutput.jsonSchema` and return its terminal value with the exact schema
+digest. A profile can select either `outputSchema` or `outputFile`.
 Runtime resolves the policy before provider materialization; other profiles keep their existing output mode.
 Its request binds one canonical managed-workspace-relative path to the exact admitted control reference.
 A published result identifies the stopped source, immutable preserved regular file, raw byte length and SHA-256,
