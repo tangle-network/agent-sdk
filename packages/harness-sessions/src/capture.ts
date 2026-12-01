@@ -178,7 +178,10 @@ async function fromV2(archiveDir: string, manifest: RawEvidenceArchiveManifestV2
     const family: SessionRef[] = [{ harness: reader.harness, format: store.format, nativeSessionId: copy.nativeSessionId, path: mainPath, files, home: null, cwd: null, mtimeMs: Date.parse(copy.capturedAt) || 0, parentNativeSessionId: null, truncated: mainFile.truncated }]
     for (const file of nestedCopies) {
       const path = join(archiveDir, file.path)
-      const child = path.split('/').pop()!.replace(/\.jsonl$/u, '').replace(/^agent-/u, '')
+      const name = path.split('/').pop()!
+      const child = store.format === 'opencode.session-export'
+        ? name.replace(/\.json$/u, '')
+        : name.replace(/\.jsonl$/u, '').replace(/^agent-/u, '')
       const identity = reader.harness === 'kimi-code'
         ? kimiRefForFile(path, storePathOf(file))
         : { harness: reader.harness, format: store.format, nativeSessionId: child, parentNativeSessionId: copy.nativeSessionId }

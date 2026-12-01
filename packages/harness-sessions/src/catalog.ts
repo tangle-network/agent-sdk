@@ -4,6 +4,7 @@ export const SESSION_FORMAT_IDS = [
   'claude-code.projects-jsonl',
   'codex.rollout-jsonl',
   'opencode.sqlite',
+  'opencode.session-export',
   'pi.session-jsonl',
   'kimi.session-dir',
   'factory.session-jsonl',
@@ -33,6 +34,10 @@ export const STORES = {
   'opencode.sqlite': store('opencode.sqlite', '.local/share/opencode', [
     'opencode.db', 'opencode.db-wal', 'opencode.db-shm',
   ], 'sqlite-wal'),
+  'opencode.session-export': {
+    ...store('opencode.session-export', 'evidence/opencode', ['{id}.json', '{id}/**/*.json'], 'json-rewrite'),
+    globs: { session: '{id}.json', children: '{id}/**/*.json' },
+  },
   'pi.session-jsonl': store('pi.session-jsonl', '.pi/agent/sessions', ['**/*_{id}.jsonl']),
   'kimi.session-dir': store('kimi.session-dir', '.kimi/sessions', ['*/{id}/**', '*/{id}.jsonl']),
   'factory.session-jsonl': store('factory.session-jsonl', '.factory/sessions', [
@@ -70,6 +75,7 @@ export const EVIDENCE = {
   'claude-code.projects-jsonl': { servedModel: 'provider-response', usage: 'per-response', endingError: 'session-record' },
   'codex.rollout-jsonl': { servedModel: 'turn-context', usage: 'cumulative', endingError: 'session-record' },
   'opencode.sqlite': { servedModel: 'turn-context', usage: 'per-response', endingError: 'session-record' },
+  'opencode.session-export': { servedModel: 'turn-context', usage: 'per-response', endingError: 'session-record' },
   'pi.session-jsonl': { servedModel: 'session-record', usage: 'per-response', endingError: 'session-record' },
   'kimi.session-dir': { servedModel: 'none', usage: 'per-response', endingError: 'session-record' },
   'factory.session-jsonl': { servedModel: 'turn-context', usage: 'session-total', endingError: 'none' },

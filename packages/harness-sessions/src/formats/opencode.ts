@@ -1,14 +1,19 @@
 import { foldedReader } from './fold.js'
 import { isRecord } from '@tangle-network/agent-core'
 import { createHash } from 'node:crypto'
+import { constants } from 'node:fs'
+import { open } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
+import { BOUND_HARNESS_SESSION_READ_LIMITS } from '../bounded-family.js'
 import { SessionBuilder, count, isoTime, sessionError, str, usageOrNull, type BuildMode } from '../builder.js'
+import { readHeldSessionFile } from '../declared-files.js'
 import type { HarnessSession, HarnessSessionReader, LocateOptions, ModelCall, Part, ReadOptions, SessionError, SessionRef, TokenUsage } from '../schema.js'
 import { isMissing, sqliteStoreFiles, withSqlite } from '../source.js'
 import { EVIDENCE, STORES, mtimeMs, withinPath } from '../stores.js'
 
 const FORMAT = 'opencode.sqlite' as const
+const EXPORT_FORMAT = 'opencode.session-export' as const
 const STORE = STORES[FORMAT]
 const HARNESS = 'opencode'
 
@@ -222,6 +227,10 @@ function foldSession(db: DatabaseSync, ref: SessionRef, builder: SessionBuilder)
 /** Read one bounded JSON session produced by `opencode export`. The capture
  * owner supplies its expected native identity and enumerates the whole family. */
 export function readOpenCodeSessionExport(text: string, options: { nativeSessionId: string; label?: string }): HarnessSession {
+  return foldSessionExport(text, options, 'full').build()
+}
+
+function foldSessionExport(text: string, options: { nativeSessionId: string; label?: string }, mode: BuildMode): SessionBuilder {
   const value = parse(text)
   const info = value?.info
   if (!isRecord(info) || !Array.isArray(value?.messages) || !isRecord(info.time))
@@ -256,14 +265,24 @@ export function readOpenCodeSessionExport(text: string, options: { nativeSession
   }
 
   const parent = parentID ?? null
-  const builder = new SessionBuilder(HARNESS, FORMAT, EVIDENCE[FORMAT].servedModel, 'full', id, parent)
+  const builder = new SessionBuilder(HARNESS, EXPORT_FORMAT, EVIDENCE[EXPORT_FORMAT].servedModel, mode, id, parent)
   foldRows(label, { id, parent_id: parent, directory, time_created: created, time_updated: updated }, messages,
     (message) => parts.get(message)!, [], builder, { sha256: `sha256:${createHash('sha256').update(text).digest('hex')}`, bytes: Buffer.byteLength(text) })
-  return builder.build()
+  return builder
 }
 
 async function fold(ref: SessionRef, mode: BuildMode, options: ReadOptions): Promise<SessionBuilder> {
   options.signal?.throwIfAborted()
+  if (ref.format === EXPORT_FORMAT) {
+    const handle = await open(ref.path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+    try {
+      const bytes = await readHeldSessionFile(handle, BOUND_HARNESS_SESSION_READ_LIMITS.maxFileBytes, options.signal)
+      const builder = foldSessionExport(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes),
+        { nativeSessionId: ref.nativeSessionId, label: ref.path }, mode)
+      if (ref.truncated) builder.markTruncated(`${ref.path}: the export copy was cut short`)
+      return builder
+    } finally { await handle.close() }
+  }
   const builder = new SessionBuilder(HARNESS, FORMAT, EVIDENCE[FORMAT].servedModel, mode, ref.nativeSessionId, ref.parentNativeSessionId)
   await withSqlite(ref.path, (db) => foldSession(db, ref, builder))
   if (ref.truncated) builder.markTruncated(`${ref.path}: the store copy was cut short`)
@@ -284,7 +303,7 @@ export async function opencodeSessionsInStore(path: string, home: string | null,
   })
 }
 
-export const opencodeReader: HarnessSessionReader = foldedReader({ harness: HARNESS, aliases: ['opencode-acp', 'opencode-cli'], format: FORMAT,
+const reader = foldedReader({ harness: HARNESS, aliases: ['opencode-acp', 'opencode-cli'], format: FORMAT,
   sqlite: {
     matches: has => has('session', 'parent_id') && has('message', 'session_id') && has('part', 'message_id'),
     sessions: (path, opts) => opencodeSessionsInStore(path, null, opts),
@@ -298,3 +317,9 @@ export const opencodeReader: HarnessSessionReader = foldedReader({ harness: HARN
     throw error
   }
 }, fold)
+
+export const opencodeReader: HarnessSessionReader = {
+  ...reader,
+  formats: [FORMAT, EXPORT_FORMAT],
+  stores: [STORE, STORES[EXPORT_FORMAT]],
+}

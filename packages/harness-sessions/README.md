@@ -82,6 +82,8 @@ The SDK and `harness-sessions read <file>` select OpenCode, Hermes and OpenClaw 
 
 For a bounded JSON payload from `opencode export`, use `readOpenCodeSessionExport(text, { nativeSessionId, label })`. It verifies session, message and part ownership and records the exported bytes' digest. Its model authority is OpenCode's turn context. The capture owner enumerates and supplies each session in the native family.
 
+A retained capture can declare `opencode.session-export` and use the same `listCapture` and `readCapture` APIs. Its virtual store is `evidence/opencode`, with `{id}.json` for the root and exports under `{id}/` for its children.
+
 Projections trim; the reader never does:
 
 - `toChatMessages(session)`: agent-eval's chat-with-tools messages.
