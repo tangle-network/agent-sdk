@@ -137,6 +137,16 @@ export * from "./agent-candidate-outcome-schema.js";
 export * from "./agent-candidate-profile-schema.js";
 export * from "./agent-candidate-receipt-schema.js";
 export * from "./agent-candidate-search-admission.js";
+export {
+  type AgentCandidateSearchExecutionEvidence,
+  type AgentCandidateSearchExecutionPlanEvidence,
+  type AgentCandidateSearchExecutionPlanMaterial,
+  type AgentCandidateSearchMaterializationReceipt,
+  type AgentCandidateSearchRunCell,
+  type AgentCandidateSearchRunCellMaterial,
+  agentCandidateSearchRunCellSchema,
+  sealAgentCandidateSearchRunCell,
+} from "./agent-candidate-search-evidence.js";
 export * from "./agent-candidate-task-schema.js";
 export {
   canonicalCandidateBytes,

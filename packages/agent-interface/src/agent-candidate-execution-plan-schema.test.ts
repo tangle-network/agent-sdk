@@ -141,6 +141,11 @@ function planFixture() {
 }
 
 describe("agentCandidateExecutionPlanMaterialSchema", () => {
+  it("keeps the paired run cell's typed schema fields available", () => {
+    const { experimentDigest } = agentCandidateExecutionPlanMaterialSchema.shape.runCell.shape;
+    expect(experimentDigest.parse(planFixture().runCell.experimentDigest)).toBe(candidateSha("0"));
+  });
+
   it("keeps evaluator task and executable paths public after config references are admitted", () => {
     const plan = planFixture();
     for (const name of ["PATH", "TANGLE_CANDIDATE_TASK_PATH"]) {

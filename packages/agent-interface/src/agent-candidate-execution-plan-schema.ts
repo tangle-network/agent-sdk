@@ -1,7 +1,6 @@
 import { agentCandidateEvidenceSchema } from "./agent-candidate-evidence-schema.js";
 import { z } from "zod";
 import type {
-  AgentCandidateBenchmarkCellRef,
   AgentCandidateBenchmarkGraderIdentity,
   AgentCandidateEffectiveMemory,
   AgentCandidateExecutionLimits,
@@ -20,6 +19,11 @@ import type {
   AgentCandidateTaskOutcomeSpec,
 } from "./agent-candidate.js";
 import {
+  type AgentCandidateSearchExecutionPlanEvidence,
+  type AgentCandidateSearchExecutionPlanMaterial,
+  agentCandidateSearchRunCellSchema,
+} from "./agent-candidate-search-evidence.js";
+import {
   agentCandidateArtifactRefSchema,
   agentCandidateCapturedArtifactSchema,
   agentCandidateWorkspaceSnapshotEvidenceSchema,
@@ -32,6 +36,8 @@ import {
 import { reasoningEffortSchema } from "./profile-schema.js";
 import {
   addDuplicateIssues,
+  canonicalCandidateBytes,
+  canonicalCandidateDigest,
   agentCandidateConfigValueSchema,
   agentCandidateSecretRefSchema,
   agentCandidatePublicValueSchema,
@@ -313,13 +319,7 @@ export const agentCandidateTaskOutcomeSpecSchema = z.discriminatedUnion("kind", 
     .strict(),
 ]) satisfies z.ZodType<AgentCandidateTaskOutcomeSpec>;
 
-export const agentCandidateBenchmarkCellRefSchema = z
-  .object({
-    suiteDigest: sha256DigestSchema,
-    taskIndex: z.number().int().nonnegative(),
-    repetition: z.number().int().nonnegative(),
-  })
-  .strict() satisfies z.ZodType<AgentCandidateBenchmarkCellRef>;
+export { agentCandidateBenchmarkCellRefSchema } from "./agent-candidate-evidence-schema.js";
 
 export const agentCandidateRunCellMaterialSchema = z
   .object({
@@ -340,10 +340,13 @@ export const agentCandidateRunCellSchema = agentCandidateRunCellMaterialSchema
   .extend({ digest: sha256DigestSchema })
   .strict() satisfies z.ZodType<AgentCandidateRunCell>;
 
-export const agentCandidateExecutionPlanMaterialSchema = z
+const executionPlanMaterialSchema = <TKind extends string, TCell extends z.ZodType>(
+  kind: TKind,
+  runCell: TCell,
+) => z
   .object({
-    kind: z.literal("agent-candidate-execution-plan-material"),
-    runCell: agentCandidateRunCellSchema,
+    kind: z.literal(kind),
+    runCell,
     executionId: z.string().min(1),
     workspaces: z
       .object({
@@ -602,7 +605,17 @@ export const agentCandidateExecutionPlanMaterialSchema = z
         message: "execution-plan material must contain only RFC 8785 JSON values",
       });
     }
-  }) satisfies z.ZodType<AgentCandidateExecutionPlanMaterial>;
+  });
+
+export const agentCandidateExecutionPlanMaterialSchema = executionPlanMaterialSchema(
+  "agent-candidate-execution-plan-material",
+  agentCandidateRunCellSchema,
+) satisfies z.ZodType<AgentCandidateExecutionPlanMaterial>;
+
+export const agentCandidateSearchExecutionPlanMaterialSchema = executionPlanMaterialSchema(
+  "agent-candidate-search-execution-plan-material-v1",
+  agentCandidateSearchRunCellSchema,
+) satisfies z.ZodType<AgentCandidateSearchExecutionPlanMaterial>;
 
 function planEvidenceSchema<TKind extends string, TMaterial>(
   kind: TKind,
@@ -662,3 +675,18 @@ export const agentCandidateExecutionPlanEvidenceSchema = planEvidenceSchema(
   "agent-candidate-execution-plan",
   agentCandidateExecutionPlanMaterialSchema,
 ) satisfies z.ZodType<AgentCandidateExecutionPlanEvidence>;
+
+export const agentCandidateSearchExecutionPlanEvidenceSchema = planEvidenceSchema(
+  "agent-candidate-search-execution-plan-v1",
+  agentCandidateSearchExecutionPlanMaterialSchema,
+).superRefine((evidence, ctx) => {
+  if (!isCanonicalJsonValue(evidence.material) ||
+      canonicalCandidateDigest(evidence.material) !== evidence.digest ||
+      canonicalCandidateBytes(evidence.material).byteLength !== evidence.artifact.byteLength) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["artifact"],
+      message: "search execution plan must identify its canonical material bytes",
+    });
+  }
+}) satisfies z.ZodType<AgentCandidateSearchExecutionPlanEvidence>;
