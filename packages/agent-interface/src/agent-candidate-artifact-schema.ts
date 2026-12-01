@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { agentProfileKnowledgeRefsSchema } from "./profile-knowledge.js";
+import { candidateWorkspaceSymlinkMode } from "./agent-candidate.js";
 import type {
   AgentCandidateArtifactRef,
   AgentCandidateCapturedArtifact,
@@ -164,7 +165,10 @@ export const agentCandidateWorkspaceManifestMaterialSchema = z
               (value) => isSafeRelativePath(value, false),
               "workspace manifest paths must be canonical and relative",
             ),
-          mode: z.number().int().min(0).max(0o777),
+          mode: z.union([
+            z.number().int().min(0).max(0o777),
+            z.literal(candidateWorkspaceSymlinkMode),
+          ]),
           sha256: sha256DigestSchema,
           byteLength: z.number().int().nonnegative(),
         })

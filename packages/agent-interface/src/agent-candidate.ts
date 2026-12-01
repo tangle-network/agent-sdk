@@ -519,11 +519,14 @@ export interface AgentCandidateProfilePlanMaterial {
   unsupported: Array<{ dimension: string; reason: string }>;
 }
 
+/** Git's symbolic-link mode. Its byte length and digest describe the link target bytes. */
+export const candidateWorkspaceSymlinkMode = 0o120000;
+
 export interface AgentCandidateWorkspaceManifestMaterial {
   kind: "agent-candidate-workspace-manifest";
   files: Array<{
     path: string;
-    /** Exact regular-file permission bits, excluding file-type and special bits. */
+    /** Exact regular-file permissions or candidateWorkspaceSymlinkMode for a symbolic link. */
     mode: number;
     sha256: Sha256Digest;
     byteLength: number;
