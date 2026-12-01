@@ -80,6 +80,8 @@ const { sessions, missing } = await listCapture(captureDir)
 
 The SDK and `harness-sessions read <file>` select OpenCode, Hermes and OpenClaw by database schema. NanoClaw uses the inbound and outbound databases in its session directory. A session reference lists its database files and any existing SQLite sidecars. A foreign schema or an absent session ID returns an empty list. Pass `harness` to resolve a database with more than one native schema.
 
+For a bounded JSON payload from `opencode export`, use `readOpenCodeSessionExport(text, { nativeSessionId, label })`. It verifies session, message and part ownership and records the exported bytes' digest. Its model authority is OpenCode's turn context. The capture owner enumerates and supplies each session in the native family.
+
 Projections trim; the reader never does:
 
 - `toChatMessages(session)`: agent-eval's chat-with-tools messages.

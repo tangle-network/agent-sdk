@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import { SessionBuilder, count, isoTime, sessionError, str, usageOrNull, type BuildMode } from '../builder.js'
-import type { HarnessSessionReader, LocateOptions, ModelCall, Part, ReadOptions, SessionError, SessionRef, TokenUsage } from '../schema.js'
+import type { HarnessSession, HarnessSessionReader, LocateOptions, ModelCall, Part, ReadOptions, SessionError, SessionRef, TokenUsage } from '../schema.js'
 import { isMissing, sqliteStoreFiles, withSqlite } from '../source.js'
 import { EVIDENCE, STORES, mtimeMs, withinPath } from '../stores.js'
 
@@ -35,6 +35,7 @@ function errorOf(value: unknown, at: string | null): SessionError | null {
 }
 
 function parse(json: unknown): Record<string, unknown> | null {
+  if (isRecord(json)) return json
   if (typeof json !== 'string') return null
   try {
     const value: unknown = JSON.parse(json)
@@ -46,18 +47,27 @@ function parse(json: unknown): Record<string, unknown> | null {
 
 interface Row {
   id: string
-  data: string
-  time_created: number
+  data: string | Record<string, unknown>
+  time_created: number | null
 }
 
-function foldSession(db: DatabaseSync, ref: SessionRef, mode: BuildMode, builder: SessionBuilder): void {
-  const session = db.prepare('SELECT id, parent_id, directory, time_created, time_updated FROM session WHERE id = ?').get(ref.nativeSessionId) as
-    | { id: string; parent_id: string | null; directory: string; time_created: number; time_updated: number }
-    | undefined
-  if (!session) {
-    builder.gap(`session ${ref.nativeSessionId} is not in the store`)
-    return
-  }
+interface SessionRow {
+  id: string
+  parent_id: string | null
+  directory: string
+  time_created: number
+  time_updated: number
+}
+
+function foldRows(
+  label: string,
+  session: SessionRow,
+  messages: Iterable<Row>,
+  partsOf: (messageId: string) => Iterable<Row>,
+  childIds: readonly string[],
+  builder: SessionBuilder,
+  source?: { sha256: string; bytes: number },
+): void {
   builder.cwd = session.directory
   builder.parentNativeSessionId = session.parent_id ?? null
   builder.seen(session.time_created)
@@ -65,13 +75,12 @@ function foldSession(db: DatabaseSync, ref: SessionRef, mode: BuildMode, builder
   const digest = createHash('sha256').update(JSON.stringify(session))
   let bytes = 0
   const note = (row: Row): void => {
+    if (source) return
     const data = String(row.data)
     digest.update(`\n${row.id}\t${row.time_created}\t`).update(data)
     bytes += Buffer.byteLength(data)
   }
 
-  const messages = db.prepare('SELECT id, time_created, data FROM message WHERE session_id = ? ORDER BY time_created, id').all(ref.nativeSessionId) as unknown as Row[]
-  const partsOf = db.prepare('SELECT id, time_created, data FROM part WHERE message_id = ? ORDER BY id')
   let unparsed = 0
   let aborted: { at: string | null; error: SessionError | null } | null = null
 
@@ -86,7 +95,7 @@ function foldSession(db: DatabaseSync, ref: SessionRef, mode: BuildMode, builder
     const at = builder.seen(time.created ?? row.time_created)
     builder.seen(time.completed)
     const parts: Array<{ id: string; data: Record<string, unknown> }> = []
-    for (const partRow of partsOf.iterate(row.id) as Iterable<Row>) {
+    for (const partRow of partsOf(row.id)) {
       note(partRow)
       const part = parse(partRow.data)
       if (part === null) unparsed += 1
@@ -188,21 +197,75 @@ function foldSession(db: DatabaseSync, ref: SessionRef, mode: BuildMode, builder
     aborted = messageError?.kind === 'MessageAbortedError' ? { at: messageError.at, error: messageError } : null
   }
 
-  const children = db.prepare('SELECT id FROM session WHERE parent_id = ? ORDER BY time_created, id').all(ref.nativeSessionId) as Array<{ id: string }>
-  for (const child of children) {
-    digest.update(`\n${child.id}`)
-    builder.child(child.id, null)
+  for (const id of childIds) {
+    if (!source) digest.update(`\n${id}`)
+    builder.child(id, null)
   }
-  builder.source({ path: `${ref.path}#session=${ref.nativeSessionId}`, sha256: `sha256:${digest.digest('hex')}`, bytes, unparsed })
+  builder.source({ path: label, ...(source ?? { sha256: `sha256:${digest.digest('hex')}`, bytes }), unparsed })
   const last = builder.modelCalls[builder.modelCalls.length - 1]
   if (aborted && last?.error?.kind === 'MessageAbortedError') last.error = null
   builder.inferEnding(aborted ?? undefined)
 }
 
+function foldSession(db: DatabaseSync, ref: SessionRef, builder: SessionBuilder): void {
+  const session = db.prepare('SELECT id, parent_id, directory, time_created, time_updated FROM session WHERE id = ?').get(ref.nativeSessionId) as SessionRow | undefined
+  if (!session) {
+    builder.gap(`session ${ref.nativeSessionId} is not in the store`)
+    return
+  }
+  const messages = db.prepare('SELECT id, time_created, data FROM message WHERE session_id = ? ORDER BY time_created, id').all(ref.nativeSessionId) as unknown as Row[]
+  const parts = db.prepare('SELECT id, time_created, data FROM part WHERE message_id = ? ORDER BY id')
+  const children = db.prepare('SELECT id FROM session WHERE parent_id = ? ORDER BY time_created, id').all(ref.nativeSessionId) as Array<{ id: string }>
+  foldRows(`${ref.path}#session=${ref.nativeSessionId}`, session, messages, (id) => parts.iterate(id) as Iterable<Row>, children.map(({ id }) => id), builder)
+}
+
+/** Read one bounded JSON session produced by `opencode export`. The capture
+ * owner supplies its expected native identity and enumerates the whole family. */
+export function readOpenCodeSessionExport(text: string, options: { nativeSessionId: string; label?: string }): HarnessSession {
+  const value = parse(text)
+  const info = value?.info
+  if (!isRecord(info) || !Array.isArray(value?.messages) || !isRecord(info.time))
+    throw new Error('Invalid OpenCode session export')
+
+  const { nativeSessionId, label = `opencode:export:${nativeSessionId}` } = options
+  const { id, directory, parentID, time } = info
+  const created = count(time.created), updated = count(time.updated)
+  if (!nativeSessionId || id !== nativeSessionId || typeof directory !== 'string' || created === null || updated === null ||
+      (parentID !== undefined && parentID !== null && typeof parentID !== 'string'))
+    throw new Error('OpenCode export does not match the declared native session')
+
+  const messages: Row[] = []
+  const parts = new Map<string, Row[]>()
+  const partIds = new Set<string>()
+  for (const message of value.messages) {
+    if (!isRecord(message) || !isRecord(message.info) || !Array.isArray(message.parts))
+      throw new Error('Invalid OpenCode exported message')
+    const data = message.info
+    const messageId = str(data.id)
+    const at = isRecord(data.time) ? count(data.time.created) : null
+    if (!messageId || parts.has(messageId) || data.sessionID !== id || at === null || (data.role !== 'assistant' && data.role !== 'user'))
+      throw new Error('OpenCode export has an unbound or duplicate message')
+    messages.push({ id: messageId, time_created: at, data })
+    parts.set(messageId, message.parts.map((part: unknown) => {
+      if (!isRecord(part) || typeof part.id !== 'string' || !part.id || partIds.has(part.id) ||
+          part.sessionID !== id || part.messageID !== messageId || typeof part.type !== 'string')
+        throw new Error('OpenCode export has an unbound or duplicate message part')
+      partIds.add(part.id)
+      return { id: part.id, time_created: null, data: part }
+    }))
+  }
+
+  const parent = parentID ?? null
+  const builder = new SessionBuilder(HARNESS, FORMAT, EVIDENCE[FORMAT].servedModel, 'full', id, parent)
+  foldRows(label, { id, parent_id: parent, directory, time_created: created, time_updated: updated }, messages,
+    (message) => parts.get(message)!, [], builder, { sha256: `sha256:${createHash('sha256').update(text).digest('hex')}`, bytes: Buffer.byteLength(text) })
+  return builder.build()
+}
+
 async function fold(ref: SessionRef, mode: BuildMode, options: ReadOptions): Promise<SessionBuilder> {
   options.signal?.throwIfAborted()
   const builder = new SessionBuilder(HARNESS, FORMAT, EVIDENCE[FORMAT].servedModel, mode, ref.nativeSessionId, ref.parentNativeSessionId)
-  await withSqlite(ref.path, (db) => foldSession(db, ref, mode, builder))
+  await withSqlite(ref.path, (db) => foldSession(db, ref, builder))
   if (ref.truncated) builder.markTruncated(`${ref.path}: the store copy was cut short`)
   return builder
 }
