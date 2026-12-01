@@ -1,7 +1,6 @@
 import { z } from "zod";
 import type {
   AgentCandidateBenchmarkInputEvidence,
-  AgentCandidateExecutionPlanEvidence,
   AgentCandidateMaterializationReceipt,
   AgentCandidateMemoryReceipt,
   AgentCandidateRunReceipt,
@@ -9,7 +8,6 @@ import type {
   AgentCandidateTraceEvidence,
 } from "./agent-candidate.js";
 import {
-  type AgentCandidateSearchExecutionPlanEvidence,
   type AgentCandidateSearchMaterializationReceipt,
   refineSearchEvidenceDigest,
 } from "./agent-candidate-search-evidence.js";
@@ -143,17 +141,12 @@ export const agentCandidateTerminationSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("cancelled") }).strict(),
 ]) satisfies z.ZodType<AgentCandidateTermination>;
 
-const materializationReceiptSchema = <
-  TKind extends string,
-  TPlan extends AgentCandidateExecutionPlanEvidence | AgentCandidateSearchExecutionPlanEvidence,
->(kind: TKind, executionPlan: z.ZodType<TPlan>) => z
+const materializationReceiptSchema = z
   .object({
-    kind: z.literal(kind),
     digestAlgorithm: z.literal("rfc8785-sha256"),
     bundleDigest: sha256DigestSchema,
     benchmark: agentCandidateBenchmarkInputEvidenceSchema,
     profileActivation: agentCandidateProfileActivationSchema,
-    executionPlan,
     candidateWorkspace: agentCandidateWorkspaceSnapshotEvidenceSchema.optional(),
     codeKind: z.enum(["disabled", "no-op", "git-patch"]),
     materializedTree: gitObjectSchema.optional(),
@@ -173,8 +166,12 @@ const materializationReceiptSchema = <
     entrypoint: entrypointReceiptSchema.optional(),
     digest: sha256DigestSchema,
   })
-  .strict()
-  .superRefine((receipt, ctx) => {
+  .strict();
+
+function refineMaterializationReceipt(
+  receipt: AgentCandidateMaterializationReceipt | AgentCandidateSearchMaterializationReceipt,
+  ctx: z.RefinementCtx,
+): void {
     const plan = receipt.executionPlan.material;
     const runCell = plan.runCell;
     const binding = "admission" in runCell ? runCell.admission : runCell;
@@ -300,19 +297,24 @@ const materializationReceiptSchema = <
         message: "materialization receipt must contain only RFC 8785 JSON values",
       });
     }
-  });
+}
 
-export const agentCandidateMaterializationReceiptSchema = materializationReceiptSchema(
-  "agent-candidate-materialization",
-  agentCandidateExecutionPlanEvidenceSchema,
-) satisfies z.ZodType<AgentCandidateMaterializationReceipt>;
+export const agentCandidateMaterializationReceiptSchema = materializationReceiptSchema
+  .extend({
+    kind: z.literal("agent-candidate-materialization"),
+    executionPlan: agentCandidateExecutionPlanEvidenceSchema,
+  })
+  .superRefine(refineMaterializationReceipt) satisfies z.ZodType<AgentCandidateMaterializationReceipt>;
 
-export const agentCandidateSearchMaterializationReceiptSchema = materializationReceiptSchema(
-  "agent-candidate-search-materialization-v1",
-  agentCandidateSearchExecutionPlanEvidenceSchema,
-).superRefine((receipt, ctx) => {
-  refineSearchEvidenceDigest(receipt, ctx, ["digest"]);
-}) satisfies z.ZodType<AgentCandidateSearchMaterializationReceipt>;
+export const agentCandidateSearchMaterializationReceiptSchema = materializationReceiptSchema
+  .extend({
+    kind: z.literal("agent-candidate-search-materialization-v1"),
+    executionPlan: agentCandidateSearchExecutionPlanEvidenceSchema,
+  })
+  .superRefine((receipt, ctx) => {
+    refineMaterializationReceipt(receipt, ctx);
+    refineSearchEvidenceDigest(receipt, ctx, ["digest"]);
+  }) satisfies z.ZodType<AgentCandidateSearchMaterializationReceipt>;
 
 export const agentCandidateRunReceiptSchema = z
   .object({

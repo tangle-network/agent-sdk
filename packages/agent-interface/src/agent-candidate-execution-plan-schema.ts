@@ -340,9 +340,9 @@ export const agentCandidateRunCellSchema = agentCandidateRunCellMaterialSchema
   .extend({ digest: sha256DigestSchema })
   .strict() satisfies z.ZodType<AgentCandidateRunCell>;
 
-const executionPlanMaterialSchema = <TKind extends string, TCell>(
+const executionPlanMaterialSchema = <TKind extends string, TCell extends z.ZodType>(
   kind: TKind,
-  runCell: z.ZodType<TCell>,
+  runCell: TCell,
 ) => z
   .object({
     kind: z.literal(kind),
