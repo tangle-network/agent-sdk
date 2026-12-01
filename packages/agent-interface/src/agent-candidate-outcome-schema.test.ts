@@ -24,7 +24,16 @@ import {
   candidateGit,
   candidateSha,
 } from "./agent-candidate.test-fixture.js";
-import { canonicalCandidateDigest } from "./agent-candidate-schema-common.js";
+import {
+  agentCandidateSearchExecutionEvidenceSchema,
+  agentCandidateSearchExecutionPlanEvidenceSchema,
+  agentCandidateSearchMaterializationReceiptSchema,
+  canonicalCandidateBytes,
+  canonicalCandidateDigest,
+  omitTopLevelDigest,
+  sealAgentCandidateSearchAdmission,
+  sealAgentCandidateSearchRunCell,
+} from "./index.js";
 
 function durableArtifact(key: string, digit: string, byteLength = 1) {
   return {
@@ -1259,6 +1268,107 @@ describe("candidate outcome contracts", () => {
   it("accepts a receipt with exact spend and all three evidence surfaces", () => {
     const receipt = runReceipt();
     expect(agentCandidateRunReceiptSchema.parse(receipt)).toEqual(receipt);
+  });
+
+  it("binds standalone protection from admission through the unchanged run receipt", () => {
+    const bundle = measuredBundle("a", "Solve the task and verify the result.");
+    const paired = executionEvidence(candidateSha("b"), "candidate", bundle, 1);
+    const { materializationReceipt: captured, receipt } = paired;
+    const { material: oldPlan } = captured.executionPlan;
+    const admission = sealAgentCandidateSearchAdmission({
+      kind: "agent-candidate-search-admission-v1",
+      searchId: "whole-bundle-search",
+      cellId: "held-selection-cell",
+      split: "selection",
+      unitId: "unit-1",
+      taskId: "task-1",
+      bundleDigest: bundle.digest,
+      suiteDigest: captured.benchmark.suite.digest,
+      taskDigest: captured.benchmark.task.digest,
+      taskIndex: 0,
+      repetition: 0,
+      seed: 42,
+    });
+    const seal = <T,>(material: T) => ({ ...material, digest: canonicalCandidateDigest(material) });
+    const bind = <T, K extends string>(kind: K, material: T) => ({
+      kind,
+      material,
+      digest: canonicalCandidateDigest(material),
+      artifact: {
+        ...durableArtifact(`protected/${kind}`, "a"),
+        sha256: canonicalCandidateDigest(material),
+        byteLength: canonicalCandidateBytes(material).byteLength,
+      },
+    });
+    const runCell = sealAgentCandidateSearchRunCell({
+      kind: "agent-candidate-search-run-cell-v1", admission, attempt: 1,
+    });
+    const plan = bind("agent-candidate-search-execution-plan-v1", {
+      ...oldPlan,
+      kind: "agent-candidate-search-execution-plan-material-v1" as const,
+      runCell,
+    });
+    const materialization = seal({
+      ...omitTopLevelDigest(captured),
+      kind: "agent-candidate-search-materialization-v1" as const,
+      executionPlan: plan,
+    });
+    const modelSettlement = bind(receipt.modelSettlement.kind, {
+      ...receipt.modelSettlement.material, executionPlanDigest: plan.digest,
+    });
+    const taskOutcome = bind(receipt.taskOutcome.kind, {
+      ...receipt.taskOutcome.material, executionPlanDigest: plan.digest,
+    });
+    const benchmarkResult = bind(receipt.benchmarkResult.kind, {
+      ...receipt.benchmarkResult.material,
+      executionPlanDigest: plan.digest,
+      taskOutcomeDigest: taskOutcome.digest,
+    });
+    const executed = seal({
+      ...omitTopLevelDigest(receipt),
+      runCellDigest: runCell.digest,
+      materializationReceiptDigest: materialization.digest,
+      executionPlanDigest: plan.digest,
+      modelSettlement,
+      taskOutcome,
+      benchmarkResult,
+    });
+    const evidence = seal({
+      kind: "agent-candidate-search-execution-evidence-v1" as const,
+      materializationReceipt: materialization,
+      receipt: executed,
+    });
+    expect(agentCandidateSearchExecutionEvidenceSchema.parse(evidence)).toEqual(evidence);
+    expect(candidateExecutionEvidenceSchema.parse(paired)).toEqual(paired);
+    expect(candidateExecutionEvidenceSchema.safeParse(evidence).success).toBe(false);
+    expect(agentCandidateSearchExecutionEvidenceSchema.safeParse(paired).success).toBe(false);
+
+    const wrongAdmission = sealAgentCandidateSearchAdmission({
+      ...omitTopLevelDigest(admission), bundleDigest: candidateSha("e"),
+    });
+    const substitutedPlan = bind(plan.kind, {
+      ...plan.material,
+      runCell: sealAgentCandidateSearchRunCell({
+        ...omitTopLevelDigest(runCell), admission: wrongAdmission,
+      }),
+    });
+    expect(agentCandidateSearchExecutionPlanEvidenceSchema.safeParse(substitutedPlan).success).toBe(true);
+    expect(agentCandidateSearchMaterializationReceiptSchema.safeParse(seal({
+      ...omitTopLevelDigest(materialization), executionPlan: substitutedPlan,
+    })).success).toBe(false);
+    expect(agentCandidateSearchExecutionPlanEvidenceSchema.safeParse({
+      ...plan,
+      material: { ...plan.material, runCell: sealAgentCandidateSearchRunCell({
+        ...omitTopLevelDigest(runCell), attempt: 2,
+      }) },
+    }).success).toBe(false);
+    expect(agentCandidateSearchExecutionEvidenceSchema.safeParse(seal({
+      ...omitTopLevelDigest(evidence),
+      receipt: seal({ ...omitTopLevelDigest(executed), runCellDigest: oldPlan.runCell.digest }),
+    })).success).toBe(false);
+    expect(agentCandidateSearchExecutionEvidenceSchema.safeParse(seal({
+      ...omitTopLevelDigest(evidence), receipt,
+    })).success).toBe(false);
   });
 
   it("rejects obsolete schema version markers", () => {

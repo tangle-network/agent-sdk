@@ -3,6 +3,7 @@ import { AGENT_IMPROVEMENT_SURFACES } from "./agent-candidate.js";
 import type {
   AgentCandidateExperiment,
   AgentCandidateJsonValue,
+  AgentCandidateMaterializationReceipt,
   AgentImprovementMeasuredComparison,
   AgentImprovementActivation,
   AgentImprovementActivationResult,
@@ -10,6 +11,11 @@ import type {
   AgentImprovementReview,
   CandidateExecutionEvidence,
 } from "./agent-candidate.js";
+import {
+  type AgentCandidateSearchExecutionEvidence,
+  type AgentCandidateSearchMaterializationReceipt,
+  refineSearchEvidenceDigest,
+} from "./agent-candidate-search-evidence.js";
 import { agentCandidateBundleSchema } from "./agent-candidate-schema.js";
 import {
   agentCandidateLineageSchema,
@@ -25,6 +31,7 @@ import { refineAgentExecutionWithinLimits } from "./agent-execution-limits.js";
 import {
   agentCandidateMaterializationReceiptSchema,
   agentCandidateRunReceiptSchema,
+  agentCandidateSearchMaterializationReceiptSchema,
 } from "./agent-candidate-receipt-schema.js";
 import {
   agentCandidateEvaluationPolicySchema,
@@ -94,10 +101,13 @@ export const agentCandidateExperimentSchema = z
     }
   }) satisfies z.ZodType<AgentCandidateExperiment>;
 
-export const candidateExecutionEvidenceSchema = z
+const executionEvidenceSchema = <
+  TKind extends string,
+  TReceipt extends AgentCandidateMaterializationReceipt | AgentCandidateSearchMaterializationReceipt,
+>(kind: TKind, materializationReceipt: z.ZodType<TReceipt>) => z
   .object({
-    kind: z.literal("agent-candidate-execution-evidence"),
-    materializationReceipt: agentCandidateMaterializationReceiptSchema,
+    kind: z.literal(kind),
+    materializationReceipt,
     receipt: agentCandidateRunReceiptSchema,
     digest: sha256DigestSchema,
   })
@@ -161,7 +171,31 @@ export const candidateExecutionEvidenceSchema = z
         message: "candidate execution evidence must contain only RFC 8785 JSON values",
       });
     }
-  }) satisfies z.ZodType<CandidateExecutionEvidence>;
+  });
+
+export const candidateExecutionEvidenceSchema = executionEvidenceSchema(
+  "agent-candidate-execution-evidence",
+  agentCandidateMaterializationReceiptSchema,
+) satisfies z.ZodType<CandidateExecutionEvidence>;
+
+export const agentCandidateSearchExecutionEvidenceSchema = executionEvidenceSchema(
+  "agent-candidate-search-execution-evidence-v1",
+  agentCandidateSearchMaterializationReceiptSchema,
+).superRefine((evidence, ctx) => {
+  refineSearchEvidenceDigest(evidence, ctx, ["digest"]);
+  refineSearchEvidenceDigest(evidence.receipt, ctx, ["receipt", "digest"]);
+  const artifacts = ["modelSettlement", "taskOutcome", "benchmarkResult"] as const;
+  for (const name of artifacts) {
+    const { digest, material } = evidence.receipt[name];
+    if (!isCanonicalJsonValue(material) || canonicalCandidateDigest(material) !== digest) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["receipt", name, "digest"],
+        message: "search receipt must bind its canonical evidence material",
+      });
+    }
+  }
+}) satisfies z.ZodType<AgentCandidateSearchExecutionEvidence>;
 
 export const agentImprovementMeasuredComparisonSchema = z
   .object({

@@ -1,6 +1,15 @@
 import { z } from "zod";
+import type { AgentCandidateBenchmarkCellRef } from "./agent-candidate.js";
 import { agentCandidateCapturedArtifactSchema } from "./agent-candidate-artifact-schema.js";
 import { sha256DigestSchema } from "./agent-candidate-schema-common.js";
+
+export const agentCandidateBenchmarkCellRefSchema = z
+  .object({
+    suiteDigest: sha256DigestSchema,
+    taskIndex: z.number().int().nonnegative(),
+    repetition: z.number().int().nonnegative(),
+  })
+  .strict() satisfies z.ZodType<AgentCandidateBenchmarkCellRef>;
 
 /**
  * Evidence that one captured artifact is the canonical bytes of its material.

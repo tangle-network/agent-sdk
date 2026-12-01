@@ -4,7 +4,7 @@ import type {
   AgentCandidateBenchmarkSuiteInputs,
   Sha256Digest,
 } from "./agent-candidate.js";
-import { agentCandidateBenchmarkCellRefSchema } from "./agent-candidate-execution-plan-schema.js";
+import { agentCandidateBenchmarkCellRefSchema } from "./agent-candidate-evidence-schema.js";
 import {
   canonicalCandidateDigest,
   isWellFormedUnicode,

@@ -1,12 +1,18 @@
 import { z } from "zod";
 import type {
   AgentCandidateBenchmarkInputEvidence,
+  AgentCandidateExecutionPlanEvidence,
   AgentCandidateMaterializationReceipt,
   AgentCandidateMemoryReceipt,
   AgentCandidateRunReceipt,
   AgentCandidateTermination,
   AgentCandidateTraceEvidence,
 } from "./agent-candidate.js";
+import {
+  type AgentCandidateSearchExecutionPlanEvidence,
+  type AgentCandidateSearchMaterializationReceipt,
+  refineSearchEvidenceDigest,
+} from "./agent-candidate-search-evidence.js";
 import {
   agentCandidateArtifactRefSchema,
   agentCandidateCapturedArtifactSchema,
@@ -16,6 +22,7 @@ import {
   agentCandidateExecutionPlanEvidenceSchema,
   agentCandidateProfileActivationSchema,
   agentCandidateResolvedModelSchema,
+  agentCandidateSearchExecutionPlanEvidenceSchema,
 } from "./agent-candidate-execution-plan-schema.js";
 import {
   agentCandidateBenchmarkResultEvidenceSchema,
@@ -136,14 +143,17 @@ export const agentCandidateTerminationSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("cancelled") }).strict(),
 ]) satisfies z.ZodType<AgentCandidateTermination>;
 
-export const agentCandidateMaterializationReceiptSchema = z
+const materializationReceiptSchema = <
+  TKind extends string,
+  TPlan extends AgentCandidateExecutionPlanEvidence | AgentCandidateSearchExecutionPlanEvidence,
+>(kind: TKind, executionPlan: z.ZodType<TPlan>) => z
   .object({
-    kind: z.literal("agent-candidate-materialization"),
+    kind: z.literal(kind),
     digestAlgorithm: z.literal("rfc8785-sha256"),
     bundleDigest: sha256DigestSchema,
     benchmark: agentCandidateBenchmarkInputEvidenceSchema,
     profileActivation: agentCandidateProfileActivationSchema,
-    executionPlan: agentCandidateExecutionPlanEvidenceSchema,
+    executionPlan,
     candidateWorkspace: agentCandidateWorkspaceSnapshotEvidenceSchema.optional(),
     codeKind: z.enum(["disabled", "no-op", "git-patch"]),
     materializedTree: gitObjectSchema.optional(),
@@ -166,6 +176,8 @@ export const agentCandidateMaterializationReceiptSchema = z
   .strict()
   .superRefine((receipt, ctx) => {
     const plan = receipt.executionPlan.material;
+    const runCell = plan.runCell;
+    const binding = "admission" in runCell ? runCell.admission : runCell;
     if (receipt.codeKind === "disabled") {
       if (
         receipt.materializedTree !== undefined ||
@@ -204,17 +216,17 @@ export const agentCandidateMaterializationReceiptSchema = z
     }
     const checks: Array<[boolean, (string | number)[], string]> = [
       [
-        receipt.bundleDigest === plan.runCell.bundleDigest,
+        receipt.bundleDigest === binding.bundleDigest,
         ["executionPlan", "material", "runCell", "bundleDigest"],
         "execution plan must bind the receipt bundle",
       ],
       [
-        receipt.benchmark.suite.digest === plan.runCell.suiteDigest,
+        receipt.benchmark.suite.digest === binding.suiteDigest,
         ["benchmark", "suite", "digest"],
         "execution plan must bind the captured benchmark suite",
       ],
       [
-        receipt.benchmark.task.digest === plan.runCell.taskDigest,
+        receipt.benchmark.task.digest === binding.taskDigest,
         ["benchmark", "task", "digest"],
         "execution plan must bind the captured benchmark task",
       ],
@@ -288,7 +300,19 @@ export const agentCandidateMaterializationReceiptSchema = z
         message: "materialization receipt must contain only RFC 8785 JSON values",
       });
     }
-  }) satisfies z.ZodType<AgentCandidateMaterializationReceipt>;
+  });
+
+export const agentCandidateMaterializationReceiptSchema = materializationReceiptSchema(
+  "agent-candidate-materialization",
+  agentCandidateExecutionPlanEvidenceSchema,
+) satisfies z.ZodType<AgentCandidateMaterializationReceipt>;
+
+export const agentCandidateSearchMaterializationReceiptSchema = materializationReceiptSchema(
+  "agent-candidate-search-materialization-v1",
+  agentCandidateSearchExecutionPlanEvidenceSchema,
+).superRefine((receipt, ctx) => {
+  refineSearchEvidenceDigest(receipt, ctx, ["digest"]);
+}) satisfies z.ZodType<AgentCandidateSearchMaterializationReceipt>;
 
 export const agentCandidateRunReceiptSchema = z
   .object({
