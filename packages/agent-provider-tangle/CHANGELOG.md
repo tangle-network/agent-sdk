@@ -1,5 +1,13 @@
 # @tangle-network/agent-provider-tangle
 
+## 5.0.22
+
+### Patch Changes
+
+- 7bb50a5: Bind free OpenCode profiles to an exact keyless model and reuse the sealed Sandbox profile preparation before dispatch.
+- Updated dependencies [94a99fd]
+  - @tangle-network/agent-interface@5.10.34
+
 ## 5.0.21
 
 ### Patch Changes

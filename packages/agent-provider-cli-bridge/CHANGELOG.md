@@ -1,5 +1,14 @@
 # @tangle-network/agent-provider-cli-bridge
 
+## 2.0.21
+
+### Patch Changes
+
+- 62bd89a: `CliBridgeExecution` host execution accepts `acquireTimeoutMs`, the cli-bridge wire field that sets how long a turn may wait for a host executor slot before the Bridge answers `executor_saturated`. The Bridge already accepted it and caps it at its own ceiling, but the type omitted it, so no provider caller could send it and every turn waited the Bridge's default. A local graph run lost map items to that wait when the map was wider than the host's free slots. The package also exports `MAX_CLI_BRIDGE_TIMEOUT_MS`, the largest timeout or wait the Bridge accepts, so a caller asks for the longest wait without restating it.
+- d988e24: Refuse an exact keyless native model request on Router-backed sandbox placement.
+- Updated dependencies [94a99fd]
+  - @tangle-network/agent-interface@5.10.34
+
 ## 2.0.20
 
 ### Patch Changes
