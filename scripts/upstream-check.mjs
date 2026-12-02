@@ -684,6 +684,7 @@ function runLiveTangle(upId) {
         packedTarballs: cohort.packageVersions,
         modelPolicy: report.modelPolicy,
         effectiveModels: report.effectiveModels,
+        modelRates: report.modelRates,
         report,
       },
       generatedAt: new Date().toISOString(),

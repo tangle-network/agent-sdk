@@ -19,11 +19,13 @@ const PROVIDER = "tangle-sandbox";
 const OWNER = "agent-sdk-upstream-evidence";
 export const LIVE_MODEL_POLICY = Object.freeze({
   provider: "opencode",
-  id: "glm-5.3-flash-free",
+  id: "hy4-flash-free",
+  canonicalId: "tencent/hy4-flash",
   mode: "cli",
   credentialSource: "api-key",
   ignoredEnvironment: ["TANGLE_MODEL_PROVIDER", "TANGLE_MODEL"],
 });
+const NATIVE_MODEL_CATALOG = "https://opencode.ai/zen/v1/models";
 const effectiveModels = [];
 const DEFAULT_TIMEOUT_MS = 180_000;
 const POLL_INTERVAL_MS = 500;
@@ -37,6 +39,37 @@ function requiredEnvironment(name) {
   const value = process.env[name]?.trim();
   if (!value) throw new Error(`${name} is required`);
   return value;
+}
+
+function onlyZeroRates(rates) {
+  if (typeof rates === "number") return rates === 0;
+  return rates !== null && typeof rates === "object" && !Array.isArray(rates) &&
+    Object.values(rates).every(onlyZeroRates);
+}
+
+export async function proveLiveModelRates() {
+  const response = await fetch(NATIVE_MODEL_CATALOG, {
+    redirect: "error",
+    signal: AbortSignal.timeout(10_000),
+  });
+  assert.equal(response.ok, true, `Native OpenCode catalog returned ${response.status}`);
+  const document = await response.json();
+  const route = document.data?.find(({ id }) => id === LIVE_MODEL_POLICY.id);
+  const rates = route?.cost;
+  assert(
+    route?.owned_by === LIVE_MODEL_POLICY.provider &&
+    route.canonical_id === LIVE_MODEL_POLICY.canonicalId &&
+    rates?.text?.input?.price === 0 && rates.text.output?.price === 0 &&
+    rates.text.input.cache?.read === 0 && onlyZeroRates(rates),
+    `Native OpenCode ${LIVE_MODEL_POLICY.id} does not prove zero usage rates`,
+  );
+  return {
+    catalog: NATIVE_MODEL_CATALOG,
+    id: route.id,
+    canonicalId: route.canonical_id,
+    rates,
+    observedAt: new Date().toISOString(),
+  };
 }
 
 function sandboxClient() {
@@ -813,14 +846,15 @@ async function main() {
     await recoverWorkspace();
     return;
   }
+  if (mode !== "retained" && mode !== "workspace") {
+    throw new Error(`Unknown Tangle evidence mode ${mode}`);
+  }
+  const modelRates = await proveLiveModelRates();
   const result =
     mode === "retained"
       ? await runRetainedEvidence()
-      : mode === "workspace"
-        ? await runWorkspaceEvidence()
-        : undefined;
-  if (result === undefined) throw new Error(`Unknown Tangle evidence mode ${mode}`);
-  process.stdout.write(`${JSON.stringify({ ...result, modelPolicy: LIVE_MODEL_POLICY, effectiveModels })}\n`);
+      : await runWorkspaceEvidence();
+  process.stdout.write(`${JSON.stringify({ ...result, modelPolicy: LIVE_MODEL_POLICY, modelRates, effectiveModels })}\n`);
 }
 
 // Node names the entry module by its real path, so a symlinked temp root must compare real paths too.
