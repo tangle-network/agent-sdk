@@ -40,3 +40,36 @@ export function resolveHarnessType(value: string): HarnessType | null {
   const parsed = harnessTypeSchema.safeParse(value === "claude" ? "claude-code" : value === "kimi" ? "kimi-code" : value);
   return parsed.success ? parsed.data : null;
 }
+
+/**
+ * The product name a person reads for each harness, such as "Claude Code" for `claude-code`.
+ * Interfaces show this name and keep the identity for commands and records, so no client
+ * keeps its own table. The record is total over recorded identities: a new identity needs a name.
+ */
+const HARNESS_DISPLAY_NAMES: Readonly<Record<RecordedHarnessType, string>> = Object.freeze({
+  "claude-code": "Claude Code",
+  nanoclaw: "NanoClaw",
+  codex: "Codex",
+  opencode: "OpenCode",
+  "kimi-code": "Kimi Code",
+  pi: "Pi",
+  prime: "Prime",
+  gemini: "Gemini CLI",
+  hermes: "Hermes",
+  openclaw: "OpenClaw",
+  amp: "Amp",
+  "factory-droids": "Factory Droids",
+  cursor: "Cursor",
+  grok: "Grok",
+  nanocode: "Nanocode",
+  exo: "Exo",
+  acp: "ACP",
+  "cli-base": "CLI base",
+  forge: "Forge",
+});
+
+/** Returns the product name for a harness identity or command spelling, or the value itself when unrecognized. */
+export function harnessDisplayName(value: string): string {
+  const recorded = recordedHarnessTypeSchema.safeParse(resolveHarnessType(value) ?? value);
+  return recorded.success ? HARNESS_DISPLAY_NAMES[recorded.data] : value;
+}
