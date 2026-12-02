@@ -908,6 +908,12 @@ export interface AgentEnvironmentGetOptions {
   expectedProxySecretGeneration?: number;
   requireInPlace?: boolean;
   /**
+   * The transport's own request retries for this lookup. `{ attempts: 1 }` sends one request and
+   * returns its answer (a 503 with its Retry-After included), so a caller that paces its own
+   * retries sees every answer. Omitted keeps the provider's default.
+   */
+  retry?: { readonly attempts: number };
+  /**
    * Authorize the first turn of an accepted portable transfer. The provider looks up the exact
    * durable operation and returns its dispatch-capable environment with contextTransferReceipt.
    * A missing, uncertain, conflicting or unsupported receipt refuses attachment. The request's
@@ -925,6 +931,7 @@ export const AgentEnvironmentGetOptionsSchema = z.strictObject({
   proxySecretParents: ProxySecretParentsSchema.optional(),
   ...ProxySecretUpdateControlsSchema.shape,
   contextTransfer: ContextTransferRequestSchema.optional(),
+  retry: z.strictObject({ attempts: z.number().int().min(1).max(10) }).optional(),
 }).superRefine((options, ctx) => {
   if (options.proxySecretParents !== undefined &&
       (options.proxySecrets === undefined || !isProxySecretParentsTotal(options.proxySecrets, options.proxySecretParents))) {

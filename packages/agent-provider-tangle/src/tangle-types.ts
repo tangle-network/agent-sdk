@@ -91,7 +91,7 @@ export interface SandboxClientLike {
   getBackend?(type: string): Promise<BackendRegistryEntry | undefined>;
   get?(
     id: string,
-    requestOptions?: { signal?: AbortSignal }
+    requestOptions?: { signal?: AbortSignal; retry?: { attempts: number } }
   ): Promise<SandboxInstanceLike | null>;
   /**
    * Poll a sandbox to `running` by id, and report a provision failure with the

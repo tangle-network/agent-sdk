@@ -566,7 +566,7 @@ export function createTangleProvider(
             boundedIdentifier(id, "Tangle environment id");
             await resolveCapabilities();
             operation?.signal?.throwIfAborted();
-            const box = await awaitWithSignal(servedSandbox(options.client, id, operation?.signal), operation?.signal);
+            const box = await awaitWithSignal(servedSandbox(options.client, id, operation?.signal, operation?.retry), operation?.signal);
             operation?.signal?.throwIfAborted();
             if (!box || boundedIdentifier(box.id, "Tangle environment id") !== id) return null;
             const outputSchemaDigest = retainedOutputSchemaDigest(box.metadata?.[AUTHORED_OUTPUT_METADATA_KEY]);
