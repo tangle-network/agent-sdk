@@ -1,5 +1,11 @@
 # @tangle-network/agent-provider-cli-bridge
 
+## 2.0.25
+
+### Patch Changes
+
+- 866d966: Match Bridge's retained session identity when runtime attachments change and send the current attachments with each live turn.
+
 ## 2.0.24
 
 ### Patch Changes
