@@ -1,5 +1,11 @@
 # @tangle-network/agent-provider-tangle
 
+## 5.0.23
+
+### Patch Changes
+
+- d219bee: Carry an authored JSON schema to a hosted Claude Code sandbox that advertises native structured output. Keep its schema digest and terminal result bound to the same accepted execution after reconnecting.
+
 ## 5.0.22
 
 ### Patch Changes
