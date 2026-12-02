@@ -412,7 +412,7 @@ Each deployment flag this adapter reads gates the claims it backs, and no flag i
 | `interactiveAgent.*`              | `interactiveAgent`, exact control, and generation-fenced terminal input and resize                           |
 
 Detached dispatch carries the caller's exact reference and refuses a receipt that does not name the execution back, so it needs both `dispatch` flags and a session handle to reach the run through.
-`sessions.continue`, `retainedControl`, and `session.cancelRun` need every flag in the table, because the capability schema refuses a partial retained-control block and each identity rests on its own flag.
+`sessions.continue`, `retainedControl`, and `session.cancelRun` require all the dispatch, cancellation, replay and status flags above. Each identifies a different part of the retained execution.
 A claim takes its operation with it: `streaming.detach` gates `dispatch()`, and `session()` stands while any of `streaming.detach`, `streaming.replay`, or `sessions.continue` stands.
 A missing flag means unknown, and unknown is never a claim.
 
