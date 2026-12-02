@@ -579,17 +579,39 @@ export async function awaitWithSignal<T>(
   if (operation === undefined) return undefined as T;
   if (!signal) return await operation;
   let listener: (() => void) | undefined;
+  const pending = Promise.resolve(operation);
   try {
     return await Promise.race([
-      Promise.resolve(operation),
+      pending,
       new Promise<T>((_, reject) => {
-        listener = () => reject(new DOMException("The operation was aborted", "AbortError"));
+        listener = () => void abortedWithCause(pending).catch(reject);
         signal.addEventListener("abort", listener, { once: true });
       }),
     ]);
   } finally {
     if (listener) signal.removeEventListener("abort", listener);
   }
+}
+
+/** How long an abort waits for the aborted operation's own rejection. The Sandbox SDK rejects an
+ *  aborted call at once with the server's last answer (status, code, request id, Retry-After) as
+ *  its cause; carrying it lets a caller say why the call never finished. */
+const ABORT_CAUSE_GRACE_MS = 1_000;
+
+/** The AbortError, with the operation's own rejection as `cause` when it arrives inside the grace. */
+async function abortedWithCause(operation: Promise<unknown>): Promise<never> {
+  const abort = new DOMException("The operation was aborted", "AbortError");
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const cause = await Promise.race([
+    operation.then(() => undefined, (error: unknown) => error),
+    new Promise<undefined>((resolve) => {
+      timer = setTimeout(() => resolve(undefined), ABORT_CAUSE_GRACE_MS);
+      (timer as { unref?: () => void }).unref?.();
+    }),
+  ]);
+  if (timer !== undefined) clearTimeout(timer);
+  if (cause !== undefined) Object.defineProperty(abort, "cause", { value: cause, configurable: true, writable: true });
+  throw abort;
 }
 
 /** Await an operation and clean its result if abort wins before it resolves. */

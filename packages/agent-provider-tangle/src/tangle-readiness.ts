@@ -124,9 +124,13 @@ export async function servedSandbox(
   client: SandboxClientLike,
   id: string,
   signal?: AbortSignal,
+  retry?: { readonly attempts: number },
 ): Promise<SandboxInstanceLike | null> {
   try {
-    const box = await client.get?.(id, signal ? { signal } : undefined);
+    const box = await client.get?.(
+      id,
+      signal || retry ? { ...(signal ? { signal } : {}), ...(retry ? { retry: { attempts: retry.attempts } } : {}) } : undefined,
+    );
     return box && box.status !== "failed" && box.status !== "deleted" ? box : null;
   } catch (error) {
     if ((error as { status?: unknown } | null)?.status === 404) return null;
