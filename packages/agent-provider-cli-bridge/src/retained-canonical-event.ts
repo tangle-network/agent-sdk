@@ -45,9 +45,13 @@ export function retainedCanonicalEvent(
   }
 
   const event = envelope.event;
-  const usage = usageFromCanonicalEvent(event);
-  // Native Bridge model observations arrive inside the canonical raw event.
+  // Native Bridge observations arrive inside the canonical raw event.
   const nativeEvent = event.type === "raw" ? recordValue(event.event) : undefined;
+  const usage = usageFromNativeEvent(nativeEvent);
+  const usageMode = nativeEvent?.type === "usage" &&
+    (nativeEvent.usageMode === "delta" || nativeEvent.usageMode === "cumulative")
+    ? nativeEvent.usageMode
+    : undefined;
   const identity = nativeEvent?.type === "raw"
     ? responseIdentityFromOpenAi(nativeEvent.data)
     : undefined;
@@ -75,6 +79,7 @@ export function retainedCanonicalEvent(
     },
     normalized: event,
     ...(usage === undefined ? {} : { usage }),
+    ...(usageMode === undefined ? {} : { usageMode }),
     providerEvent: envelope,
   };
 }
@@ -111,9 +116,7 @@ function eventPayload(event: StreamEvent): Record<string, unknown> {
   return payload;
 }
 
-function usageFromCanonicalEvent(event: StreamEvent): TokenUsage | undefined {
-  if (event.type !== "raw") return undefined;
-  const providerEvent = recordValue(event.event);
+function usageFromNativeEvent(providerEvent: Record<string, unknown> | undefined): TokenUsage | undefined {
   if (providerEvent?.type !== "usage") return undefined;
   const data = recordValue(providerEvent.data);
   const usage = recordValue(providerEvent.usage) ?? recordValue(data?.usage);
