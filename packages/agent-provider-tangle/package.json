@@ -1,6 +1,6 @@
 {
   "name": "@tangle-network/agent-provider-tangle",
-  "version": "5.0.23",
+  "version": "5.0.24",
   "description": "AgentEnvironmentProvider adapter for Tangle sandboxes",
   "type": "module",
   "license": "MIT",
@@ -52,7 +52,7 @@
     "test": "vitest run src"
   },
   "dependencies": {
-    "@tangle-network/agent-interface": "^5.10.34"
+    "@tangle-network/agent-interface": "^5.10.37"
   },
   "peerDependencies": {
     "@tangle-network/sandbox": ">=1.0.780 <2.0.0"

@@ -1,5 +1,13 @@
 # @tangle-network/agent-provider-tangle
 
+## 5.0.24
+
+### Patch Changes
+
+- d2e17c2: Keep the Sandbox's answer when a call is refused or aborted. An aborted Tangle provider call now rejects with an AbortError whose `cause` is the SDK's own rejection (with Sandbox 1.0.780, the server's last answer: status, code, request id and Retry-After). `AgentEnvironmentGetOptions.retry` (`{ attempts }`) reaches `client.get`, so `{ attempts: 1 }` returns a refused lookup's 503 and its Retry-After to a caller that paces its own retries. The Sandbox peer floor is 1.0.780.
+- Updated dependencies [d2e17c2]
+  - @tangle-network/agent-interface@5.10.37
+
 ## 5.0.23
 
 ### Patch Changes
