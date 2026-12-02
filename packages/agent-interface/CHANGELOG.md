@@ -1,5 +1,11 @@
 # @tangle-network/agent-interface
 
+## 5.10.36
+
+### Patch Changes
+
+- 93795cc: Export `harnessDisplayName`, the product name for each harness identity ("Claude Code" for `claude-code`, "Codex" for `codex`), so interfaces show product names without keeping their own table.
+
 ## 5.10.35
 
 ### Patch Changes
