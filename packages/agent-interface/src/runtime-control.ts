@@ -75,6 +75,33 @@ export type AgentRunCancellationEffect =
   | "not_live"
   | "unknown";
 
+/** Steering targets the running execution. The operation id makes a transport retry safe. */
+export const AgentRunSteerRequestSchema = z.strictObject({
+  operationId: stableIdSchema,
+  run: AgentExactRunControlRefSchema,
+  message: boundedEventContentStringSchema.refine((message) => message.trim().length > 0),
+  interrupt: z.boolean(),
+});
+export type AgentRunSteerRequest = z.infer<typeof AgentRunSteerRequestSchema>;
+
+/** Queued means the native session accepted the input. Its subsequent output establishes use. */
+export const AgentRunSteerAcknowledgementSchema = z.strictObject({
+  operationId: stableIdSchema,
+  run: AgentExactRunControlRefSchema,
+  requestDigest: sha256DigestSchema,
+  status: z.enum(["queued", "replayed", "not_live", "unsupported", "conflict", "unknown"]),
+});
+export type AgentRunSteerAcknowledgement = z.infer<typeof AgentRunSteerAcknowledgementSchema>;
+
+export function agentRunSteerAcknowledgementMatchesRequest(
+  request: AgentRunSteerRequest,
+  acknowledgement: AgentRunSteerAcknowledgement,
+): boolean {
+  return acknowledgement.operationId === request.operationId &&
+    sameAgentRunControlRef(acknowledgement.run, request.run) &&
+    acknowledgement.requestDigest === canonicalCandidateDigest(request);
+}
+
 export interface AgentRunCancellationRequestMaterial {
   operationId: string;
   run: AgentExactRunControlRef;

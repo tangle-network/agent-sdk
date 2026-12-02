@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { AgentTurnInputSchema } from "@tangle-network/agent-interface";
 import {
+  AgentRunSteerRequestSchema,
+  AgentRunSteerAcknowledgementSchema,
+  agentRunSteerAcknowledgementMatchesRequest,
   AgentRunCancellationAcknowledgementSchema,
   AgentRunCancellationRequestSchema,
   agentRunCancellationAcknowledgementMatchesRequest,
@@ -111,6 +114,7 @@ export function sandboxSessionAsAgentSession(
           environmentId,
         })
       : undefined;
+  const steerRun = retainedControl ? session.steerRun?.bind(session) : undefined;
   const cancelRunMethod = retainedControl ? session.cancelRun : undefined;
   const cancelRun = typeof cancelRunMethod === "function"
     ? async (
@@ -293,6 +297,23 @@ export function sandboxSessionAsAgentSession(
       options?.signal?.throwIfAborted();
       if (result.cancelled !== true) throw new Error("Tangle sandbox did not confirm cancellation");
     },
+    ...(steerRun ? {
+      async steerRun(request, options) {
+        assertOptionKeys(options, ["signal"], "Tangle session steer");
+        const exact = AgentRunSteerRequestSchema.parse(request);
+        if (!activeControlRef || !sameRunControlRef(exact.run, activeControlRef)) {
+          throw new Error("Tangle steer targets a different native execution");
+        }
+        options?.signal?.throwIfAborted();
+        const acknowledgement = AgentRunSteerAcknowledgementSchema.parse(
+          await awaitWithSignal(steerRun(exact, options), options?.signal),
+        );
+        if (!agentRunSteerAcknowledgementMatchesRequest(exact, acknowledgement)) {
+          throw new Error("Tangle steer acknowledgement does not match its request");
+        }
+        return acknowledgement;
+      },
+    } satisfies Pick<AgentSession, "steerRun"> : {}),
     ...(cancelRun ? { cancelRun } : {}),
     ...(respondToInteraction ? { respondToInteraction } : {}),
     ...(nativeContinuation ? { contextBoundary, continueNative } : {}),

@@ -137,6 +137,8 @@ It is a per-call fact, so a same-key replay returns a view of the same environme
 A consumer never destroys an environment whose creation it cannot prove, because another caller can hold it.
 Metadata can include caller-authored values and does not prove authorization or authorship.
 `AgentSession.cancelRun()` accepts a canonical request digest bound to one operation and `AgentExactRunControlRef`, so a caller can safely repeat the same cancellation after losing the first acknowledgement.
+
+An optional `AgentSession.steerRun()` delivers input to an exact live execution. Supply its control reference, a stable operation ID, the message, and whether to interrupt the current step. A `queued` receipt confirms native admission, and a `replayed` receipt confirms an earlier admission of the same input. Retry a transport failure with the same operation ID. Use the execution's subsequent output to establish when the agent acted on it.
 Its acknowledgement repeats the operation, digest, and run coordinates and distinguishes a known cancellation effect from conflict or unknown state.
 
 An environment advertises `interactions` only when it can originate and answer typed requests.
