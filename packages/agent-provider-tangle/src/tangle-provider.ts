@@ -52,6 +52,7 @@ import {
 } from "./tangle-readiness.js";
 import { nativeFreeModel, profileCredentialSource, TANGLE_NATIVE_FREE_MODEL, type ProfileCredentialSource } from "./model-credential-source.js";
 import { requestedResourceProfile } from "./tangle-resources.js";
+
 import type {
   SandboxInstanceLike,
   TangleProviderOptions,
@@ -67,6 +68,21 @@ import {
   PROFILE_AT_ROOT,
   SANDBOX_LIST_PAGE_SIZE,
 } from "./tangle-contract-safety.js";
+
+// The installed SDK's profile codec decides whether it can carry this field.
+const sandboxSupportsAuthoredOutput = (() => {
+  const profile = {
+    name: "worker",
+    harness: "claude-code",
+    outputSchema: { type: "object" },
+  };
+  try {
+    const backend = normalizeTangleBackend({ type: "claude-code", profile });
+    return sandboxOutputSchema(backend?.profile) !== undefined;
+  } catch {
+    return false;
+  }
+})();
 
 function providerReadyTimeout(options: TangleProviderOptions): number {
   boundedIdentifier(options.name ?? "tangle-sandbox", "Tangle provider name");
@@ -145,6 +161,7 @@ export function createTangleProvider(
     configured = { ...configured, profile: { ...configured.profile },
       ...(configured.create === undefined ? {} : { create: { ...configured.create } }),
     };
+    if (!sandboxSupportsAuthoredOutput) delete configured.structuredOutput;
     if (configured.create?.workspaceSnapshot === true) {
       throw new Error("Tangle provider does not support portable workspace snapshots in this receiver deployment");
     }
@@ -190,6 +207,9 @@ export function createTangleProvider(
     assertNoInlineSecretValues(input, parsedWorkspace);
     const requestedRouting = createRoutingFromProviderOptions(input.providerOptions);
     const requestedOutputSchema = createOutputSchemaFromInput(input);
+    if (requestedOutputSchema !== undefined && !sandboxSupportsAuthoredOutput) {
+      throw new Error("The installed Sandbox SDK does not support authored outputSchema");
+    }
     const outputSchemaDigest = requestedOutputSchema === undefined ? undefined : canonicalCandidateDigest(requestedOutputSchema);
     if (Object.hasOwn(input.metadata ?? {}, AUTHORED_OUTPUT_METADATA_KEY)) {
       throw new Error("Tangle owns the retained outputSchema metadata");
