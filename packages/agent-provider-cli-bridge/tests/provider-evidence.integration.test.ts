@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { AgentEnvironmentEvent } from "@tangle-network/agent-interface";
+import { canonicalCandidateDigest, type AgentEnvironmentEvent } from "@tangle-network/agent-interface";
 const { createCliBridgeProvider } = await import(
   process.env.CLI_BRIDGE_PROVIDER_MODULE ?? "@tangle-network/agent-provider-cli-bridge"
 ) as typeof import("@tangle-network/agent-provider-cli-bridge");
@@ -10,6 +10,60 @@ if (process.env.CLI_BRIDGE_PROVIDER_MODULE && !process.env.CLI_BRIDGE_RUNTIME_MO
 }
 const actualBridge = process.env.CLI_BRIDGE_INTEGRATION_ROOT?.trim() ? describe : describe.skip;
 actualBridge("actual cli-bridge native response evidence", () => {
+  it("delivers an authored Claude schema through retained native dispatch", async () => {
+    const bridge = await startActualBridge("claude");
+    const sessionSchemas: unknown[] = [];
+    const posts: string[] = [];
+    const outputSchema = {
+      type: "object" as const,
+      properties: { answer: { type: "number" } },
+      required: ["answer"],
+      additionalProperties: false,
+    };
+    try {
+      const provider = createCliBridgeProvider({
+        baseUrl: bridge.baseUrl,
+        defaultModel: "claude-code/requested-model",
+        fetch: async (input, init) => {
+          if (init?.method === "POST") {
+            const pathname = new URL(String(input)).pathname;
+            posts.push(pathname);
+            if (pathname === "/v1/sessions" && typeof init.body === "string")
+              sessionSchemas.push(JSON.parse(init.body).provider_options?.outputSchema);
+          }
+          return fetch(input, init);
+        },
+      });
+      const env = await provider.create({
+        idempotencyKey: "sdk-structured-output-environment",
+        profile: { name: "structured-output", harness: "claude-code" },
+        workspace: { cwd: { base: "host", path: bridge.projectDir } },
+        providerOptions: { outputSchema },
+      });
+      const reference = await env.dispatch!({
+        prompt: "evidence-case:structured",
+        sessionId: "sdk-structured-output-session",
+        executionId: "sdk-structured-output-run",
+        turnId: "sdk-structured-output-turn",
+      });
+      if (!reference.controlRef) throw new Error("native Claude returned no exact run reference");
+      const session = env.session!(reference.controlRef.sessionId, { controlRef: reference.controlRef });
+      const result = await session.result();
+      expect(result.success, bridge.logs()).toBe(true);
+      expect(sessionSchemas).toEqual([outputSchema]);
+      expect(posts).not.toContain("/v1/chat/completions");
+      expect(result.events?.map((event) => event.normalized)).toContainEqual({
+        type: "raw",
+        event: {
+          type: "structured_output",
+          data: { schemaDigest: canonicalCandidateDigest(outputSchema), value: { answer: 42 } },
+        },
+      });
+    } finally {
+      await bridge.stop();
+    }
+  }, 45_000);
+
   it.each(["unique", "missing", "synthetic", "application-json", "conflict", "ring-conflict", "duplicate", "partial", "estimated", "zero"])(
     "retains %s evidence through the actual child, HTTP and replay", async (scenario) => {
     const bridge = await startActualBridge("claude");

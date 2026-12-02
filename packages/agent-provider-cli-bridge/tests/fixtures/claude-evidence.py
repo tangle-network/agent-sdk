@@ -62,7 +62,12 @@ def assistant(identity, model=None, text="observed response", **extra):
     send({"type": "assistant", "message": message, **extra})
 
 send({"type": "system", "subtype": "init", "session_id": "evidence-fixture", "model": "init-configured"})
-if scenario == "missing":
+if scenario == "structured":
+    native_schema = flag("--json-schema")
+    if native_schema is None or json.loads(native_schema).get("required") != ["answer"]:
+        raise RuntimeError("Claude native process did not receive the authored schema")
+    assistant("provider-message-1", "provider-observed", text=json.dumps({"answer": 42}))
+elif scenario == "missing":
     assistant("provider-message-1")
 elif scenario == "synthetic":
     assistant("provider-message-1", "<synthetic>", isApiErrorMessage=True)
@@ -85,4 +90,7 @@ if scenario == "zero":
 terminal = {"type": "result", "subtype": "success", "session_id": "evidence-fixture", "result": "observed response"}
 if scenario != "estimated":
     terminal["usage"] = usage
+if scenario == "structured":
+    terminal["result"] = json.dumps({"answer": 42})
+    terminal["structured_output"] = {"answer": 42}
 send(terminal)
