@@ -1,5 +1,11 @@
 # @tangle-network/agent-provider-cli-bridge
 
+## 2.0.23
+
+### Patch Changes
+
+- edb388e: Route authored Claude JSON schemas through exact native retained sessions. The provider refuses a schema when the selected Bridge route lacks that support.
+
 ## 2.0.22
 
 ### Patch Changes
