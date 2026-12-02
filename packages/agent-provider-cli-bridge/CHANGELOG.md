@@ -1,5 +1,11 @@
 # @tangle-network/agent-provider-cli-bridge
 
+## 2.0.26
+
+### Patch Changes
+
+- 1fe232b: Preserve the observed provider model from retained native Bridge events so graph evaluation can verify the model that answered.
+
 ## 2.0.25
 
 ### Patch Changes
