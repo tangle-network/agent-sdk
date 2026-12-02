@@ -5,7 +5,12 @@ import {
   type TokenUsage,
 } from "@tangle-network/agent-interface";
 import type { AgentEnvironmentEvent } from "@tangle-network/agent-interface/environment-provider";
-import { providerUsageFromOpenAi as recordValue, usageFromOpenAi, type CliBridgeSseFrame } from "./wire.js";
+import {
+  providerUsageFromOpenAi as recordValue,
+  responseIdentityFromOpenAi,
+  usageFromOpenAi,
+  type CliBridgeSseFrame,
+} from "./wire.js";
 
 interface CanonicalEventContext {
   readonly runId: string;
@@ -41,6 +46,11 @@ export function retainedCanonicalEvent(
 
   const event = envelope.event;
   const usage = usageFromCanonicalEvent(event);
+  // Native Bridge model observations arrive inside the canonical raw event.
+  const nativeEvent = event.type === "raw" ? recordValue(event.event) : undefined;
+  const identity = nativeEvent?.type === "raw"
+    ? responseIdentityFromOpenAi(nativeEvent.data)
+    : undefined;
   return {
     type: event.type,
     // AgentSession.events({ since }) accepts a previously emitted event id.
@@ -49,6 +59,7 @@ export function retainedCanonicalEvent(
     id: frame.id,
     data: {
       ...eventPayload(event),
+      ...identity,
       eventId: envelope.eventId,
       sequence: envelope.sequence,
       cursor: frame.id,

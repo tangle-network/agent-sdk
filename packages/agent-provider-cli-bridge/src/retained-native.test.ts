@@ -952,7 +952,7 @@ describe("cli-bridge native retained sessions", () => {
     expect(turnBody).not.toHaveProperty("metadata");
   });
 
-  it("replays canonical events, usage, plans, cancellations, and unknown provider events", async () => {
+  it("replays canonical events, served model, usage, plans, cancellations, and unknown provider events", async () => {
     const request = interactionRequest();
     const part = {
       id: "native-part",
@@ -991,9 +991,21 @@ describe("cli-bridge native retained sessions", () => {
       nativeEnvelope(7, {
         type: "raw",
         backend: "pi",
-        event: { type: "future-provider-event", payload: { retained: true } },
+        event: {
+          type: "future-provider-event",
+          payload: { retained: true },
+          data: { provider_models: ["unrecognized-model"] },
+        },
       }),
-      nativeEnvelope(8, { type: "status", status: "completed" }),
+      nativeEnvelope(8, {
+        type: "raw",
+        backend: "pi",
+        event: {
+          type: "raw",
+          data: { model: "served-20261130", provider_models: ["served-20261130"] },
+        },
+      }),
+      nativeEnvelope(9, { type: "status", status: "completed" }),
     ].map((event) => RuntimeEventEnvelopeSchema.parse(event));
     const requests: Array<{ url: string; method: string; since?: string }> = [];
     const provider = createCliBridgeProvider({
@@ -1017,7 +1029,7 @@ describe("cli-bridge native retained sessions", () => {
     for await (const event of session.events({ since: "0" })) replayed.push(event);
 
     expect(replayed.map((event) => event.id)).toEqual([
-      "1", "2", "3", "4", "5", "6", "7", "8",
+      "1", "2", "3", "4", "5", "6", "7", "8", "9",
     ]);
     for (const event of replayed) {
       expect(() => CanonicalStreamEventSchema.parse(event.normalized)).not.toThrow();
@@ -1053,6 +1065,12 @@ describe("cli-bridge native retained sessions", () => {
     expect(replayed[6]?.data).toMatchObject({
       backend: "pi",
       event: { type: "future-provider-event", payload: { retained: true } },
+    });
+    expect(replayed[6]?.data).not.toHaveProperty("provider_models");
+    expect(replayed[7]?.data).toMatchObject({
+      model: "served-20261130",
+      provider_model: "served-20261130",
+      provider_models: ["served-20261130"],
     });
     expect(requests.find((request) => request.url.endsWith("/events"))?.since).toBe("0");
 
