@@ -21,7 +21,8 @@ it("adapts the public Sandbox control surface and rejects a paid route before di
     interactions: { responseDedupe: false },
   };
   const requests: string[] = [];
-  let effectiveModel = { mode: "cli", provider: "opencode", model: "glm-5.3-flash-free" };
+  const nativeModel = { mode: LIVE_MODEL_POLICY.mode, provider: LIVE_MODEL_POLICY.provider, model: LIVE_MODEL_POLICY.id };
+  let effectiveModel = nativeModel;
   let baseUrl = "", created: Record<string, unknown> | undefined;
   const sandboxInfo = () => ({
     id: "sandbox-public-surface", status: "running",
@@ -98,10 +99,10 @@ it("adapts the public Sandbox control surface and rejects a paid route before di
     const nativeEnvironment = await nativeProvider.create(nativeInput);
     expect(created).toMatchObject({ secrets: [], cwd: "packages/agent-interface",
       backend: { type: "opencode", profile: nativeInput.profile,
-        model: { mode: "cli", provider: "opencode", model: "glm-5.3-flash-free" } } });
+        model: nativeModel } });
     expect(created).not.toHaveProperty("env");
     expect(created).not.toHaveProperty("proxySecrets");
-    expect(created).toHaveProperty("backend.model", { mode: "cli", provider: "opencode", model: "glm-5.3-flash-free" });
+    expect(created).toHaveProperty("backend.model", nativeModel);
     expect(await proveLiveModelConfig(client, nativeEnvironment.id)).toMatchObject({ effective: effectiveModel,
       servedIdentity: "not-proved-by-config" });
     const createsBeforeRejection = requests.filter((request) => request === "POST /v1/sandboxes").length;
