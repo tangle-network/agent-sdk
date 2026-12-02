@@ -54,6 +54,7 @@ actualBridge("actual cli-bridge native response evidence", () => {
       expect(posts).not.toContain("/v1/chat/completions");
       expect(result.events?.map((event) => event.normalized)).toContainEqual({
         type: "raw",
+        backend: "claude-code",
         event: {
           type: "structured_output",
           data: { schemaDigest: canonicalCandidateDigest(outputSchema), value: { answer: 42 } },
