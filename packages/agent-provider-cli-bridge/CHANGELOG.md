@@ -1,5 +1,11 @@
 # @tangle-network/agent-provider-cli-bridge
 
+## 2.0.24
+
+### Patch Changes
+
+- 1ce5854: Send the Runtime coordination bearer only with the live retained turn, keeping it out of session creation.
+
 ## 2.0.23
 
 ### Patch Changes
