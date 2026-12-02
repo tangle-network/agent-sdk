@@ -1,5 +1,11 @@
 # @tangle-network/agent-interface
 
+## 5.10.35
+
+### Patch Changes
+
+- 6503142: Let an agent profile declare a native JSON output schema. Include the schema in profile identity and diffs. Discover structured output support on the exact retained Claude route.
+
 ## 5.10.34
 
 ### Patch Changes
