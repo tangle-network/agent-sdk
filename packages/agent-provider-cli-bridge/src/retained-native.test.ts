@@ -1076,7 +1076,7 @@ describe("cli-bridge native retained sessions", () => {
 
     const afterThree: AgentEnvironmentEvent[] = [];
     for await (const event of session.events({ since: "3" })) afterThree.push(event);
-    expect(afterThree.map((event) => event.id)).toEqual(["4", "5", "6", "7", "8"]);
+    expect(afterThree.map((event) => event.id)).toEqual(["4", "5", "6", "7", "8", "9"]);
     expect(requests.filter((request) => request.url.endsWith("/events")).at(-1)?.since).toBe("3");
   });
 
