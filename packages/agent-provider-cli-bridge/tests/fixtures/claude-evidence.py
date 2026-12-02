@@ -9,13 +9,19 @@ import sys
 if "--version" in sys.argv:
     print("claude evidence fixture")
     raise SystemExit(0)
-prompt = " ".join(sys.argv[1:]) + "\n" + sys.stdin.read()
 
 def send(value):
     print(json.dumps(value), flush=True)
 
 def flag(name):
     return sys.argv[sys.argv.index(name) + 1] if name in sys.argv[:-1] else None
+
+# Retained Claude receives a single JSONL user command and keeps stdin open.
+schema_arg = flag("--json-schema")
+native_command = None if schema_arg is None else json.loads(sys.stdin.readline())
+prompt = " ".join(sys.argv[1:]) + "\n" + (
+    sys.stdin.read() if native_command is None else json.dumps(native_command)
+)
 
 # The native session a harness abort leaves behind, which a later turn resumes.
 ABORTED_SESSION = "00000000-0000-4000-8000-000000000394"
@@ -61,10 +67,11 @@ def assistant(identity, model=None, text="observed response", **extra):
         message["model"] = model
     send({"type": "assistant", "message": message, **extra})
 
+if native_command is not None:
+    send({"type": "command_lifecycle", "command_uuid": native_command["uuid"], "state": "started"})
 send({"type": "system", "subtype": "init", "session_id": "evidence-fixture", "model": "init-configured"})
 if scenario == "structured":
-    native_schema = flag("--json-schema")
-    if native_schema is None or json.loads(native_schema).get("required") != ["answer"]:
+    if schema_arg is None or json.loads(schema_arg).get("required") != ["answer"]:
         raise RuntimeError("Claude native process did not receive the authored schema")
     assistant("provider-message-1", "provider-observed", text=json.dumps({"answer": 42}))
 elif scenario == "missing":
@@ -94,3 +101,7 @@ if scenario == "structured":
     terminal["result"] = json.dumps({"answer": 42})
     terminal["structured_output"] = {"answer": 42}
 send(terminal)
+
+if native_command is not None:
+    for _ in sys.stdin:
+        pass
