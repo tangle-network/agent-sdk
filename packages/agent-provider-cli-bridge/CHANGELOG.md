@@ -1,5 +1,11 @@
 # @tangle-network/agent-provider-cli-bridge
 
+## 2.0.27
+
+### Patch Changes
+
+- ee13ba6: Preserve the declared usage mode on retained native Bridge events so consumers can account for token receipts without guessing whether they are incremental or cumulative.
+
 ## 2.0.26
 
 ### Patch Changes
