@@ -152,6 +152,7 @@ export interface SandboxRuntimeCapabilityDocument {
   codexCredentialContinuations?: boolean;
   nativeSessionCaptureVersion?: number;
   nativeSessionCaptureHarnesses?: readonly string[];
+  structuredOutput?: { jsonSchema?: readonly string[] };
   agentInterface?: string;
   sidecarVersion?: string;
   image?: string;

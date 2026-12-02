@@ -8,6 +8,7 @@ import { Sandbox } from "@tangle-network/sandbox";
 import type { SandboxEvent } from "@tangle-network/sandbox";
 import {
   agentRunCancellationRequestDigest,
+  canonicalCandidateDigest,
   InteractionKind,
   type AgentExactRunControlRef,
   type AgentRunCancellationRequest,
@@ -26,6 +27,7 @@ import { retainedSessionControlRef } from "./tangle-session-control.js";
 import {
   controlRefForTurn,
   executionIdForTurn,
+  RETAINED_DEPLOYMENT_DOCUMENT,
   retainedDeployment,
   retainedSessionHandle,
   sessionPromptSessionId,
@@ -71,6 +73,68 @@ function sdkShapedClient<T extends SandboxClientLike>(client: T) {
 }
 
 describe("Tangle retained control", () => {
+  it("keeps native authored output bound to the provisioned Claude execution on reconnect", async () => {
+    const schema = { type: "object" as const, properties: { answer: { type: "integer" } } };
+    const digest = canonicalCandidateDigest(schema);
+    const value = { answer: 42 };
+    const deployment = { ...RETAINED_DEPLOYMENT_DOCUMENT, structuredOutput: { jsonSchema: ["claude-code"] } };
+    let backend = "claude-code", returnedDigest = digest, wrapped = false, dispatches = 0;
+    let exactReplay: PromptOptions | undefined;
+    let box: SandboxInstanceLike;
+    const provider = createTangleProvider({
+      client: sdkShapedClient({
+        get: async () => box,
+        create: async (options) => {
+          expect(options?.backend?.profile?.outputSchema).toEqual(schema);
+          box = retainedDeployment({
+            id: "sbx-retained-schema",
+            metadata: options?.metadata,
+            backend: { status: async () => ({ type: backend }) },
+            session: retainedSessionHandle,
+            dispatchPrompt: async (_message, input) => {
+              dispatches++;
+              return { sessionId: input?.sessionId, executionId: input?.executionId,
+                runControlRef: input?.runControlRef, status: "running", dispatched: true, alreadyExisted: false };
+            },
+            async *streamPrompt(_message, input) {
+              exactReplay = input;
+              const content = { type: "structured_output", data: { schemaDigest: returnedDigest, value } };
+              const data = wrapped ? { properties: { sessionId: input?.sessionId, event: content } } : content;
+              yield { type: "raw", id: "1", data } as SandboxEvent;
+            },
+          }, deployment);
+          return box;
+        },
+      }),
+    });
+    const environment = await provider.create({
+      profile: { name: "worker", harness: "claude-code" },
+      providerOptions: { outputSchema: schema },
+    });
+    expect(environment.capabilities.structuredOutput).toEqual({ jsonSchema: true });
+    const admission = await environment.dispatch!({ prompt: "Return 42", turnId: "structured-turn", detach: true });
+    const controlRef = admission.controlRef as AgentExactRunControlRef;
+    const reconnected = await provider.get!(environment.id);
+    expect(reconnected?.capabilities.structuredOutput).toEqual({ jsonSchema: true });
+    const session = reconnected!.session!(admission.id, { controlRef });
+    for (const buffered of [false, true]) {
+      wrapped = buffered;
+      const observed = await collect(session.events());
+      expect(exactReplay).toMatchObject({ sessionId: controlRef.sessionId, executionId: controlRef.executionId, runControlRef: controlRef });
+      expect(observed).toEqual([expect.objectContaining({
+        normalized: { type: "raw", backend: "claude-code", event: { type: "structured_output", data: { schemaDigest: digest, value } } },
+        data: expect.objectContaining({ runId: controlRef.runId, executionId: controlRef.executionId, sessionId: controlRef.sessionId }),
+      })]);
+    }
+    returnedDigest = canonicalCandidateDigest({ type: "object" });
+    await expect(collect(session.events())).rejects.toThrow(/differs from the retained outputSchema digest/);
+    await expect(reconnected!.dispatch!({ prompt: "Other schema", turnId: "other-schema", detach: true,
+      profile: { harness: "claude-code", outputSchema: { type: "object" } } })).rejects.toThrow(/preserve its retained outputSchema/);
+    expect(dispatches).toBe(1);
+    backend = "opencode";
+    await expect(provider.get!(environment.id)).rejects.toThrow(/without its native Claude Code backend/);
+  });
+
   it("claims retained control from probed deployment facts", async () => {
     // A client with the SDK HttpClient surface lets the probe prove that its
     // sandboxes carry dispatchPrompt, session, and cancelRun. With get for

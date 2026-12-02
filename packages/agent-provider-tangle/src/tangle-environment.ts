@@ -107,6 +107,7 @@ export async function sandboxInstanceAsEnvironment(
     resolveModelCredentials?: TangleModelCredentialResolver;
     captureCapabilities?: SandboxRuntimeCapabilityDocument;
     captureHarness?: string;
+    outputSchemaDigest?: string;
   },
 ): Promise<AgentEnvironment> {
   const environmentId = boundedIdentifier(box.id, "Tangle environment id");
@@ -189,8 +190,22 @@ export async function sandboxInstanceAsEnvironment(
   const prepareTurn = environmentTurnPreparation(box, providerName, environmentId, request,
     deployment, nativeReference, credentialHarness, boundCredentialSource, proxySecrets,
     typeof freeModel === "string" ? freeModel : undefined);
-  const prepareOptions = (options: PromptOptions) => preparePromptOptions(box, options, providerName,
-    request?.proxySecrets ?? options.backend?.profile?.proxySecrets);
+  const prepareOptions = (options: PromptOptions) => {
+    const backend = options.backend;
+    const output = request?.outputSchemaDigest;
+    if (output !== undefined && (
+      (backend?.type !== undefined && backend.type !== "claude-code") ||
+      (backend?.profile !== undefined && (
+        (backend.profile.harness !== undefined && backend.profile.harness !== "claude-code") ||
+        backend.profile.outputSchema === undefined ||
+        canonicalCandidateDigest(backend.profile.outputSchema) !== output
+      ))
+    )) {
+      throw new Error("Tangle turn must preserve its retained outputSchema and Claude Code backend");
+    }
+    return preparePromptOptions(box, options, providerName,
+      request?.proxySecrets ?? backend?.profile?.proxySecrets);
+  };
   const dispatchRun =
     capabilities.streaming.detach && box.dispatchPrompt
       ? dispatchEnvironmentRun(box, providerName, environmentId, prepareOptions)
@@ -273,6 +288,7 @@ export async function sandboxInstanceAsEnvironment(
               prepareTurn,
               (executionId) => noteTangleSession(environment, id, executionId),
               prepareOptions,
+              request?.outputSchemaDigest,
             );
             // Every concrete retained session must honor the advertised cancellation.
             if (
