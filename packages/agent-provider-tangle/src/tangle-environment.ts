@@ -1,8 +1,8 @@
 import type { PromptOptions } from "@tangle-network/sandbox";
 import { assertCliAuthReferenceSupported, type CliAuthReference } from "@tangle-network/sandbox/auth";
-import { canonicalCandidateDigest } from "@tangle-network/agent-interface";
+import { canonicalCandidateDigest, type AgentOutputSchema } from "@tangle-network/agent-interface";
 import { captureProxySecrets, mergeProxySecrets, PROXY_SECRETS_METADATA_KEY } from "./tangle-proxy-secrets.js";
-import { captureModelCredentials, NATIVE_RESUME_CHECKPOINT_METADATA_KEY } from "./tangle-create-options.js";
+import { captureModelCredentials, NATIVE_RESUME_CHECKPOINT_METADATA_KEY, sandboxOutputSchema } from "./tangle-create-options.js";
 import { AgentTurnInputSchema, deepFreeze } from "@tangle-network/agent-interface";
 import { AgentEnvironmentCapabilitiesSchema } from "@tangle-network/agent-interface/environment-provider";
 import type {
@@ -107,6 +107,7 @@ export async function sandboxInstanceAsEnvironment(
     resolveModelCredentials?: TangleModelCredentialResolver;
     captureCapabilities?: SandboxRuntimeCapabilityDocument;
     captureHarness?: string;
+    outputSchema?: AgentOutputSchema;
     outputSchemaDigest?: string;
   },
 ): Promise<AgentEnvironment> {
@@ -192,19 +193,32 @@ export async function sandboxInstanceAsEnvironment(
     typeof freeModel === "string" ? freeModel : undefined);
   const prepareOptions = (options: PromptOptions) => {
     const backend = options.backend;
-    const output = request?.outputSchemaDigest;
-    if (output !== undefined && (
-      (backend?.type !== undefined && backend.type !== "claude-code") ||
-      (backend?.profile !== undefined && (
-        (backend.profile.harness !== undefined && backend.profile.harness !== "claude-code") ||
-        backend.profile.outputSchema === undefined ||
-        canonicalCandidateDigest(backend.profile.outputSchema) !== output
-      ))
-    )) {
-      throw new Error("Tangle turn must preserve its retained outputSchema and Claude Code backend");
+    const expectedOutput = request?.outputSchemaDigest;
+    if (expectedOutput !== undefined) {
+      const profile = backend?.profile;
+      const supplied = sandboxOutputSchema(profile);
+      if (
+        (backend?.type !== undefined && backend.type !== "claude-code") ||
+        (profile?.harness !== undefined && profile.harness !== "claude-code") ||
+        (supplied !== undefined && canonicalCandidateDigest(supplied) !== expectedOutput)
+      ) {
+        throw new Error("Tangle turn must preserve its retained outputSchema and Claude Code backend");
+      }
+      // Runtime lowers the schema into create options. Its subscription turns
+      // repeat the selected profile without that field, replacing SDK defaults.
+      if (supplied === undefined) {
+        const outputSchema = request?.outputSchema;
+        if (outputSchema === undefined) {
+          throw new Error("A fresh turn on a reconnected Tangle sandbox requires its exact outputSchema");
+        }
+        if (profile !== undefined) {
+          const projected = { ...profile, outputSchema };
+          options = { ...options, backend: { ...backend, profile: projected } };
+        }
+      }
     }
     return preparePromptOptions(box, options, providerName,
-      request?.proxySecrets ?? backend?.profile?.proxySecrets);
+      request?.proxySecrets ?? options.backend?.profile?.proxySecrets);
   };
   const dispatchRun =
     capabilities.streaming.detach && box.dispatchPrompt

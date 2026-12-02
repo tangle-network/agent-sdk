@@ -48,6 +48,13 @@ export function retainedOutputSchemaDigest(value: unknown): string | undefined {
   return value;
 }
 
+/** The published Sandbox SDK forwards canonical profile extensions without typing every field. */
+export function sandboxOutputSchema(profile: object | undefined): AgentOutputSchema | undefined {
+  return profile && "outputSchema" in profile && profile.outputSchema !== undefined
+    ? agentOutputSchema.parse(profile.outputSchema)
+    : undefined;
+}
+
 export function captureModelCredentials(
   value: TangleModelCredentials | undefined,
 ): TangleModelCredentials | undefined {

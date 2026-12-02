@@ -24,6 +24,7 @@ import {
 import type { PromptOptions, PromptResult } from "@tangle-network/sandbox";
 import { sessionPromptRequestDigest } from "./tangle-environment-control.js";
 import { retainedSessionControlRef } from "./tangle-session-control.js";
+import { sandboxOutputSchema } from "./tangle-create-options.js";
 import {
   controlRefForTurn,
   executionIdForTurn,
@@ -78,14 +79,17 @@ describe("Tangle retained control", () => {
     const digest = canonicalCandidateDigest(schema);
     const value = { answer: 42 };
     const deployment = { ...RETAINED_DEPLOYMENT_DOCUMENT, structuredOutput: { jsonSchema: ["claude-code"] } };
-    let backend = "claude-code", returnedDigest = digest, wrapped = false, dispatches = 0;
+    let backend = "claude-code";
+    let returnedDigest = digest;
+    let wrapped = false;
+    let dispatches = 0;
     let exactReplay: PromptOptions | undefined;
     let box: SandboxInstanceLike;
     const provider = createTangleProvider({
       client: sdkShapedClient({
         get: async () => box,
         create: async (options) => {
-          expect(options?.backend?.profile?.outputSchema).toEqual(schema);
+          expect(sandboxOutputSchema(options?.backend?.profile)).toEqual(schema);
           box = retainedDeployment({
             id: "sbx-retained-schema",
             metadata: options?.metadata,
@@ -93,6 +97,7 @@ describe("Tangle retained control", () => {
             session: retainedSessionHandle,
             dispatchPrompt: async (_message, input) => {
               dispatches++;
+              expect(sandboxOutputSchema(input?.backend?.profile)).toEqual(schema);
               return { sessionId: input?.sessionId, executionId: input?.executionId,
                 runControlRef: input?.runControlRef, status: "running", dispatched: true, alreadyExisted: false };
             },
@@ -111,11 +116,16 @@ describe("Tangle retained control", () => {
       profile: { name: "worker", harness: "claude-code" },
       providerOptions: { outputSchema: schema },
     });
-    expect(environment.capabilities.structuredOutput).toEqual({ jsonSchema: true });
-    const admission = await environment.dispatch!({ prompt: "Return 42", turnId: "structured-turn", detach: true });
+    expect(environment.capabilities?.structuredOutput).toEqual({ jsonSchema: true });
+    const admission = await environment.dispatch!({
+      prompt: "Return 42",
+      turnId: "structured-turn",
+      detach: true,
+      profile: { name: "worker", harness: "claude-code" },
+    });
     const controlRef = admission.controlRef as AgentExactRunControlRef;
     const reconnected = await provider.get!(environment.id);
-    expect(reconnected?.capabilities.structuredOutput).toEqual({ jsonSchema: true });
+    expect(reconnected?.capabilities?.structuredOutput).toEqual({ jsonSchema: true });
     const session = reconnected!.session!(admission.id, { controlRef });
     for (const buffered of [false, true]) {
       wrapped = buffered;
