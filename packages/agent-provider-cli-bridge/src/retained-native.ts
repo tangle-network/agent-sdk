@@ -539,7 +539,9 @@ async function createCliBridgeNativeSession(
   signal?: AbortSignal,
 ): Promise<CliBridgeNativeSession> {
   const body = toRetainedSessionBody(options, environmentInput, profile, sessionId, model);
-  const createRequestDigest = canonicalCandidateDigest(body);
+  // Bridge excludes process-ephemeral attachments from the retained create identity.
+  const { runtime_attachments: _attachments, ...createIdentity } = body;
+  const createRequestDigest = canonicalCandidateDigest(createIdentity);
   const url = `${trimSlash(options.baseUrl)}/v1/sessions`;
   const init = {
     method: "POST" as const,

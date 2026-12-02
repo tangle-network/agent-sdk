@@ -223,9 +223,7 @@ export function toRetainedTurnBody(
     ...(coordinationBearer === undefined
       ? {}
       : { env: { [runtimeCoordinationEnvName]: coordinationBearer } }),
-    ...(runtimeAttachments === undefined
-      ? {}
-      : runtimeAttachmentsField(environment?.runtimeAttachments, runtimeAttachments)),
+    ...runtimeAttachmentsField(environment?.runtimeAttachments, runtimeAttachments),
   };
 }
 
