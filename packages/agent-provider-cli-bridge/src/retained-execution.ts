@@ -60,7 +60,7 @@ export async function* streamTrackedCliBridgeTurn(
   sessions: Map<string, CliBridgeSessionState>,
   readers: Set<AbortController>,
   nativeSessions: CliBridgeNativeSessionCache,
-  useNativeInteractions: boolean,
+  useNativeRetainedTransport: boolean,
 ): AsyncIterable<AgentEnvironmentEvent> {
   const originalTurn = prepared.turn;
   if (originalTurn.detach) {
@@ -89,7 +89,7 @@ export async function* streamTrackedCliBridgeTurn(
   let admissionValidated = false;
   try {
     await confirmCliBridgeContextTransfer(options, originalTurn, run, signal);
-    if (useNativeInteractions) {
+    if (useNativeRetainedTransport) {
       await beginCliBridgeNativeTurn(
         options,
         providerName,
@@ -198,7 +198,7 @@ export async function dispatchCliBridgeTurn(
   runs: Map<string, CliBridgeRun>,
   sessions: Map<string, CliBridgeSessionState>,
   nativeSessions: CliBridgeNativeSessionCache,
-  useNativeInteractions: boolean,
+  useNativeRetainedTransport: boolean,
 ): Promise<AgentSessionRef> {
   const run = prepared.run;
   const previousRun = bindCliBridgeRun(run, runs);
@@ -212,7 +212,7 @@ export async function dispatchCliBridgeTurn(
   let responseBody: AsyncIterable<Uint8Array> | undefined;
   try {
     await confirmCliBridgeContextTransfer(options, prepared.turn, run, signal);
-    if (useNativeInteractions) {
+    if (useNativeRetainedTransport) {
       await beginCliBridgeNativeTurn(
         options,
         providerName,

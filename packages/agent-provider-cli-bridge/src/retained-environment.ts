@@ -120,6 +120,15 @@ export function createCliBridgeEnvironment(
     args.capabilities,
     args.selectedBackend,
   );
+  const requiresNativeOutput = environmentInput.providerOptions?.outputSchema !== undefined;
+  if (
+    requiresNativeOutput &&
+    (args.capabilities.structuredOutput?.jsonSchema !== true ||
+      args.capabilities.retainedControl === undefined)
+  ) {
+    throw new Error("CLI Bridge outputSchema requires exact native retained JSON-schema support");
+  }
+  const useNativeRetainedTransport = useNativeInteractions || requiresNativeOutput;
   const respondToInteraction = useNativeInteractions
     ? cliBridgeInteractionResponder({
         options,
@@ -153,7 +162,7 @@ export function createCliBridgeEnvironment(
       turn,
       providerName,
       environmentId,
-      useNativeInteractions,
+      useNativeRetainedTransport,
       args.acceptedContextTransfer,
     );
     // Delta receipts add; cumulative receipts replace this execution's measurement.
@@ -168,7 +177,7 @@ export function createCliBridgeEnvironment(
       sessions,
       readers,
       nativeSessions,
-      useNativeInteractions,
+      useNativeRetainedTransport,
     )) {
       streamedUsage = addTokenUsage(streamedUsage, event.usage, event.usageMode);
       usageLog.record(prepared.run.executionId, streamedUsage);
@@ -209,7 +218,7 @@ export function createCliBridgeEnvironment(
         turn,
         providerName,
         environmentId,
-        useNativeInteractions,
+        useNativeRetainedTransport,
         args.acceptedContextTransfer,
       );
       return dispatchCliBridgeTurn(
@@ -221,7 +230,7 @@ export function createCliBridgeEnvironment(
         runs,
         sessions,
         nativeSessions,
-        useNativeInteractions,
+        useNativeRetainedTransport,
       );
     },
     session(id, sessionOptions) {
@@ -243,7 +252,7 @@ export function createCliBridgeEnvironment(
         usageLog,
         capabilities: args.capabilities,
         interactionsEnabled: respondToInteraction !== undefined,
-        useNativeInteractions,
+        useNativeRetainedTransport,
         selectedModel: args.selectedModel,
         acceptedContextTransfer: args.acceptedContextTransfer,
       });
@@ -339,7 +348,7 @@ interface CreateCliBridgeSessionArgs {
   readonly usageLog: ExecutionUsageLog;
   readonly capabilities: AgentEnvironmentCapabilities;
   readonly interactionsEnabled: boolean;
-  readonly useNativeInteractions: boolean;
+  readonly useNativeRetainedTransport: boolean;
   readonly selectedModel?: string;
 }
 
@@ -470,7 +479,7 @@ function createCliBridgeSession(args: CreateCliBridgeSessionArgs): AgentSession 
         },
         args.providerName,
         args.environmentId,
-        args.useNativeInteractions,
+        args.useNativeRetainedTransport,
         args.acceptedContextTransfer,
       );
       const result = await collectCliBridgeTurnResult(
@@ -484,7 +493,7 @@ function createCliBridgeSession(args: CreateCliBridgeSessionArgs): AgentSession 
           args.sessions,
           args.readers,
           args.nativeSessions,
-          args.useNativeInteractions,
+          args.useNativeRetainedTransport,
         ),
         prepared.run,
         args.options,

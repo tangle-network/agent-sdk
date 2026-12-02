@@ -11,6 +11,7 @@ import type {
   CreateAgentEnvironmentInput,
 } from "@tangle-network/agent-interface/environment-provider";
 import {
+  agentOutputSchema,
   CONTRACT_MAX_IDENTIFIER_LENGTH,
   type AgentExactRunControlRef,
   type HarnessType,
@@ -148,10 +149,19 @@ export function createCliBridgeProvider(
       : WorkspaceRequestSchema.parse(input.workspace);
     workspaceCwdPathForBase(workspace?.cwd, "host", "CLI Bridge");
     const profile = snapshotAgentProfile(input.profile);
+    const schema = input.providerOptions?.outputSchema;
     const environmentInput: CreateAgentEnvironmentInput = {
       ...input,
       profile,
       ...(workspace === undefined ? {} : { workspace }),
+      ...(schema === undefined
+        ? {}
+        : {
+            providerOptions: {
+              ...input.providerOptions,
+              outputSchema: agentOutputSchema.parse(schema),
+            },
+          }),
     };
     const selectedBackend = selectedBackendFromInput(
       environmentInput,
@@ -170,10 +180,9 @@ export function createCliBridgeProvider(
     );
     assertRequestedEnvironmentId(environmentId);
     const { signal: _signal, ...recordedInput } = environmentInput;
-    // Create asks the Bridge about a Pi route, whose native transport depends on the answer,
-    // and about a route the caller verified through `capabilities()`. Any other create sends
-    // no discovery request, so without `options.capabilities` it publishes no retained control.
+    // Structured output must discover native retained support on its exact route before create.
     const discoverRoute = selectedBackend === "pi" ||
+      schema !== undefined ||
       (model !== undefined && remotelyVerifiedRoutes.has(model));
     const capabilities = await resolveCapabilities(selectedBackend, model, true, discoverRoute);
     const record: CreatedCliBridgeEnvironment = {
@@ -335,6 +344,7 @@ function withoutRemoteRetainedCapabilities(
     nativeContinuation: _nativeContinuation,
     contextTransfer: _contextTransfer,
     interactions: _interactions,
+    structuredOutput: _structuredOutput,
     ...local
   } = capabilities;
   return local;
