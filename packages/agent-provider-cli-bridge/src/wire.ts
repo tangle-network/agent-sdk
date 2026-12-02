@@ -20,6 +20,8 @@ import type {
 import type { CliBridgeProviderOptions } from "./provider-options.js";
 import type { CliBridgeRun, CliBridgeRunSnapshot } from "./retained-run-state.js";
 
+const runtimeCoordinationEnvName = "AGENT_RUNTIME_COORDINATION_TOKEN";
+
 /**
  * The Bridge's `runtime_attachments` field: the environment's attachments, with a turn's own
  * attachments mounted over them by alias, as Agent Runtime merges its defaults under a turn's.
@@ -151,6 +153,8 @@ export function toRetainedSessionBody(
 ): Record<string, unknown> {
   const execution = retainedExecutionFromInput(options, environmentInput);
   const workspaceCwd = bridgeWorkspaceCwd(environmentInput);
+  const env = { ...environmentInput.env };
+  delete env[runtimeCoordinationEnvName];
   return {
     id: sessionId,
     model,
@@ -159,7 +163,7 @@ export function toRetainedSessionBody(
     ...(workspaceCwd === undefined ? {} : { cwd: workspaceCwd }),
     ...(execution !== undefined ? { execution } : {}),
     ...(profile ? { agent_profile: profile } : {}),
-    ...(environmentInput.env !== undefined ? { env: environmentInput.env } : {}),
+    ...(environmentInput.env === undefined ? {} : { env }),
     ...(environmentInput.metadata !== undefined
       ? { metadata: environmentInput.metadata }
       : {}),
@@ -180,7 +184,7 @@ export function toRetainedTurnBody(
   turn: AgentTurnInput,
   run: CliBridgeRun,
   providerName: string,
-  environmentAttachments?: AgentRuntimeAttachments,
+  environment?: Pick<CreateAgentEnvironmentInput, "env" | "runtimeAttachments">,
 ): Record<string, unknown> {
   assertRetainedTurnInputSupported(turn);
   const { providerOptions, runtimeAttachments } = splitTurnRuntimeAttachments(turn);
@@ -201,6 +205,8 @@ export function toRetainedTurnBody(
   if (turn.prompt === undefined && turn.parts === undefined) {
     throw new Error("cli-bridge retained sessions require a non-empty message or input parts");
   }
+  // The Bridge lifts this one reserved value out of live turn env before durable admission.
+  const coordinationBearer = environment?.env?.[runtimeCoordinationEnvName];
   return {
     ...content,
     turn_id: run.turnId,
@@ -214,9 +220,12 @@ export function toRetainedTurnBody(
       : { context_transfer: turn.contextTransfer }),
     ...(turn.context !== undefined ? { context: turn.context } : {}),
     ...(providerOptions !== undefined ? { provider_options: providerOptions } : {}),
+    ...(coordinationBearer === undefined
+      ? {}
+      : { env: { [runtimeCoordinationEnvName]: coordinationBearer } }),
     ...(runtimeAttachments === undefined
       ? {}
-      : runtimeAttachmentsField(environmentAttachments, runtimeAttachments)),
+      : runtimeAttachmentsField(environment?.runtimeAttachments, runtimeAttachments)),
   };
 }
 
