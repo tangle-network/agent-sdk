@@ -90,6 +90,7 @@ export function sandboxSessionAsAgentSession(
   beforePrompt?: (input: AgentTurnInput) => AgentTurnInput | void | Promise<AgentTurnInput | void>,
   onExecution?: (executionId: string) => void,
   prepareOptions: (options: PromptOptions) => Promise<PromptOptions> = async (options) => options,
+  outputSchemaDigest?: string,
 ): AgentSession {
   const measured = (
     executionId: string | undefined,
@@ -190,6 +191,7 @@ export function sandboxSessionAsAgentSession(
       const seenEventIds = new Set<string>();
       const useExactExecutionStream =
         exactExecutionEvents !== undefined && executionId !== undefined;
+      const streamControlRef = useExactExecutionStream ? activeControlRef : undefined;
       // Only the exact replay without a cursor starts at the execution's first
       // frame. A cursor replay and the session's live tail both miss earlier
       // steps, so neither can report the execution's running total.
@@ -203,7 +205,7 @@ export function sandboxSessionAsAgentSession(
             executionId,
             ...(options?.since !== undefined ? { since: options.since } : {}),
             ...(options?.signal ? { signal: options.signal } : {}),
-            ...(activeControlRef ? { controlRef: activeControlRef } : {}),
+            ...(streamControlRef ? { controlRef: streamControlRef } : {}),
           })
         : session.events({
             ...(options?.since !== undefined ? { since: options.since } : {}),
@@ -246,6 +248,8 @@ export function sandboxSessionAsAgentSession(
             executionId,
             sessionId: session.id,
             ...(useExactExecutionStream ? { streamBound: true } : {}),
+            ...(streamControlRef ? { controlRef: streamControlRef } : {}),
+            ...(outputSchemaDigest === undefined ? {} : { outputSchemaDigest }),
           });
           // Id-less frames have no replay-buffer position: deliver without moving the cursor.
           if (converted.id !== undefined) {

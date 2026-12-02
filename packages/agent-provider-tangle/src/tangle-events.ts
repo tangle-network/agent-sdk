@@ -1,7 +1,9 @@
 import type { SandboxEvent } from "@tangle-network/sandbox";
 import {
+  agentStructuredOutputReceiptSchema,
   CanonicalStreamEventSchema,
   boundedEventContentRecordSchema,
+  type AgentExactRunControlRef,
   type StreamEvent,
   type StreamStatus,
 } from "@tangle-network/agent-interface";
@@ -188,6 +190,8 @@ export function environmentEventFromSandboxEvent(
     executionId?: string;
     sessionId?: string;
     streamBound?: boolean;
+    controlRef?: AgentExactRunControlRef;
+    outputSchemaDigest?: string;
   } = {},
 ): AgentEnvironmentEvent {
   if (!event || typeof event !== "object") {
@@ -298,11 +302,14 @@ export function environmentEventFromSandboxEvent(
     ? undefined
     : declaredModes[0] as AgentEnvironmentEvent["usageMode"] ??
       (terminal ? "cumulative" : undefined);
+  const receipt = record.type === "raw" ? nativeStructuredReceipt(data) : undefined;
   // Preserve the public resume key without promoting it to native attribution.
-  const normalized = normalizeSandboxEvent(record.type, data, identity);
+  const normalized: StreamEvent | undefined = receipt
+    ? { type: "raw", backend: "claude-code", event: { type: "structured_output", data: receipt } }
+    : normalizeSandboxEvent(record.type, data, identity);
   return {
     type: record.type,
-    data,
+    data: receipt ? bindStructuredReceipt(data, receipt.schemaDigest, expected) : data,
     ...(typeof record.id === "string" ? { id: record.id } : {}),
     ...(normalized ? { normalized } : {}),
     // Absent rather than zeroed: an event that reported no usage must not
@@ -313,6 +320,39 @@ export function environmentEventFromSandboxEvent(
     // available through exact session/execution evidence, including tool history.
     ...(!terminal ? { providerEvent } : {}),
   };
+}
+
+function nativeStructuredReceipt(data: EventRecord) {
+  const wrapped = sessionEnvelope(data, "raw").properties?.event ?? data.event;
+  const native = data.type === "structured_output" ? data : wrapped;
+  if (
+    native !== null && typeof native === "object" && !Array.isArray(native) &&
+    (native as EventRecord).type === "structured_output"
+  ) {
+    return agentStructuredOutputReceiptSchema.parse((native as EventRecord).data);
+  }
+}
+
+function bindStructuredReceipt(
+  data: EventRecord,
+  schemaDigest: string,
+  expected: { controlRef?: AgentExactRunControlRef; outputSchemaDigest?: string },
+): EventRecord {
+  const { controlRef: control, outputSchemaDigest } = expected;
+  if (outputSchemaDigest !== undefined && schemaDigest !== outputSchemaDigest) {
+    throw new Error("Tangle structured output differs from the retained outputSchema digest");
+  }
+  if (!control || outputSchemaDigest === undefined) return data;
+  // The exact replay endpoint is opened with the accepted run control ref.
+  // Its raw frame omits the normal data envelope; any explicit claim must agree.
+  const identity = { runId: control.runId, executionId: control.executionId, sessionId: control.sessionId };
+  const { properties, info } = sessionEnvelope(data, "raw");
+  for (const [key, value] of Object.entries(identity)) {
+    if ([data[key], properties?.[key], info?.[key]].some((claim) => claim !== undefined && claim !== value)) {
+      throw new Error(`Tangle structured output disagreed with its retained ${key}`);
+    }
+  }
+  return { ...data, ...identity };
 }
 
 function normalizeSandboxEvent(
@@ -331,6 +371,9 @@ function normalizeSandboxEvent(
       throw new Error(
         `Tangle Sandbox normalized event type "${parsed.data.type}" does not match transport type "${type}"`,
       );
+    }
+    if (parsed.data.type === "raw" && (parsed.data.event as EventRecord | undefined)?.type === "structured_output") {
+      throw new Error("Tangle structured output must come from a native raw frame");
     }
     // A supplied block is a field of the frame, so it repeats a session id one
     // of the frame's own positions carries and introduces none of its own. Each

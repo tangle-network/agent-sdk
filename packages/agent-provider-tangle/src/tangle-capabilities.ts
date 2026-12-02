@@ -106,6 +106,7 @@ export function defaultTangleSandboxCapabilities(
       eventIdentity: true,
       cancellationIdempotency: true,
     },
+    structuredOutput: { jsonSchema: true },
     workspace: {
       read: true,
       write: true,
@@ -532,6 +533,9 @@ export function narrowedTangleCapabilities(
   if (!supportsRetainedControl) {
     delete narrowed.retainedControl;
     delete narrowed.nativeContinuation;
+  }
+  if (!supportsRetainedControl || !deployment.claudeJsonSchema) {
+    delete narrowed.structuredOutput;
   }
   if (
     narrowed.confidential &&

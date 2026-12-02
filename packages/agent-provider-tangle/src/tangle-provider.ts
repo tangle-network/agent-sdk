@@ -26,7 +26,21 @@ import {
   confidentialVerifierOption,
   createTangleWorkspaceBranching,
 } from "./tangle-workspace-branching.js";
-import { assertCreateInputShape, assertMappedCreateOptions, assertMappedSecretNames, assertNoInlineSecretValues, captureModelCredentials, createRoutingFromProviderOptions, NATIVE_RESUME_CHECKPOINT_METADATA_KEY, sandboxOptionsFromCreateInput, sandboxRestoreFromCheckpoint } from "./tangle-create-options.js";
+import {
+  assertCreateInputShape,
+  assertMappedCreateOptions,
+  assertMappedSecretNames,
+  assertNoInlineSecretValues,
+  AUTHORED_OUTPUT_METADATA_KEY,
+  captureModelCredentials,
+  createOutputSchemaFromInput,
+  createRoutingFromProviderOptions,
+  NATIVE_RESUME_CHECKPOINT_METADATA_KEY,
+  retainedOutputSchemaDigest,
+  sandboxOptionsFromCreateInput,
+  sandboxOutputSchema,
+  sandboxRestoreFromCheckpoint,
+} from "./tangle-create-options.js";
 import { captureProxySecrets, mergeProxySecrets, proxySecretsFromInput, assertProxySecretAliases, sandboxSecretBindingIdentity, PROXY_SECRETS_METADATA_KEY } from "./tangle-proxy-secrets.js";
 import { statusFromUnknown } from "./tangle-environment-values.js";
 import { normalizeTangleBackend } from "./tangle-prompt.js";
@@ -38,6 +52,7 @@ import {
 } from "./tangle-readiness.js";
 import { nativeFreeModel, profileCredentialSource, TANGLE_NATIVE_FREE_MODEL, type ProfileCredentialSource } from "./model-credential-source.js";
 import { requestedResourceProfile } from "./tangle-resources.js";
+
 import type {
   SandboxInstanceLike,
   TangleProviderOptions,
@@ -53,6 +68,21 @@ import {
   PROFILE_AT_ROOT,
   SANDBOX_LIST_PAGE_SIZE,
 } from "./tangle-contract-safety.js";
+
+// The installed SDK's profile codec decides whether it can carry this field.
+const sandboxSupportsAuthoredOutput = (() => {
+  const profile = {
+    name: "worker",
+    harness: "claude-code",
+    outputSchema: { type: "object" },
+  };
+  try {
+    const backend = normalizeTangleBackend({ type: "claude-code", profile });
+    return sandboxOutputSchema(backend?.profile) !== undefined;
+  } catch {
+    return false;
+  }
+})();
 
 function providerReadyTimeout(options: TangleProviderOptions): number {
   boundedIdentifier(options.name ?? "tangle-sandbox", "Tangle provider name");
@@ -131,6 +161,7 @@ export function createTangleProvider(
     configured = { ...configured, profile: { ...configured.profile },
       ...(configured.create === undefined ? {} : { create: { ...configured.create } }),
     };
+    if (!sandboxSupportsAuthoredOutput) delete configured.structuredOutput;
     if (configured.create?.workspaceSnapshot === true) {
       throw new Error("Tangle provider does not support portable workspace snapshots in this receiver deployment");
     }
@@ -156,6 +187,11 @@ export function createTangleProvider(
   };
   const resolveCapabilities = async (): Promise<AgentEnvironmentCapabilities> =>
     narrowedProviderCapabilities(await resolveDeclaredCapabilities(options.defaultBackend), options);
+  const selectedEnvironmentCapabilities = async (backend: string | undefined): Promise<AgentEnvironmentCapabilities> => {
+    const declared = await resolveDeclaredCapabilities(backend);
+    if (backend !== "claude-code") delete declared.structuredOutput;
+    return declared;
+  };
   const createRecords = new Map<
     string,
     AgentEnvironmentCreateIdempotencyRecord<AgentEnvironment>
@@ -170,6 +206,14 @@ export function createTangleProvider(
     input.signal?.throwIfAborted();
     assertNoInlineSecretValues(input, parsedWorkspace);
     const requestedRouting = createRoutingFromProviderOptions(input.providerOptions);
+    const requestedOutputSchema = createOutputSchemaFromInput(input);
+    if (requestedOutputSchema !== undefined && !sandboxSupportsAuthoredOutput) {
+      throw new Error("The installed Sandbox SDK does not support authored outputSchema");
+    }
+    const outputSchemaDigest = requestedOutputSchema === undefined ? undefined : canonicalCandidateDigest(requestedOutputSchema);
+    if (Object.hasOwn(input.metadata ?? {}, AUTHORED_OUTPUT_METADATA_KEY)) {
+      throw new Error("Tangle owns the retained outputSchema metadata");
+    }
     if (Object.hasOwn(input.metadata ?? {}, PROXY_SECRETS_METADATA_KEY)) {
       throw new Error("Tangle owns metadata.tangleProxySecrets");
     }
@@ -237,6 +281,16 @@ export function createTangleProvider(
     if (canonicalCandidateDigest(mappedRouting ?? null) !== canonicalCandidateDigest(requestedRouting ?? null)) {
       throw new Error("Tangle mapped create options must carry exactly the requested providerOptions.routing");
     }
+    const mappedOutputSchema = sandboxOutputSchema(mappedOptions.backend?.profile);
+    if (canonicalCandidateDigest(mappedOutputSchema ?? null) !== canonicalCandidateDigest(requestedOutputSchema ?? null)) {
+      throw new Error("Tangle mapped create options must carry exactly the requested outputSchema");
+    }
+    if (requestedOutputSchema !== undefined && (mappedOptions.backend?.type !== "claude-code" || freeModel !== undefined)) {
+      throw new Error("Tangle outputSchema requires the native Claude Code backend");
+    }
+    if (Object.hasOwn(mappedOptions.metadata ?? {}, AUTHORED_OUTPUT_METADATA_KEY)) {
+      throw new Error("Tangle owns the retained outputSchema metadata");
+    }
     if (Object.hasOwn(mappedOptions.metadata ?? {}, "modelCredentials") &&
       (!subscription || selectedCredentials === undefined ||
         canonicalCandidateDigest(mappedOptions.metadata?.modelCredentials) !== canonicalCandidateDigest(selectedCredentials))) {
@@ -258,11 +312,12 @@ export function createTangleProvider(
         },
       }),
       ...(options.ephemeral === undefined ? {} : { ephemeral: options.ephemeral }),
-      ...(freeModel === undefined && selectedProxySecrets === undefined ? {} : {
+      ...(freeModel === undefined && selectedProxySecrets === undefined && outputSchemaDigest === undefined ? {} : {
         metadata: {
           ...mappedOptions.metadata,
           ...(freeModel === undefined ? {} : { [TANGLE_NATIVE_FREE_MODEL]: freeModel }),
           ...(selectedProxySecrets === undefined ? {} : { [PROXY_SECRETS_METADATA_KEY]: selectedProxySecrets }),
+          ...(outputSchemaDigest === undefined ? {} : { [AUTHORED_OUTPUT_METADATA_KEY]: outputSchemaDigest }),
         },
       }),
       ...(options.requireNativeSessionCapture ? { requireNativeSessionCapture: true } : {}),
@@ -308,8 +363,11 @@ export function createTangleProvider(
     }
     // Backend selection belongs to the create projection. The provider-wide
     // default cannot describe a sandbox that this projection routes elsewhere.
-    const declaredCapabilities = await resolveDeclaredCapabilities(createOptions.backend?.type);
-    narrowedProviderCapabilities(declaredCapabilities, options);
+    const declaredCapabilities = await selectedEnvironmentCapabilities(createOptions.backend?.type);
+    const providerCapabilities = narrowedProviderCapabilities(declaredCapabilities, options);
+    if (requestedOutputSchema !== undefined && providerCapabilities.structuredOutput?.jsonSchema !== true) {
+      throw new Error("Tangle outputSchema requires retained Claude Code JSON-schema capability");
+    }
     if (checkpoint !== undefined && declaredCapabilities.create?.workspaceCheckpoint !== true) {
       throw new Error("Tangle workspace checkpoint restore is not supported by the declared capabilities");
     }
@@ -364,6 +422,15 @@ export function createTangleProvider(
         ...(input.signal ? { signal: input.signal } : {}),
       });
       input.signal?.throwIfAborted();
+      if (outputSchemaDigest !== retainedOutputSchemaDigest(box.metadata?.[AUTHORED_OUTPUT_METADATA_KEY])) {
+        throw new Error("Tangle selected sandbox did not retain its outputSchema digest");
+      }
+      if (outputSchemaDigest !== undefined) {
+        const backend = await awaitWithSignal(box.backend?.status(), input.signal);
+        if (backend?.type !== "claude-code") {
+          throw new Error("Tangle selected sandbox does not report the native Claude Code backend");
+        }
+      }
       if (options.requireNativeSessionCapture) requireNativeCaptureProof(box, true);
       const captureCapabilities = captureHarness === undefined ? undefined
         : await awaitWithSignal(requireNativeCaptureCapability(box, captureHarness), input.signal);
@@ -382,6 +449,7 @@ export function createTangleProvider(
           credentialSource,
           ...(freeModel === undefined ? {} : { freeModel }),
           ...(options.ephemeral ? { ephemeral: true } : {}),
+          ...(outputSchemaDigest === undefined ? {} : { outputSchema: requestedOutputSchema, outputSchemaDigest }),
           ...(selectedProxySecrets === undefined ? {} : { proxySecrets: selectedProxySecrets }),
           ...(resolveModelCredentials === undefined ? {} : { resolveModelCredentials }),
           ...(createOptions.backend?.model?.cliAuth === undefined ? {} : {
@@ -395,6 +463,9 @@ export function createTangleProvider(
         },
       );
       input.signal?.throwIfAborted();
+      if (requestedOutputSchema !== undefined && environment.capabilities?.structuredOutput?.jsonSchema !== true) {
+        throw new Error("Tangle selected sandbox does not prove retained Claude Code JSON-schema support");
+      }
       return environment;
     } catch (error) {
       if (box.createReceipt?.()?.outcome !== "created") {
@@ -498,13 +569,14 @@ export function createTangleProvider(
             const box = await awaitWithSignal(servedSandbox(options.client, id, operation?.signal), operation?.signal);
             operation?.signal?.throwIfAborted();
             if (!box || boundedIdentifier(box.id, "Tangle environment id") !== id) return null;
-            if (options.requireNativeSessionCapture) {
+            const outputSchemaDigest = retainedOutputSchemaDigest(box.metadata?.[AUTHORED_OUTPUT_METADATA_KEY]);
+            if (options.requireNativeSessionCapture || outputSchemaDigest !== undefined) {
               // Native capture admits only the backend the live container reports, so a
               // suspended sandbox must run again before anything can reconnect to it. A stopped
               // sandbox has no container and so no capture proof; the proof is required of the
               // container the resume produced.
               await resumeForReconnect(box, options.client, readyTimeoutMs, operation?.signal);
-              requireNativeCaptureProof(box);
+              if (options.requireNativeSessionCapture) requireNativeCaptureProof(box);
             }
             let backendType: string | undefined;
             let backendReadError: unknown;
@@ -518,6 +590,12 @@ export function createTangleProvider(
               }
             }
             let captureCapabilities;
+            if (outputSchemaDigest !== undefined && backendType !== "claude-code") {
+              throw new Error(
+                "Tangle cannot reconnect the retained outputSchema without its native Claude Code backend",
+                backendReadError === undefined ? undefined : { cause: backendReadError },
+              );
+            }
             if (options.requireNativeSessionCapture) {
               if (backendType === undefined) {
                 // The read's own failure (a 429 or 503 while the platform suspends the box)
@@ -529,8 +607,8 @@ export function createTangleProvider(
               }
               captureCapabilities = await awaitWithSignal(requireNativeCaptureCapability(box, backendType), operation?.signal);
             }
-            const declaredCapabilities = await resolveDeclaredCapabilities(backendType);
-            return await sandboxInstanceAsEnvironment(
+            const declaredCapabilities = await selectedEnvironmentCapabilities(backendType);
+            const environment = await sandboxInstanceAsEnvironment(
               box,
               providerName,
               options.client,
@@ -539,6 +617,7 @@ export function createTangleProvider(
               {
                 ...confidentialVerifierOption(options.confidentialAttestationVerifier),
                 ...(options.ephemeral ? { ephemeral: true } : {}),
+                ...(outputSchemaDigest === undefined ? {} : { outputSchemaDigest }),
                 ...(reconnectBindings === undefined ? {} : { proxySecrets: reconnectBindings }),
                 ...(resolveModelCredentials === undefined ? {} : { resolveModelCredentials }),
                 ...(options.requireNativeSessionCapture ? { requireNativeSessionCapture: true } : {}),
@@ -546,6 +625,10 @@ export function createTangleProvider(
                 ...(backendType === undefined ? {} : { captureHarness: backendType, credentialHarness: backendType }),
               },
             );
+            if (outputSchemaDigest !== undefined && environment.capabilities?.structuredOutput?.jsonSchema !== true) {
+              throw new Error("Tangle reconnected sandbox does not prove retained Claude Code JSON-schema support");
+            }
+            return environment;
           },
         }
       : {}),

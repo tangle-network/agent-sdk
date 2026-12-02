@@ -32,12 +32,28 @@ import {
 import { profileCredentialSource } from "./model-credential-source.js";
 import { sandboxResourcesFromResourceRequest } from "./tangle-resources.js";
 import { tangleRuntimeAttachments } from "./tangle-runtime-attachments.js";
-import { canonicalCandidateDigest, deepFreeze } from "@tangle-network/agent-interface";
+import { agentOutputSchema, canonicalCandidateDigest, deepFreeze, type AgentOutputSchema } from "@tangle-network/agent-interface";
 import { assertProxySecretAliases, captureProxySecrets, mergeProxySecrets, proxySecretsFromInput, sandboxSecretBindingIdentity } from "./tangle-proxy-secrets.js";
 import type { TangleCreateSandboxOptions, TangleModelCredentials } from "./tangle-types.js";
 
 /** Immutable create evidence used to bind a later native resume to its restored snapshot. */
 export const NATIVE_RESUME_CHECKPOINT_METADATA_KEY = "tangleNativeResumeCheckpointId";
+export const AUTHORED_OUTPUT_METADATA_KEY = "tangleAuthoredOutputSchemaDigest";
+
+export function retainedOutputSchemaDigest(value: unknown): string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "string" || !/^sha256:[a-f0-9]{64}$/.test(value)) {
+    throw new Error("Tangle retained outputSchema digest is invalid");
+  }
+  return value;
+}
+
+/** The published Sandbox SDK forwards canonical profile extensions without typing every field. */
+export function sandboxOutputSchema(profile: object | undefined): AgentOutputSchema | undefined {
+  return profile && "outputSchema" in profile && profile.outputSchema !== undefined
+    ? agentOutputSchema.parse(profile.outputSchema)
+    : undefined;
+}
 
 export function captureModelCredentials(
   value: TangleModelCredentials | undefined,
@@ -90,11 +106,11 @@ type StaleRoutingField = Exhaustive<
 export type RoutingFieldCoverage = [UncoveredRoutingField, StaleRoutingField];
 
 /**
- * Read create `providerOptions`, whose only field is `routing`: the Tangle
+ * Read create `providerOptions.routing`: the Tangle
  * Router provider routing every model call in the environment uses.
  *
  * Routing is fixed when the sandbox is created; the Sandbox SDK refuses it on
- * a turn. Any other field is refused rather than dropped.
+ * a turn. The same options object can carry a native output schema.
  */
 export function createRoutingFromProviderOptions(
   providerOptions: Record<string, unknown> | undefined,
@@ -104,8 +120,8 @@ export function createRoutingFromProviderOptions(
     throw new Error("Tangle create providerOptions must be a JSON object");
   }
   assertBoundedJson(providerOptions, "Tangle create providerOptions");
-  if (Object.keys(providerOptions).some((key) => key !== "routing")) {
-    throw new Error("Tangle create providerOptions accept only routing");
+  if (Object.keys(providerOptions).some((key) => key !== "routing" && key !== "outputSchema")) {
+    throw new Error("Tangle create providerOptions accept only routing and outputSchema");
   }
   const routing = providerOptions.routing;
   if (routing === undefined) return undefined;
@@ -135,6 +151,18 @@ export function createRoutingFromProviderOptions(
   };
 }
 
+/** Runtime lowers its authored policy into create options; direct callers can use the profile. */
+export function createOutputSchemaFromInput(input: CreateAgentEnvironmentInput): AgentOutputSchema | undefined {
+  const profile = typeof input.profile === "string" ? undefined : input.profile.outputSchema;
+  const option = input.providerOptions?.outputSchema;
+  if (option === undefined) return profile === undefined ? undefined : agentOutputSchema.parse(profile);
+  const schema = agentOutputSchema.parse(option);
+  if (profile !== undefined && canonicalCandidateDigest(profile) !== canonicalCandidateDigest(schema)) {
+    throw new Error("Tangle profile.outputSchema conflicts with providerOptions.outputSchema");
+  }
+  return schema;
+}
+
 export function sandboxOptionsFromCreateInput(
   input: CreateAgentEnvironmentInput,
   defaultBackend?: BackendType,
@@ -148,6 +176,7 @@ export function sandboxOptionsFromCreateInput(
     input.backend === undefined
       ? parseBackendType(defaultBackend ?? profile.harness ?? "opencode")
       : (input.backend as BackendType);
+  const outputSchema = createOutputSchemaFromInput(input);
   assertNoInlineSecretValues(input, workspace);
   const nativeCredentials = modelCredentials !== undefined && "cliAuth" in modelCredentials;
   const selectedSecret = nativeCredentials ? modelCredentials.cliAuth?.secretEnv : modelCredentials?.apiKeyEnv;
@@ -258,7 +287,7 @@ export function sandboxOptionsFromCreateInput(
     ...(input.idempotencyKey === undefined ? {} : { idempotencyKey: input.idempotencyKey }),
     backend: {
       type: backend,
-      profile: profile as NonNullable<CreateSandboxOptions["backend"]>["profile"],
+      profile: (outputSchema === undefined ? profile : { ...profile, outputSchema }) as NonNullable<CreateSandboxOptions["backend"]>["profile"],
       ...(modelCredentials === undefined ? {} : {
         model: "cliAuth" in modelCredentials
           ? { cliAuth: modelCredentials.cliAuth, authMode: "oauth" as const } : { apiKeyEnv: modelCredentials.apiKeyEnv, baseUrl: modelCredentials.baseUrl },

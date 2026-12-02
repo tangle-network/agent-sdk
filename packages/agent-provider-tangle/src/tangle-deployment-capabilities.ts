@@ -19,6 +19,8 @@ export interface DeploymentCapabilitySupport {
   readonly cliAuthReferences: boolean;
   readonly claudeTokenContinuations: boolean;
   readonly codexCredentialContinuations: boolean;
+  /** Native Claude carries exact authored output receipts. */
+  readonly claudeJsonSchema: boolean;
   /**
    * Run requests carry the caller's exact `runControlRef`, and admission
    * echoes the executionId. Detached dispatch needs both: it sends the
@@ -54,6 +56,7 @@ export const UNPROVEN_DEPLOYMENT: DeploymentCapabilitySupport = {
   cliAuthReferences: false,
   claudeTokenContinuations: false,
   codexCredentialContinuations: false,
+  claudeJsonSchema: false,
   exactDispatch: false,
   canonicalCancellation: false,
   eventReplay: false,
@@ -81,6 +84,7 @@ export const ADAPTER_CEILING_DEPLOYMENT: DeploymentCapabilitySupport = {
   cliAuthReferences: true,
   claudeTokenContinuations: true,
   codexCredentialContinuations: true,
+  claudeJsonSchema: true,
   exactDispatch: true,
   canonicalCancellation: true,
   eventReplay: true,
@@ -101,6 +105,8 @@ export function deploymentCapabilitySupport(
     cliAuthReferences: document.cliAuthReferences === true,
     claudeTokenContinuations: document.claudeTokenContinuations === true,
     codexCredentialContinuations: document.codexCredentialContinuations === true,
+    claudeJsonSchema: Array.isArray(document.structuredOutput?.jsonSchema) &&
+      document.structuredOutput.jsonSchema.includes("claude-code"),
     exactDispatch:
       document.dispatch?.runControlRef === true &&
       document.dispatch?.executionIdOnAdmission === true,
