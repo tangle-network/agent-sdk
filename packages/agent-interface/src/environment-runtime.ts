@@ -931,7 +931,7 @@ export const AgentEnvironmentGetOptionsSchema = z.strictObject({
   proxySecretParents: ProxySecretParentsSchema.optional(),
   ...ProxySecretUpdateControlsSchema.shape,
   contextTransfer: ContextTransferRequestSchema.optional(),
-  retry: z.strictObject({ attempts: z.number().int().min(1).max(10) }).optional(),
+  retry: z.strictObject({ attempts: z.number().int().min(1) }).optional(),
 }).superRefine((options, ctx) => {
   if (options.proxySecretParents !== undefined &&
       (options.proxySecrets === undefined || !isProxySecretParentsTotal(options.proxySecrets, options.proxySecretParents))) {

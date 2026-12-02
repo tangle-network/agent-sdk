@@ -87,3 +87,30 @@ it("a lookup with retry attempts 1 sends one request and returns its 503 with Re
   const answered = causes(error).find((link) => link.status === 503);
   expect(answered, String(error)).toMatchObject({ status: 503, requestId: "req-get-1", retryAfterMs: 1_000 });
 }, 30_000);
+
+it("an abort is not held by a create the host never answers", async () => {
+  const server = createServer((request) => {
+    const path = new URL(request.url!, "http://fixture").pathname;
+    if (path === "/v1/backends") return void request.socket.end(
+      `HTTP/1.1 200 OK\r\ncontent-type: application/json\r\nconnection: close\r\n\r\n${JSON.stringify(catalog)}`,
+    );
+    // Every other request is held open: the host never answers the create.
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  cleanups.push(() => new Promise<void>((resolve) => { server.closeAllConnections(); server.close(() => resolve()); }));
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("missing HTTP fixture address");
+  const provider = createTangleProvider({
+    client: new Sandbox({ baseUrl: `http://127.0.0.1:${address.port}`, apiKey: "fixture-key" }),
+  });
+  const controller = new AbortController();
+  const failure = provider.create({ profile: { name: "worker", harness: "opencode" }, signal: controller.signal })
+    .then(() => undefined, (error: unknown) => error);
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  const abortedAt = Date.now();
+  controller.abort(new Error("runtime create bound"));
+  const error = await failure;
+  expect(error).toBeDefined();
+  // The abort returned in well under the 1 s the old wait allowed, with nothing answered to carry.
+  expect(Date.now() - abortedAt).toBeLessThan(500);
+}, 30_000);

@@ -593,23 +593,20 @@ export async function awaitWithSignal<T>(
   }
 }
 
-/** How long an abort waits for the aborted operation's own rejection. The Sandbox SDK rejects an
- *  aborted call at once with the server's last answer (status, code, request id, Retry-After) as
- *  its cause; carrying it lets a caller say why the call never finished. */
-const ABORT_CAUSE_GRACE_MS = 1_000;
-
-/** The AbortError, with the operation's own rejection as `cause` when it arrives inside the grace. */
+/**
+ * The AbortError, with the operation's own rejection as `cause` when that rejection is already
+ * queued. The Sandbox SDK rejects an aborted call from its own abort listener with the server's last
+ * answer (status, code, request id, Retry-After) as its cause; one task turn lets that rejection
+ * land, so a caller can say why the call never finished. No clock: an operation that has not
+ * rejected by then never delays the abort (limits are settings, unlimited by default, Drew
+ * 2026-12-02; this replaced a 1 s wait).
+ */
 async function abortedWithCause(operation: Promise<unknown>): Promise<never> {
   const abort = new DOMException("The operation was aborted", "AbortError");
-  let timer: ReturnType<typeof setTimeout> | undefined;
   const cause = await Promise.race([
     operation.then(() => undefined, (error: unknown) => error),
-    new Promise<undefined>((resolve) => {
-      timer = setTimeout(() => resolve(undefined), ABORT_CAUSE_GRACE_MS);
-      (timer as { unref?: () => void }).unref?.();
-    }),
+    new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 0)),
   ]);
-  if (timer !== undefined) clearTimeout(timer);
   if (cause !== undefined) Object.defineProperty(abort, "cause", { value: cause, configurable: true, writable: true });
   throw abort;
 }
