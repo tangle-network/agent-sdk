@@ -82,12 +82,14 @@ describe("Tangle retained control", () => {
     let backend = "claude-code";
     let returnedDigest = digest;
     let wrapped = false;
+    let foreignRun = false;
+    let supportsSchema = true;
     let dispatches = 0;
     let exactReplay: PromptOptions | undefined;
     let box: SandboxInstanceLike;
     const provider = createTangleProvider({
       client: sdkShapedClient({
-        get: async () => box,
+        get: async () => supportsSchema ? box : retainedDeployment(box),
         create: async (options) => {
           expect(sandboxOutputSchema(options?.backend?.profile)).toEqual(schema);
           box = retainedDeployment({
@@ -104,7 +106,11 @@ describe("Tangle retained control", () => {
             async *streamPrompt(_message, input) {
               exactReplay = input;
               const content = { type: "structured_output", data: { schemaDigest: returnedDigest, value } };
-              const data = wrapped ? { properties: { sessionId: input?.sessionId, event: content } } : content;
+              const data = wrapped ? { properties: {
+                sessionId: input?.sessionId,
+                ...(foreignRun ? { runId: "foreign-run" } : {}),
+                event: content,
+              } } : content;
               yield { type: "raw", id: "1", data } as SandboxEvent;
             },
           }, deployment);
@@ -138,9 +144,17 @@ describe("Tangle retained control", () => {
     }
     returnedDigest = canonicalCandidateDigest({ type: "object" });
     await expect(collect(session.events())).rejects.toThrow(/differs from the retained outputSchema digest/);
+    returnedDigest = digest;
+    foreignRun = true;
+    await expect(collect(session.events())).rejects.toThrow(/disagreed with its retained runId/);
     await expect(reconnected!.dispatch!({ prompt: "Other schema", turnId: "other-schema", detach: true,
       profile: { harness: "claude-code", outputSchema: { type: "object" } } })).rejects.toThrow(/preserve its retained outputSchema/);
+    await expect(reconnected!.dispatch!({ prompt: "Missing schema", turnId: "missing-schema", detach: true,
+      profile: { name: "worker", harness: "claude-code" } })).rejects.toThrow(/requires its exact outputSchema/);
     expect(dispatches).toBe(1);
+    supportsSchema = false;
+    await expect(provider.get!(environment.id)).rejects.toThrow(/does not prove retained Claude Code JSON-schema support/);
+    supportsSchema = true;
     backend = "opencode";
     await expect(provider.get!(environment.id)).rejects.toThrow(/without its native Claude Code backend/);
   });

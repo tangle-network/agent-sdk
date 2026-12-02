@@ -407,6 +407,7 @@ Each deployment flag this adapter reads gates the claims it backs, and no flag i
 | `cancel.idempotent`               | `sessions.continue`, `retainedControl`, `session.cancelRun`                                                  |
 | `runs.eventReplay`                | `streaming.replay`, `sessions.continue`, `retainedControl`, `session.cancelRun`                              |
 | `runs.executionScopedStatus`      | `sessions.continue`, `retainedControl`, `session.cancelRun`                                                  |
+| `structuredOutput.jsonSchema`    | `structuredOutput.jsonSchema` for a selected Claude Code sandbox with complete retained control                 |
 | `interactions.responseDedupe`     | `interactions`, `environment.respondToInteraction`, `session.respondToInteraction`                           |
 | `interactiveAgent.*`              | `interactiveAgent`, exact control, and generation-fenced terminal input and resize                           |
 
@@ -414,6 +415,8 @@ Detached dispatch carries the caller's exact reference and refuses a receipt tha
 `sessions.continue`, `retainedControl`, and `session.cancelRun` need every flag in the table, because the capability schema refuses a partial retained-control block and each identity rests on its own flag.
 A claim takes its operation with it: `streaming.detach` gates `dispatch()`, and `session()` stands while any of `streaming.detach`, `streaming.replay`, or `sessions.continue` stands.
 A missing flag means unknown, and unknown is never a claim.
+
+For hosted Claude Code, pass `outputSchema` in the authored `AgentProfile` or the provider's create options. The sandbox returns a native structured result bound to the same schema digest and accepted run. An existing execution can be replayed from its retained control reference. Starting a fresh turn on a reconnected sandbox requires the caller to supply the original schema with that turn's profile.
 
 Answering an ask rests on `interactions.responseDedupe` alone, and on nothing retained control needs.
 The adapter keeps no record of the responses it sent, so every replay answer comes from the deployment: repeating a command returns the recorded acknowledgement, and a different answer for a recorded ask is refused as `already_resolved_different`.
