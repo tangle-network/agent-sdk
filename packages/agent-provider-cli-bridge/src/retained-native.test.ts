@@ -970,6 +970,7 @@ describe("cli-bridge native retained sessions", () => {
         event: {
           type: "usage",
           data: {},
+          usageMode: "delta",
           usage: { inputTokens: 3, outputTokens: 2, totalTokens: 5, cost: 0.01 },
         },
       }),
@@ -994,6 +995,7 @@ describe("cli-bridge native retained sessions", () => {
         event: {
           type: "future-provider-event",
           payload: { retained: true },
+          usageMode: "delta",
           data: { provider_models: ["unrecognized-model"] },
         },
       }),
@@ -1057,6 +1059,7 @@ describe("cli-bridge native retained sessions", () => {
       totalTokens: 5,
       cost: 0.01,
     });
+    expect(replayed[2]?.usageMode).toBe("delta");
     expect(replayed[4]?.normalized).toMatchObject({ type: "plan.submitted" });
     expect(replayed[5]?.normalized).toMatchObject({
       type: "interaction.cancel",
@@ -1067,6 +1070,7 @@ describe("cli-bridge native retained sessions", () => {
       event: { type: "future-provider-event", payload: { retained: true } },
     });
     expect(replayed[6]?.data).not.toHaveProperty("provider_models");
+    expect(replayed[6]).not.toHaveProperty("usageMode");
     expect(replayed[7]?.data).toMatchObject({
       model: "served-20261130",
       provider_model: "served-20261130",
