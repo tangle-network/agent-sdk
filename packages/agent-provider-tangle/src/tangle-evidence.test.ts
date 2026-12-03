@@ -10,6 +10,15 @@ import type { AgentEnvironment } from "@tangle-network/agent-interface/environme
 import type { SandboxInstanceLike, TangleRawEvidenceLike } from "./tangle-types.js";
 import { bindTangleEvidenceEnvironment, captureTangleEnvironmentEvidence, captureTangleSandboxEvidence, captureTangleEnvironmentEvidenceToDirectory, noteTangleSession } from "./tangle-evidence.js";
 
+/** A private POSIX filesystem for archive round trips, independent of shared disk flush latency. */
+async function archiveRoundTripDirectory() {
+  if (process.platform === "linux") {
+    const memoryDirectory = await mkdtemp("/dev/shm/provider-evidence-test-").catch(() => undefined);
+    if (memoryDirectory) return memoryDirectory;
+  }
+  return mkdtemp(join(tmpdir(), "provider-evidence-test-"));
+}
+
 /** Counts FileHandle.sync calls; Node exposes the class only through an open handle. */
 async function spyOnFileSync(directory: string) {
   const probe = await open(join(directory, ".sync-probe"), "w");
@@ -808,7 +817,7 @@ describe("bounded directory evidence", () => {
     { partial: true, syncStagedFiles: false },
   ])("preserves archive bytes, modes and provenance, partial=$partial syncStagedFiles=$syncStagedFiles", async ({ partial, syncStagedFiles }) => {
     const environment = fixture({ native: true, partial, excludedCredential: true });
-    const root = await mkdtemp(join(tmpdir(), "provider-evidence-test-"));
+    const root = await archiveRoundTripDirectory();
     const options = { executionId: "exec-1", harness: "opencode" as const, maxBytes: 1_000_000 };
     const sync = await spyOnFileSync(root);
     try {
