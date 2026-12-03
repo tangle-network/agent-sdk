@@ -531,10 +531,15 @@ export function addTokenUsage(
   if (mode === "cumulative") return next ? { ...next } : undefined;
   if (!next) return current;
   if (!current) return { ...next };
-  return Object.fromEntries(Object.entries(next).flatMap(([key, count]) => {
-    const prior = current[key as keyof TokenUsage];
+  const sum = Object.fromEntries(Object.entries(next).flatMap(([key, count]) => {
+    if (key === "tokensKnown" || typeof count !== "number") return [];
+    const prior = current[key as Exclude<keyof TokenUsage, "tokensKnown">];
     return prior === undefined ? [] : [[key, prior + count]];
   })) as unknown as TokenUsage;
+  // A sum with an unmeasured part is not a measurement.
+  return current.tokensKnown === false || next.tokensKnown === false
+    ? { ...sum, tokensKnown: false }
+    : sum;
 }
 
 const TOKEN_FIELDS = ["prompt_tokens", "input_tokens", "completion_tokens", "output_tokens", "total_tokens",
