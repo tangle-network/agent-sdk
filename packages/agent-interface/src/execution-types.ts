@@ -20,6 +20,12 @@ export type TokenUsage = {
   cacheCreationInputTokens?: number;
   reasoningTokens?: number;
   cost?: number;
+  /**
+   * `false` when the counters above are not a measurement: the turn's usage or
+   * its baseline was not observed, so a budget must not read them as spend.
+   * Absent means the counters are measured.
+   */
+  tokensKnown?: false;
 };
 
 export const TokenUsageSchema = z.strictObject({
@@ -30,6 +36,7 @@ export const TokenUsageSchema = z.strictObject({
   cacheCreationInputTokens: z.number().int().nonnegative().optional(),
   reasoningTokens: z.number().int().nonnegative().optional(),
   cost: z.number().finite().nonnegative().optional(),
+  tokensKnown: z.literal(false).optional(),
 }) satisfies z.ZodType<TokenUsage>;
 
 export type ExecutionTiming = {

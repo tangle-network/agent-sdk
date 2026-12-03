@@ -119,7 +119,7 @@ function expectMonotone(usages: readonly TokenUsage[]): void {
   for (let index = 1; index < usages.length; index += 1) {
     const previous = usages[index - 1]!;
     const current = usages[index]!;
-    for (const key of Object.keys(previous) as (keyof TokenUsage)[]) {
+    for (const key of Object.keys(previous) as Exclude<keyof TokenUsage, "tokensKnown">[]) {
       expect(current[key], `${key} at step ${index + 1}`).toBeGreaterThanOrEqual(previous[key]!);
     }
   }
