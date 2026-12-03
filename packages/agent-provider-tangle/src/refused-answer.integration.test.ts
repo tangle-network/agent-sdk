@@ -27,7 +27,7 @@ const catalog = {
 };
 
 /** A Sandbox API whose host refuses every create and lookup with 503, Retry-After and a request id. */
-async function refusingHost() {
+async function refusingHost(onCreateRetry?: () => void) {
   const hits = { create: 0, get: 0 };
   const server = createServer((request, response) => {
     const path = new URL(request.url!, "http://fixture").pathname;
@@ -47,7 +47,13 @@ async function refusingHost() {
   const address = server.address();
   if (!address || typeof address === "string") throw new Error("missing HTTP fixture address");
   const provider = createTangleProvider({
-    client: new Sandbox({ baseUrl: `http://127.0.0.1:${address.port}`, apiKey: "fixture-key" }),
+    client: new Sandbox({
+      baseUrl: `http://127.0.0.1:${address.port}`,
+      apiKey: "fixture-key",
+      onTiming: (event) => {
+        if (event.name === "sdk.retry" && event.path === "/v1/sandboxes" && event.status === 503) onCreateRetry?.();
+      },
+    }),
   });
   return { hits, provider };
 }
@@ -63,18 +69,23 @@ function causes(error: unknown): Record<string, unknown>[] {
 }
 
 it("a create the caller aborts rejects with the host's last answer as its cause", async () => {
-  const { hits, provider } = await refusingHost();
+  let markRetry!: () => void;
+  const retryStarted = new Promise<void>((resolve) => { markRetry = resolve; });
+  const { hits, provider } = await refusingHost(markRetry);
   const controller = new AbortController();
   const created = provider.create({ profile: { name: "worker", harness: "opencode" }, signal: controller.signal });
   const failure = created.then(() => undefined, (error: unknown) => error);
-  // The SDK paces its own creates by the Retry-After; abort once the host has answered.
-  while (hits.create === 0) await new Promise((resolve) => setTimeout(resolve, 20));
+  // The real SDK emits sdk.retry after it has parsed the refusal and before sleeping for Retry-After.
+  await Promise.race([
+    retryStarted,
+    failure.then((cause) => { throw new Error("Create ended before the SDK observed the host's 503", { cause }); }),
+  ]);
   controller.abort(new Error("runtime create bound"));
   const error = await failure;
   expect(error).toBeDefined();
   const answered = causes(error).find((link) => link.status === 503);
-  expect(answered, String(error)).toMatchObject({ status: 503, requestId: expect.stringMatching(/^req-create-\d+$/) });
-  expect(answered?.retryAfterMs).toBe(1_000);
+  expect(answered, String(error)).toMatchObject({ status: 503, requestId: "req-create-1", retryAfterMs: 1_000 });
+  expect(hits.create).toBe(1);
 }, 30_000);
 
 it("a lookup with retry attempts 1 sends one request and returns its 503 with Retry-After", async () => {
