@@ -53,6 +53,12 @@ describe("AgentProfile.seats", () => {
       seats: [{ harness: "opencode", provider: "zai-coding-plan", model: "glm-5.3", selector: { kind: "all-eligible" } }],
     } as const;
     expect(agentProfileSchema.safeParse(plan).success).toBe(true);
+    const flash = {
+      ...plan,
+      model: { default: "glm-5.3-flash", provider: "zai-coding-plan", metadata: { credentialSource: "subscription" } },
+      seats: [{ ...plan.seats[0], model: "glm-5.3-flash", selector: { kind: "seat", id: "plan_f6847fc3-207c-4cab-9c4c-39f9c8b5bfce" } }],
+    } as const;
+    expect(agentProfileSchema.parse(flash)).toMatchObject({ model: flash.model, seats: flash.seats });
     const pi = {
       ...plan, harness: "pi", model: { ...plan.model, provider: "zai-coding-paas", reasoningEffort: "high" },
       seats: [{ ...plan.seats[0], harness: "pi", provider: "zai-coding-paas" }],

@@ -425,8 +425,16 @@ export const profileKbModels: readonly ProfileKbModel[] = [
     name: "GLM-5.3-Flash",
     vendor: "Z.ai",
     surfaces: ["opencode"],
-    aliases: ["opencode/glm-5.3-flash-free"],
-    claims: [opencodeFreeClaim("opencode/glm-5.3-flash-free", "200K context, 32K output, image input, efforts low, high and max")],
+    aliases: ["opencode/glm-5.3-flash-free", "zai-coding-plan/glm-5.3-flash"],
+    claims: [
+      opencodeFreeClaim("opencode/glm-5.3-flash-free", "200K context, 32K output, image input, efforts low, high and max"),
+      claim("GLM Coding Plan includes glm-5.3-flash.", {
+        url: "https://docs.z.ai/guides/vlm/glm-5.3-flash",
+        locator: "Model API and GLM Coding Plan",
+        checkedAt: "2026-12-03",
+        authority: "primary",
+      }),
+    ],
   }),
   kbEntry({
     id: "glm-5.4",
