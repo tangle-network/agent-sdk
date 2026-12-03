@@ -1,5 +1,11 @@
 # @tangle-network/agent-interface
 
+## 5.10.40
+
+### Patch Changes
+
+- be0c3a4: Accept GLM 5.3 Flash on OpenCode's Z.ai Coding Plan so a hosted graph can select an enrolled plan seat with the bare model ID `glm-5.3-flash`.
+
 ## 5.10.39
 
 ### Patch Changes
