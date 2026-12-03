@@ -1,5 +1,11 @@
 # @tangle-network/agent-interface
 
+## 5.10.41
+
+### Patch Changes
+
+- 4c1d2f0: Bind protected graph dispatch to the exact candidate source and compiled invocation. A graph execution receipt binds the executed invocation and its independently graded task outcome.
+
 ## 5.10.40
 
 ### Patch Changes
