@@ -1,5 +1,12 @@
 # @tangle-network/agent-interface
 
+## 5.10.39
+
+### Patch Changes
+
+- f386909: Allow a supervisor to steer an exact running execution through a provider that supports live input. Callers can distinguish accepted, replayed and unconfirmed delivery and request interruption of the current step.
+- feacfd3: Let a terminal token usage say it is not a measurement. `TokenUsage` and its strict schema accept an optional `tokensKnown: false`; absent still means measured, and `true` is refused.
+
 ## 5.10.38
 
 ### Patch Changes
