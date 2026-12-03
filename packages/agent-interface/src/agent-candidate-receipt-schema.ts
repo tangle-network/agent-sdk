@@ -338,6 +338,15 @@ export const agentCandidateRunReceiptSchema = z
     executorCapture: agentCandidateArtifactRefSchema,
     modelSettlement: agentCandidateModelSettlementEvidenceSchema,
     taskOutcome: agentCandidateTaskOutcomeEvidenceSchema,
+    graphExecution: z
+      .strictObject({
+        runId: z.string().min(1),
+        graphDigest: sha256DigestSchema,
+        invocationDigest: sha256DigestSchema,
+        taskOutcomeDigest: sha256DigestSchema,
+        record: agentCandidateArtifactRefSchema.refine((ref) => ref.byteLength > 0),
+      })
+      .optional(),
     benchmarkResult: agentCandidateBenchmarkResultEvidenceSchema,
     digest: sha256DigestSchema,
   })
@@ -424,6 +433,15 @@ export const agentCandidateRunReceiptSchema = z
         code: "custom",
         path: ["benchmarkResult", "material", "taskOutcomeDigest"],
         message: "benchmark result must bind the exact task outcome",
+      });
+    }
+    if (
+      receipt.graphExecution && receipt.graphExecution.taskOutcomeDigest !== receipt.taskOutcome.digest
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["graphExecution", "taskOutcomeDigest"],
+        message: "graph execution must bind the exact task outcome",
       });
     }
     if (!isCanonicalJsonValue(receipt)) {

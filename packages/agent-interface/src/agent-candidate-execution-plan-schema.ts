@@ -6,6 +6,7 @@ import type {
   AgentCandidateExecutionLimits,
   AgentCandidateExecutionPlanEvidence,
   AgentCandidateExecutionPlanMaterial,
+  AgentCandidateGraphDispatch,
   AgentCandidateInstructionDelivery,
   AgentCandidateModelAccessNetwork,
   AgentCandidateProfileActivation,
@@ -449,6 +450,15 @@ const executionPlanMaterialSchema = <TKind extends string, TCell extends z.ZodTy
         args: z.array(agentCandidateConfigValueSchema),
         env: environmentConfigSchema,
         cwd: agentCandidateWorkingDirectorySchema,
+        graph: z
+          .strictObject({
+            sourcePath: z.string().refine((path) => isSafeRelativePath(path, false)),
+            sourceDigest: sha256DigestSchema,
+            nodeId: z.string().min(1),
+            graphDigest: sha256DigestSchema,
+            invocation: agentCandidateArtifactRefSchema.refine((ref) => ref.byteLength > 0),
+          })
+          .optional() satisfies z.ZodType<AgentCandidateGraphDispatch | undefined>,
       })
       .strict(),
     knowledgeManifestDigest: sha256DigestSchema.optional(),
@@ -597,6 +607,18 @@ const executionPlanMaterialSchema = <TKind extends string, TCell extends z.ZodTy
         code: "custom",
         path: ["candidateWorkspace", "material", "files"],
         message: "active candidate workspaces cannot be empty",
+      });
+    }
+    const graph = material.launch.graph;
+    if (
+      graph && !material.candidateWorkspace?.material.files.some(
+        (file) => file.path === graph.sourcePath && file.sha256 === graph.sourceDigest,
+      )
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["launch", "graph", "sourceDigest"],
+        message: "graph dispatch must bind exact source bytes in the candidate workspace",
       });
     }
     if (!isCanonicalJsonValue(material)) {

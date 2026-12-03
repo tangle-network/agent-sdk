@@ -730,6 +730,16 @@ export interface AgentCandidateRunCell extends AgentCandidateRunCellMaterial {
  * RFC 8785 serialization of this material is stored verbatim by the receipt;
  * its raw SHA-256 is the execution-plan digest.
  */
+/** Evaluator-prepared invocation of a graph from the admitted candidate workspace. */
+export interface AgentCandidateGraphDispatch {
+  sourcePath: string;
+  sourceDigest: Sha256Digest;
+  nodeId: string;
+  graphDigest: Sha256Digest;
+  /** Canonical compiled graph, its bound task inputs and trigger. */
+  invocation: AgentCandidateArtifactRef;
+}
+
 export interface AgentCandidateExecutionPlanMaterial {
   kind: "agent-candidate-execution-plan-material";
   runCell: AgentCandidateRunCell;
@@ -772,6 +782,7 @@ export interface AgentCandidateExecutionPlanMaterial {
     args: AgentCandidateConfigValue[];
     env: Record<string, AgentCandidateConfigValue>;
     cwd: AgentCandidateWorkingDirectory;
+    graph?: AgentCandidateGraphDispatch;
   };
   knowledgeManifestDigest?: Sha256Digest;
   memory: AgentCandidateEffectiveMemory;
@@ -860,6 +871,15 @@ export type AgentCandidateTermination =
   | { kind: "signal"; signal: string }
   | { kind: "cancelled" };
 
+/** Protected executor's record of the admitted graph run and its exact task outcome. */
+export interface AgentCandidateGraphExecution {
+  runId: string;
+  graphDigest: Sha256Digest;
+  invocationDigest: Sha256Digest;
+  taskOutcomeDigest: Sha256Digest;
+  record: AgentCandidateArtifactRef;
+}
+
 /** Proof emitted after the exact materialized plan finishes executing. */
 export interface AgentCandidateRunReceipt {
   kind: "agent-candidate-run";
@@ -880,6 +900,7 @@ export interface AgentCandidateRunReceipt {
   executorCapture: AgentCandidateArtifactRef;
   modelSettlement: AgentCandidateModelSettlementEvidence;
   taskOutcome: AgentCandidateTaskOutcomeEvidence;
+  graphExecution?: AgentCandidateGraphExecution;
   benchmarkResult: AgentCandidateBenchmarkResultEvidence;
   digest: Sha256Digest;
 }

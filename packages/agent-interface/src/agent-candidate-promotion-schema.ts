@@ -149,6 +149,19 @@ function refineExecutionEvidence(
     for (const [valid, path, message] of checks) {
       if (!valid) ctx.addIssue({ code: "custom", path, message });
     }
+    const dispatch = plan.material.launch.graph;
+    const graph = evidence.receipt.graphExecution;
+    if (
+      Boolean(graph) !== Boolean(dispatch) || (dispatch && graph && (
+        dispatch.graphDigest !== graph.graphDigest || dispatch.invocation.sha256 !== graph.invocationDigest
+      ))
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["receipt", "graphExecution"],
+        message: "graph execution receipt must bind the dispatched graph and invocation",
+      });
+    }
     refineAgentExecutionWithinLimits(
       plan.material.limits,
       {
