@@ -1,5 +1,11 @@
 # @tangle-network/agent-provider-tangle
 
+## 5.0.27
+
+### Patch Changes
+
+- 8286aa9: When requested, return the first provider-confirmed hold on an unconfirmed resume generation during checkpoint deletion. Include the Sandbox status, code and reason and allow later cleanup to recheck the checkpoint.
+
 ## 5.0.26
 
 ### Patch Changes
