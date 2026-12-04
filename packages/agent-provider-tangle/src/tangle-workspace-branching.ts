@@ -1,4 +1,3 @@
-import { SandboxError } from "@tangle-network/sandbox";
 import { requireNativeCaptureProof } from "./tangle-native-capture-proof.js";
 import type {
   AgentWorkspaceBranching,
@@ -1440,17 +1439,24 @@ function checkpointDeleteRefusal(
   error: unknown,
   onRetained: "return" | undefined,
 ): WorkspaceCleanupAcknowledgement {
+  // An injected Sandbox client may have its own copy of the SDK's error class.
+  const details = typeof error === "object" && error !== null
+    ? error as Record<string, unknown>
+    : undefined;
   if (
-    onRetained === "return" && error instanceof SandboxError && error.status === 409 &&
-    error.code === "RESUME_SNAPSHOT_RETAINED" && error.reason === "resume_generation_unconfirmed"
+    onRetained === "return" && details?.status === 409 &&
+    details.code === "RESUME_SNAPSHOT_RETAINED" && details.reason === "resume_generation_unconfirmed"
   ) {
+    const message = typeof details.message === "string"
+      ? details.message.slice(0, MAX_STRING_LENGTH)
+      : undefined;
     return WorkspaceCleanupAcknowledgementSchema.parse({
       ...request,
       status: "retained",
-      reason: error.reason,
-      providerCode: error.code,
-      httpStatus: error.status,
-      message: safeError(error) || "Sandbox retained the checkpoint",
+      reason: details.reason,
+      providerCode: details.code,
+      httpStatus: details.status,
+      message: message || "Sandbox retained the checkpoint",
     });
   }
   return cleanupTransportFailure(request, `Sandbox checkpoint deletion failed: ${safeError(error)}`, true);
