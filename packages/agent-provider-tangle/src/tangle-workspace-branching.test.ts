@@ -906,6 +906,17 @@ describe("Tangle workspace branching", () => {
     },
   );
 
+  it("keeps an unrelated 409 as a transport failure when retention is requested", async () => {
+    const { operations, cleanup, deletes } = await checkpointCleanupPeer(() => ({
+      status: 409,
+      body: { error: "Checkpoint conflict", code: "SOME_OTHER_CONFLICT", reason: "resume_generation_unconfirmed" },
+    }));
+    await expect(operations.deleteCheckpoint(cleanup, { onRetained: "return" })).resolves.toMatchObject({
+      ...cleanup, status: "transport_failure",
+    });
+    expect(deletes).toHaveLength(1);
+  });
+
   it("uses the reconstructed fork child for replay cleanup", async () => {
     const { box, client } = createFakeSandbox();
     const first = createTangleWorkspaceBranching({ box, client, provider });
