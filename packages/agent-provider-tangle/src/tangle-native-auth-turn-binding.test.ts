@@ -471,4 +471,42 @@ describe("owner-selected native turns", () => {
     })).rejects.toThrow("proven OpenCode credential continuation");
     expect(f.calls).toHaveLength(0);
   });
+
+  it("leaves non-subscription OpenCode turns unchanged when a credential resolver is configured", async () => {
+    // modelCredentials is attached to every environment; without the subscription
+    // guard, an api-key OpenCode turn would hit the continuation check and fail.
+    const f = setup(false, false, false);
+    const openProfile = {
+      name: "root",
+      harness: "opencode" as const,
+      model: {
+        provider: "openai",
+        default: "fixture-model",
+        metadata: { credentialSource: "api-key" as const },
+      },
+      tools: { Read: true },
+    };
+    const resolve = vi.fn(async () => ({
+      apiKeyEnv: "SHOULD_NOT_APPLY",
+      baseUrl: "https://should-not.apply",
+    }));
+    const provider = createTangleProvider({ client: f.client, modelCredentials: resolve });
+    const env = await provider.create({ profile: openProfile, idempotencyKey: "opencode-api-key" });
+    await env.dispatch!({
+      prompt: "Ordinary OpenCode turn",
+      turnId: "api-key-turn",
+      providerOptions: {
+        backend: {
+          profile: openProfile,
+          model: { apiKeyEnv: "ROUTER_KEY", baseUrl: "https://router.example/v1" },
+        },
+      },
+    });
+    expect(f.calls).toHaveLength(1);
+    expect(f.calls[0]?.options?.backend?.model).toMatchObject({
+      apiKeyEnv: "ROUTER_KEY",
+      baseUrl: "https://router.example/v1",
+    });
+    expect(resolve.mock.calls.some((call) => call[0]?.metadata?.nativeCredentialTurn)).toBe(false);
+  });
 });
