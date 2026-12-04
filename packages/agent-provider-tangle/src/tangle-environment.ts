@@ -470,6 +470,9 @@ function environmentTurnPreparation(
       const backend = promptOptionsFromTurnInput(input, { provider: providerName, environmentId }).backend;
       const harness = backend?.type ?? backend?.profile?.harness ?? credentialHarness;
       if (harness !== "opencode") return input;
+      // Resolver is attached to every environment; only subscription OpenCode
+      // turns need coding-plan seat rebind (create path is subscription-only).
+      if (boundCredentialSource !== "subscription") return input;
       if (!deployment.opencodeCredentialContinuations) {
         throw new Error(
           "Tangle fresh OpenCode subscription turns require proven OpenCode credential continuation",
