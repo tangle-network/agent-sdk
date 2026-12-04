@@ -1,6 +1,11 @@
+import { cp, copyFile, mkdtemp, realpath, rm, symlink } from "node:fs/promises";
 import { createServer } from "node:http";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { describe, expect, it, onTestFinished } from "vitest";
-import { Sandbox, SandboxInstance } from "@tangle-network/sandbox";
+import { Sandbox, SandboxError, SandboxInstance } from "@tangle-network/sandbox";
 import {
   canonicalCandidateDigest,
   confidentialExecutionRequestDigest,
@@ -827,8 +832,25 @@ describe("Tangle workspace branching", () => {
     });
   });
 
+  // A client injected by an application may use its own installed copy of the Sandbox SDK.
+  async function separatelyLoadedSandbox() {
+    const entry = await realpath(createRequire(import.meta.url).resolve("@tangle-network/sandbox"));
+    const root = dirname(dirname(entry));
+    const copy = await mkdtemp(join(tmpdir(), "injected-sandbox-sdk-"));
+    onTestFinished(() => rm(copy, { recursive: true, force: true }));
+    await cp(join(root, "dist"), join(copy, "dist"), { recursive: true });
+    await copyFile(join(root, "package.json"), join(copy, "package.json"));
+    // Reuse the installed package's resolved dependencies while loading its own modules anew.
+    await symlink(dirname(dirname(root)), join(copy, "node_modules"), "dir");
+    const copyEntry = pathToFileURL(join(copy, "dist", "index.js")).href;
+    const sdk: typeof import("@tangle-network/sandbox") = await import(/* @vite-ignore */ copyEntry);
+    expect(sdk.SandboxError).not.toBe(SandboxError);
+    return sdk;
+  }
+
   async function checkpointCleanupPeer(
     reply: (attempt: number, snapshotId: string) => { status: number; body: Record<string, unknown> },
+    sdk = { Sandbox, SandboxInstance },
   ) {
     const deletes: string[] = [];
     const peer = createServer((request, response) => {
@@ -847,8 +869,8 @@ describe("Tangle workspace branching", () => {
     onTestFinished(() => new Promise<void>((resolve) => peer.close(() => resolve())));
     const address = peer.address();
     if (!address || typeof address === "string") throw new Error("peer did not bind");
-    const sdkBox = new SandboxInstance(
-      new Sandbox({ baseUrl: `http://127.0.0.1:${address.port}`, apiKey: "local-peer-only" }),
+    const sdkBox = new sdk.SandboxInstance(
+      new sdk.Sandbox({ baseUrl: `http://127.0.0.1:${address.port}`, apiKey: "local-peer-only" }),
       { id: sourceEnvironmentId, status: "running", createdAt: new Date(0) },
     );
     const { box, client } = createFakeSandbox();
@@ -891,9 +913,10 @@ describe("Tangle workspace branching", () => {
   ] as const)(
     "handles a %s checkpoint hold with onRetained=%s through the Sandbox SDK",
     async (reason, onRetained, expected) => {
+      const sdk = expected === "retained" ? await separatelyLoadedSandbox() : { Sandbox, SandboxInstance };
       const { operations, cleanup, deletes } = await checkpointCleanupPeer((attempt, snapshotId) => attempt === 1
         ? { status: 409, body: { error: "Snapshot retained", code: "RESUME_SNAPSHOT_RETAINED", reason } }
-        : { status: 200, body: { success: true, snapshotId, outcome: "deleted" } });
+        : { status: 200, body: { success: true, snapshotId, outcome: "deleted" } }, sdk);
       const result = await operations.deleteCheckpoint(cleanup, onRetained ? { onRetained } : undefined);
       expect(result).toMatchObject({ ...cleanup, status: expected });
       const path = `/v1/sandboxes/${sourceEnvironmentId}/snapshots/${cleanup.targetId}`;
@@ -906,11 +929,11 @@ describe("Tangle workspace branching", () => {
     },
   );
 
-  it("keeps an unrelated 409 as a transport failure when retention is requested", async () => {
-    const { operations, cleanup, deletes } = await checkpointCleanupPeer(() => ({
-      status: 409,
-      body: { error: "Checkpoint conflict", code: "SOME_OTHER_CONFLICT", reason: "resume_generation_unconfirmed" },
-    }));
+  it.each([
+    { error: "Checkpoint conflict", code: "SOME_OTHER_CONFLICT", reason: "resume_generation_unconfirmed" },
+    { error: "RESUME_SNAPSHOT_RETAINED: resume_generation_unconfirmed" },
+  ])("keeps an untyped or unrelated 409 as a transport failure", async (body) => {
+    const { operations, cleanup, deletes } = await checkpointCleanupPeer(() => ({ status: 409, body }));
     await expect(operations.deleteCheckpoint(cleanup, { onRetained: "return" })).resolves.toMatchObject({
       ...cleanup, status: "transport_failure",
     });
