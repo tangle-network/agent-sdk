@@ -11,6 +11,7 @@ import {
   WorkspaceForkResultSchema,
   workspaceCheckpointRequestDigest,
   workspaceCheckpointResultMatchesRequest,
+  workspaceCleanupAcknowledgementBoundTo,
   workspaceCleanupAcknowledgementMatches,
   workspaceCleanupRequestDigest,
   workspaceForkRequestDigest,
@@ -361,6 +362,34 @@ describe("workspace cleanup acknowledgement", () => {
       ).toBe(status === "deleted" || status === "already_absent");
     },
   );
+
+  it("binds a retained checkpoint refusal without confirming deletion", () => {
+    const target = { kind: "checkpoint" as const, targetId: "checkpoint-1", provider: "tangle" };
+    const request = {
+      ...target, operationId: "cleanup-1", requestDigest: workspaceCleanupRequestDigest(target),
+    };
+    const wire = {
+      ...request,
+      status: "retained",
+      reason: "resume_generation_unconfirmed",
+      providerCode: "RESUME_SNAPSHOT_RETAINED",
+      httpStatus: 409,
+      message: "The generation required to resume this checkpoint is unconfirmed.",
+    };
+    const acknowledgement = WorkspaceCleanupAcknowledgementSchema.parse(wire);
+    expect(acknowledgement).toEqual(wire);
+    expect(workspaceCleanupAcknowledgementBoundTo(request, acknowledgement)).toBe(true);
+    expect(workspaceCleanupAcknowledgementMatches(request, acknowledgement)).toBe(false);
+    expect(workspaceCleanupAcknowledgementBoundTo(
+      { ...request, operationId: "another-operation" }, acknowledgement,
+    )).toBe(false);
+    for (const fields of [
+      { reason: undefined }, { message: undefined }, { httpStatus: 200 },
+      { status: "deleted" }, { blockingTargetIds: ["other"] }, { retryable: true },
+    ]) {
+      expect(WorkspaceCleanupAcknowledgementSchema.safeParse({ ...wire, ...fields }).success).toBe(false);
+    }
+  });
 
   it("requires machine-readable blockers when a checkpoint remains in use", () => {
     expect(() =>
