@@ -486,7 +486,7 @@ describe("owner-selected native turns", () => {
       },
       tools: { Read: true },
     };
-    const resolve = vi.fn(async () => ({
+    const resolve = vi.fn(async (_input: { metadata?: Record<string, unknown> }) => ({
       apiKeyEnv: "SHOULD_NOT_APPLY",
       baseUrl: "https://should-not.apply",
     }));
