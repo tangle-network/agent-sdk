@@ -357,6 +357,7 @@ describe("workspace cleanup acknowledgement", () => {
           : {}),
       });
       expect(acknowledgement).toMatchObject({ status });
+      expect(workspaceCleanupAcknowledgementBoundTo(request, acknowledgement)).toBe(true);
       expect(
         workspaceCleanupAcknowledgementMatches(request, acknowledgement),
       ).toBe(status === "deleted" || status === "already_absent");
@@ -383,6 +384,10 @@ describe("workspace cleanup acknowledgement", () => {
     expect(workspaceCleanupAcknowledgementBoundTo(
       { ...request, operationId: "another-operation" }, acknowledgement,
     )).toBe(false);
+    expect(workspaceCleanupAcknowledgementBoundTo(request, { ...wire, targetId: "other" })).toBe(false);
+    expect(workspaceCleanupAcknowledgementBoundTo(request, {
+      ...wire, httpStatus: undefined, providerCode: undefined,
+    })).toBe(true);
     for (const fields of [
       { reason: undefined }, { message: undefined }, { httpStatus: 200 },
       { status: "deleted" }, { blockingTargetIds: ["other"] }, { retryable: true },

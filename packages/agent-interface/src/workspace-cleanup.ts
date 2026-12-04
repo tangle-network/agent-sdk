@@ -74,18 +74,23 @@ export const WorkspaceCleanupAcknowledgementSchema = z
       "already_absent",
       "unknown",
       "in_use",
+      "retained",
       "conflict",
       "transport_failure",
     ]),
     existingRequestDigest: sha256DigestSchema.optional(),
     message: boundedStringSchema.min(1).optional(),
     retryable: z.boolean().optional(),
+    /** Machine-readable provider evidence for a retained checkpoint. */
+    reason: idSchema.optional(),
+    providerCode: idSchema.optional(),
+    httpStatus: z.number().int().min(400).max(599).optional(),
     /** Existing resources that must be removed before this target. */
     blockingTargetIds: z.array(idSchema).min(1).max(CONTRACT_MAX_ARRAY_LENGTH).optional(),
   })
   .superRefine((acknowledgement, refinement) => {
     if (
-      ["unknown", "in_use", "conflict", "transport_failure"].includes(
+      ["unknown", "in_use", "retained", "conflict", "transport_failure"].includes(
         acknowledgement.status,
       ) &&
       acknowledgement.message === undefined
@@ -181,6 +186,34 @@ export const WorkspaceCleanupAcknowledgementSchema = z
         message: "cleanup acknowledgement digest does not match its target",
       });
     }
+  })
+  .superRefine((ack, refinement) => {
+    if (ack.status === "retained") {
+      if (ack.kind !== "checkpoint") {
+        refinement.addIssue({
+          code: "custom", path: ["kind"],
+          message: "only a checkpoint may be retained",
+        });
+      }
+      if (ack.reason === undefined) {
+        refinement.addIssue({
+          code: "custom", path: ["reason"],
+          message: "retained cleanup must identify its reason",
+        });
+      }
+      if (ack.retryable !== undefined) {
+        refinement.addIssue({
+          code: "custom", path: ["retryable"],
+          message: "retained cleanup has no retry verdict",
+        });
+      }
+    } else if (
+      ack.reason !== undefined || ack.providerCode !== undefined || ack.httpStatus !== undefined
+    ) {
+      refinement.addIssue({
+        code: "custom", message: "only retained cleanup may include provider retention evidence",
+      });
+    }
   });
 export type WorkspaceCleanupAcknowledgement = z.infer<
   typeof WorkspaceCleanupAcknowledgementSchema
@@ -201,9 +234,10 @@ export interface AgentWorkspaceBranching {
     checkpoint: WorkspaceCheckpointRef,
     options?: { signal?: AbortSignal },
   ): Promise<"found" | "absent" | "unknown">;
+  /** With onRetained, a supporting provider returns an observed hold on this call. */
   deleteCheckpoint(
     request: WorkspaceCleanupRequest & { kind: "checkpoint" },
-    options?: { signal?: AbortSignal },
+    options?: { signal?: AbortSignal; onRetained?: "return" },
   ): Promise<WorkspaceCleanupAcknowledgement>;
   fork(
     request: WorkspaceForkRequest,
@@ -236,11 +270,11 @@ export interface AgentWorkspaceBranchingProvider {
   ): Promise<AgentWorkspaceBranching | null>;
 }
 
-/** Bind cleanup confirmation to the exact provider resource and operation. */
-export function workspaceCleanupAcknowledgementMatches(
+/** Validate any cleanup disposition against the exact provider resource and operation. */
+export function workspaceCleanupAcknowledgementBoundTo(
   request: WorkspaceCleanupRequest,
-  acknowledgement: WorkspaceCleanupAcknowledgement,
-): boolean {
+  acknowledgement: unknown,
+): acknowledgement is WorkspaceCleanupAcknowledgement {
   const parsedRequest = WorkspaceCleanupRequestSchema.safeParse(request);
   const parsedAcknowledgement =
     WorkspaceCleanupAcknowledgementSchema.safeParse(acknowledgement);
@@ -248,12 +282,21 @@ export function workspaceCleanupAcknowledgementMatches(
   const exactRequest = parsedRequest.data;
   const exactAcknowledgement = parsedAcknowledgement.data;
   return (
-    (exactAcknowledgement.status === "deleted" ||
-      exactAcknowledgement.status === "already_absent") &&
     exactAcknowledgement.operationId === exactRequest.operationId &&
     exactAcknowledgement.kind === exactRequest.kind &&
     exactAcknowledgement.targetId === exactRequest.targetId &&
     exactAcknowledgement.provider === exactRequest.provider &&
     exactAcknowledgement.requestDigest === exactRequest.requestDigest
+  );
+}
+
+/** Confirm that the provider removed the exact target or found it absent. */
+export function workspaceCleanupAcknowledgementMatches(
+  request: WorkspaceCleanupRequest,
+  acknowledgement: WorkspaceCleanupAcknowledgement,
+): boolean {
+  return (
+    workspaceCleanupAcknowledgementBoundTo(request, acknowledgement) &&
+    (acknowledgement.status === "deleted" || acknowledgement.status === "already_absent")
   );
 }
