@@ -21,7 +21,11 @@ const turn = (): AgentTurnInput => ({
   providerOptions: { backend: { profile, model: { authMode: "oauth" } } },
 });
 
-function setup(rotation = false, codexRotation = false) {
+function setup(
+  rotation = false,
+  codexRotation = false,
+  opencodeRotation = false,
+) {
   const grants: Array<{ harness: string; cliAuth: { account: string; secretEnv: string; format: string } }> = [];
   const calls: { operation: string; options: PromptOptions | undefined }[] = [];
   const creates: CreateSandboxOptions[] = [];
@@ -51,7 +55,13 @@ function setup(rotation = false, codexRotation = false) {
             },
           };
         },
-      }, { ...RETAINED_DEPLOYMENT_DOCUMENT, cliAuthReferences: true, claudeTokenContinuations: rotation, codexCredentialContinuations: codexRotation });
+      }, {
+        ...RETAINED_DEPLOYMENT_DOCUMENT,
+        cliAuthReferences: true,
+        claudeTokenContinuations: rotation,
+        codexCredentialContinuations: codexRotation,
+        opencodeCredentialContinuations: opencodeRotation,
+      });
       boxes.set(box.id, box);
       return box;
     },
@@ -395,5 +405,70 @@ describe("owner-selected native turns", () => {
     expect(f.calls.map(call => call.options?.backend?.profile)).toEqual([profile, child]);
     expect(accountOwner.bindings.size).toBe(4);
     expect(f.grants).toHaveLength(2);
+  });
+
+  it("rewrites an OpenCode turn with the selected coding-plan apiKeyEnv before dispatch", async () => {
+    const f = setup(false, false, true);
+    const openProfile = {
+      name: "root",
+      harness: "opencode" as const,
+      model: {
+        provider: "zai-coding-plan",
+        default: "glm-5.3-flash",
+        metadata: { credentialSource: "subscription" as const },
+      },
+      tools: { Read: true },
+    };
+    const first = {
+      apiKeyEnv: "ACCT_PLAN_FIRST",
+      baseUrl: "https://api.z.ai/api/coding/paas/v4",
+    };
+    const second = {
+      apiKeyEnv: "ACCT_PLAN_SECOND",
+      baseUrl: "https://api.z.ai/api/coding/paas/v4",
+    };
+    const resolve = vi.fn(async (input: { metadata?: Record<string, unknown> }) =>
+      input.metadata?.nativeCredentialTurn ? second : first,
+    );
+    const provider = createTangleProvider({ client: f.client, modelCredentials: resolve });
+    const env = await provider.create({ profile: openProfile, idempotencyKey: "opencode-native" });
+    await env.dispatch!({
+      prompt: "Continue after quota",
+      turnId: "opencode-turn-two",
+      sessionId: "retained-opencode-session",
+      providerOptions: { backend: { profile: openProfile } },
+    });
+    expect(f.creates).toHaveLength(1);
+    expect(f.grants).toHaveLength(0);
+    expect(resolve).toHaveBeenCalled();
+    expect(f.calls[0]?.options?.backend?.model).toMatchObject(second);
+    expect(f.calls[0]?.options?.sessionId).toBe("retained-opencode-session");
+  });
+
+  it("refuses OpenCode turn selection when the deployed image has no OpenCode continuation", async () => {
+    const f = setup(false, false, false);
+    const openProfile = {
+      name: "root",
+      harness: "opencode" as const,
+      model: {
+        provider: "zai-coding-plan",
+        default: "glm-5.3-flash",
+        metadata: { credentialSource: "subscription" as const },
+      },
+      tools: { Read: true },
+    };
+    const resolve = vi.fn(async () => ({
+      apiKeyEnv: "ACCT_PLAN_FIRST",
+      baseUrl: "https://api.z.ai/api/coding/paas/v4",
+    }));
+    const env = await createTangleProvider({ client: f.client, modelCredentials: resolve })
+      .create({ profile: openProfile, idempotencyKey: "opencode-native" });
+    await expect(env.dispatch!({
+      prompt: "Continue",
+      turnId: "opencode-turn-two",
+      sessionId: "retained-opencode-session",
+      providerOptions: { backend: { profile: openProfile } },
+    })).rejects.toThrow("proven OpenCode credential continuation");
+    expect(f.calls).toHaveLength(0);
   });
 });

@@ -19,6 +19,7 @@ export interface DeploymentCapabilitySupport {
   readonly cliAuthReferences: boolean;
   readonly claudeTokenContinuations: boolean;
   readonly codexCredentialContinuations: boolean;
+  readonly opencodeCredentialContinuations: boolean;
   /** Native Claude carries exact authored output receipts. */
   readonly claudeJsonSchema: boolean;
   /**
@@ -56,6 +57,7 @@ export const UNPROVEN_DEPLOYMENT: DeploymentCapabilitySupport = {
   cliAuthReferences: false,
   claudeTokenContinuations: false,
   codexCredentialContinuations: false,
+  opencodeCredentialContinuations: false,
   claudeJsonSchema: false,
   exactDispatch: false,
   canonicalCancellation: false,
@@ -84,6 +86,7 @@ export const ADAPTER_CEILING_DEPLOYMENT: DeploymentCapabilitySupport = {
   cliAuthReferences: true,
   claudeTokenContinuations: true,
   codexCredentialContinuations: true,
+  opencodeCredentialContinuations: true,
   claudeJsonSchema: true,
   exactDispatch: true,
   canonicalCancellation: true,
@@ -105,6 +108,7 @@ export function deploymentCapabilitySupport(
     cliAuthReferences: document.cliAuthReferences === true,
     claudeTokenContinuations: document.claudeTokenContinuations === true,
     codexCredentialContinuations: document.codexCredentialContinuations === true,
+    opencodeCredentialContinuations: document.opencodeCredentialContinuations === true,
     claudeJsonSchema: Array.isArray(document.structuredOutput?.jsonSchema) &&
       document.structuredOutput.jsonSchema.includes("claude-code"),
     exactDispatch:

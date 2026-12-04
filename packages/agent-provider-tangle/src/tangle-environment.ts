@@ -462,7 +462,73 @@ function environmentTurnPreparation(
         },
       };
     }
-    if (nativeReference === undefined) return input;
+    // OpenCode coding-plan seats grant apiKeyEnv+baseUrl, not cliAuth. Resolve and
+    // rewrite the turn before dispatch so the retained box receives the selected seat
+    // (agent-container#23027 / #21867).
+    if (nativeReference === undefined) {
+      if (replay || request?.resolveModelCredentials === undefined) return input;
+      const backend = promptOptionsFromTurnInput(input, { provider: providerName, environmentId }).backend;
+      const harness = backend?.type ?? backend?.profile?.harness ?? credentialHarness;
+      if (harness !== "opencode") return input;
+      if (!deployment.opencodeCredentialContinuations) {
+        throw new Error(
+          "Tangle fresh OpenCode subscription turns require proven OpenCode credential continuation",
+        );
+      }
+      if (credentialHarness !== undefined && harness !== credentialHarness) {
+        throw new Error("Tangle native credential turn must preserve its selected environment harness");
+      }
+      const profile = backend?.profile;
+      if (profile === undefined || profileCredentialSource(profile) !== "subscription") {
+        throw new Error("Tangle subscription turn selection requires its exact inline profile");
+      }
+      const turnId = boundedIdentifier(input.turnId, "Tangle subscription turn id");
+      const binding = {
+        kind: "native-turn-credentials.v1",
+        environmentId,
+        sessionId: input.sessionId ?? null,
+        turnId,
+      };
+      const selected = captureModelCredentials(await awaitWithSignal(
+        Promise.resolve(request.resolveModelCredentials(Object.freeze({
+          ...deepFreeze({
+            profile,
+            idempotencyKey: canonicalCandidateDigest(binding),
+            metadata: { nativeCredentialTurn: binding },
+          }),
+          ...(input.signal ? { signal: input.signal } : {}),
+        }))),
+        input.signal,
+      ));
+      if (selected === undefined || !("apiKeyEnv" in selected) || !("baseUrl" in selected)) {
+        throw new Error(
+          "Tangle subscription turn resolver must select a stored OpenCode apiKeyEnv and baseUrl",
+        );
+      }
+      const selectedProxySecrets = mergeProxySecrets(proxySecrets, selected.proxySecrets);
+      if (selectedProxySecrets !== undefined) {
+        if (canonicalCandidateDigest(selectedProxySecrets) !== canonicalCandidateDigest(proxySecrets)) {
+          throw new Error("Tangle retained subscription turn cannot change its proxy-secret declarations");
+        }
+      }
+      input.signal?.throwIfAborted();
+      const { profile: _profile, ...backendOptions } = backend ?? {};
+      return {
+        ...input,
+        providerOptions: {
+          ...input.providerOptions,
+          backend: {
+            ...(input.profile === undefined ? backend : backendOptions),
+            type: "opencode",
+            model: {
+              ...(backend?.model ?? {}),
+              apiKeyEnv: selected.apiKeyEnv,
+              baseUrl: selected.baseUrl,
+            },
+          },
+        },
+      };
+    }
     const backend = promptOptionsFromTurnInput(input, { provider: providerName, environmentId }).backend;
 
     if (replay && backend === undefined) return input;

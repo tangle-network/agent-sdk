@@ -152,6 +152,8 @@ export interface SandboxRuntimeCapabilityDocument {
   proxySecrets?: ProxySecretCapabilities;
   claudeTokenContinuations?: boolean;
   codexCredentialContinuations?: boolean;
+  /** Owner-authorized OpenCode apiKeyEnv rebinds retain the session HOME. */
+  opencodeCredentialContinuations?: boolean;
   nativeSessionCaptureVersion?: number;
   nativeSessionCaptureHarnesses?: readonly string[];
   structuredOutput?: { jsonSchema?: readonly string[] };
