@@ -1,6 +1,11 @@
+import { cp, copyFile, mkdtemp, realpath, rm, symlink } from "node:fs/promises";
 import { createServer } from "node:http";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { describe, expect, it, onTestFinished } from "vitest";
-import { Sandbox, SandboxInstance } from "@tangle-network/sandbox";
+import { Sandbox, SandboxError, SandboxInstance } from "@tangle-network/sandbox";
 import {
   canonicalCandidateDigest,
   confidentialExecutionRequestDigest,
@@ -827,6 +832,61 @@ describe("Tangle workspace branching", () => {
     });
   });
 
+  // A client injected by an application may use its own installed copy of the Sandbox SDK.
+  async function separatelyLoadedSandbox() {
+    const entry = await realpath(createRequire(import.meta.url).resolve("@tangle-network/sandbox"));
+    const root = dirname(dirname(entry));
+    const copy = await mkdtemp(join(tmpdir(), "injected-sandbox-sdk-"));
+    onTestFinished(() => rm(copy, { recursive: true, force: true }));
+    await cp(join(root, "dist"), join(copy, "dist"), { recursive: true });
+    await copyFile(join(root, "package.json"), join(copy, "package.json"));
+    // Reuse the installed package's resolved dependencies while loading its own modules anew.
+    await symlink(dirname(dirname(root)), join(copy, "node_modules"), "dir");
+    const copyEntry = pathToFileURL(join(copy, "dist", "index.js")).href;
+    const sdk: typeof import("@tangle-network/sandbox") = await import(/* @vite-ignore */ copyEntry);
+    expect(sdk.SandboxError).not.toBe(SandboxError);
+    return sdk;
+  }
+
+  async function checkpointCleanupPeer(
+    reply: (attempt: number, snapshotId: string) => { status: number; body: Record<string, unknown> },
+    sdk = { Sandbox, SandboxInstance },
+  ) {
+    const deletes: string[] = [];
+    const peer = createServer((request, response) => {
+      if (request.method !== "DELETE") {
+        response.writeHead(404);
+        response.end();
+        return;
+      }
+      const path = request.url ?? "";
+      deletes.push(path);
+      const { status, body } = reply(deletes.length, path.split("/").at(-1) ?? "");
+      response.writeHead(status, { "content-type": "application/json", "retry-after": "0" });
+      response.end(JSON.stringify(body));
+    });
+    await new Promise<void>((resolve) => peer.listen(0, "127.0.0.1", resolve));
+    onTestFinished(() => new Promise<void>((resolve) => peer.close(() => resolve())));
+    const address = peer.address();
+    if (!address || typeof address === "string") throw new Error("peer did not bind");
+    const sdkBox = new sdk.SandboxInstance(
+      new sdk.Sandbox({ baseUrl: `http://127.0.0.1:${address.port}`, apiKey: "local-peer-only" }),
+      { id: sourceEnvironmentId, status: "running", createdAt: new Date(0) },
+    );
+    const { box, client } = createFakeSandbox();
+    const operations = createTangleWorkspaceBranching({
+      box: { ...box, deleteSnapshot: sdkBox.deleteSnapshot.bind(sdkBox) }, client, provider,
+    });
+    if (!operations) throw new Error("workspace branching unavailable");
+    const checkpoint = await operations.checkpoint(checkpointRequest());
+    if (checkpoint.status !== "created") throw new Error("checkpoint setup failed");
+    const material = { kind: "checkpoint" as const, targetId: checkpoint.checkpoint.checkpointId, provider };
+    const cleanup = {
+      ...material, operationId: "cleanup-sdk-peer", requestDigest: workspaceCleanupRequestDigest(material),
+    };
+    return { operations, cleanup, deletes };
+  }
+
   // real-work-benchmark-20261129b, 20:37:58Z: Sandbox removed a checkpoint and answered 200 with
   // outcome `unknown`, because its controller could not attest whether this call or an earlier one
   // removed it. This handle answered `unknown`, Runtime went on naming the removed checkpoint as its
@@ -838,53 +898,47 @@ describe("Tangle workspace branching", () => {
   ] as const)(
     "reads a 200 delete whose body carries %s, through the Sandbox SDK",
     async (_body, outcome, expected) => {
-      const deletes: string[] = [];
-      const peer = createServer((request, response) => {
-        if (request.method !== "DELETE") {
-          response.writeHead(404, { "content-type": "application/json" });
-          response.end(JSON.stringify({ error: "not served by this peer" }));
-          return;
-        }
-        deletes.push(request.url ?? "");
-        response.writeHead(200, { "content-type": "application/json" });
-        // The Sandbox API's own 200 body (products/sandbox/api sandbox-snapshots.ts).
-        response.end(JSON.stringify({ success: true, snapshotId: "listed", ...outcome, reclaim: "pending" }));
-      });
-      await new Promise<void>((resolve) => peer.listen(0, "127.0.0.1", resolve));
-      onTestFinished(() => new Promise<void>((resolve) => peer.close(() => resolve())));
-      const address = peer.address();
-      if (!address || typeof address === "string") throw new Error("peer did not bind");
-      const sdkBox = new SandboxInstance(
-        new Sandbox({ baseUrl: `http://127.0.0.1:${address.port}`, apiKey: "local-peer-only" }),
-        { id: sourceEnvironmentId, status: "running", createdAt: new Date(0) }
-      );
-      const { box, client } = createFakeSandbox();
-      const operations = createTangleWorkspaceBranching({
-        box: { ...box, deleteSnapshot: (snapshotId) => sdkBox.deleteSnapshot(snapshotId) },
-        client,
-        provider,
-      });
-      const checkpoint = await operations!.checkpoint(checkpointRequest());
-      if (checkpoint.status !== "created")
-        throw new Error("checkpoint setup failed");
-      const material = {
-        kind: "checkpoint" as const,
-        targetId: checkpoint.checkpoint.checkpointId,
-        provider,
-      };
-      const cleanup: WorkspaceCleanupRequest & { kind: "checkpoint" } = {
-        ...material,
-        operationId: `cleanup-200-${expected}`,
-        requestDigest: workspaceCleanupRequestDigest(material),
-      };
-      await expect(operations!.deleteCheckpoint(cleanup)).resolves.toMatchObject({
-        status: expected,
-      });
-      expect(deletes).toEqual([
-        expect.stringContaining(`/sandboxes/${sourceEnvironmentId}/snapshots/`),
-      ]);
+      const { operations, cleanup, deletes } = await checkpointCleanupPeer((_attempt, snapshotId) => ({
+        status: 200, body: { success: true, snapshotId, ...outcome, reclaim: "pending" },
+      }));
+      await expect(operations.deleteCheckpoint(cleanup)).resolves.toMatchObject({ status: expected });
+      expect(deletes).toEqual([`/v1/sandboxes/${sourceEnvironmentId}/snapshots/${cleanup.targetId}`]);
     }
   );
+
+  it.each([
+    ["resume_generation_unconfirmed", "return", "retained"],
+    ["resume_generation_unconfirmed", undefined, "deleted"],
+    ["snapshot_delete_in_flight", "return", "deleted"],
+  ] as const)(
+    "handles a %s checkpoint hold with onRetained=%s through the Sandbox SDK",
+    async (reason, onRetained, expected) => {
+      const sdk = expected === "retained" ? await separatelyLoadedSandbox() : { Sandbox, SandboxInstance };
+      const { operations, cleanup, deletes } = await checkpointCleanupPeer((attempt, snapshotId) => attempt === 1
+        ? { status: 409, body: { error: "Snapshot retained", code: "RESUME_SNAPSHOT_RETAINED", reason } }
+        : { status: 200, body: { success: true, snapshotId, outcome: "deleted" } }, sdk);
+      const result = await operations.deleteCheckpoint(cleanup, onRetained ? { onRetained } : undefined);
+      expect(result).toMatchObject({ ...cleanup, status: expected });
+      const path = `/v1/sandboxes/${sourceEnvironmentId}/snapshots/${cleanup.targetId}`;
+      if (expected === "retained") {
+        expect(result).toMatchObject({ reason, providerCode: "RESUME_SNAPSHOT_RETAINED", httpStatus: 409 });
+        expect(deletes).toEqual([path]);
+        await expect(operations.deleteCheckpoint(cleanup)).resolves.toMatchObject({ ...cleanup, status: "deleted" });
+      }
+      expect(deletes).toEqual([path, path]);
+    },
+  );
+
+  it.each([
+    { error: "Checkpoint conflict", code: "SOME_OTHER_CONFLICT", reason: "resume_generation_unconfirmed" },
+    { error: "RESUME_SNAPSHOT_RETAINED: resume_generation_unconfirmed" },
+  ])("keeps an untyped or unrelated 409 as a transport failure", async (body) => {
+    const { operations, cleanup, deletes } = await checkpointCleanupPeer(() => ({ status: 409, body }));
+    await expect(operations.deleteCheckpoint(cleanup, { onRetained: "return" })).resolves.toMatchObject({
+      ...cleanup, status: "transport_failure",
+    });
+    expect(deletes).toHaveLength(1);
+  });
 
   it("uses the reconstructed fork child for replay cleanup", async () => {
     const { box, client } = createFakeSandbox();

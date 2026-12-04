@@ -643,7 +643,7 @@ export interface SandboxInstanceLike {
   /** Delete one managed checkpoint. */
   deleteSnapshot?(
     snapshotId: string,
-    options?: { timeoutMs?: number }
+    options?: Parameters<SandboxInstance["deleteSnapshot"]>[1]
   ): Promise<SandboxSnapshotDeleteAcknowledgementLike>;
   /** Ask the service for the state of a keyed checkpoint operation. */
   getSnapshotOperation?(

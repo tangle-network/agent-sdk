@@ -436,10 +436,7 @@ export function createTangleWorkspaceBranching(
     return checkpointNotFound(request);
   };
 
-  const deleteCheckpoint = async (
-    input: WorkspaceCleanupRequest & { kind: "checkpoint" },
-    operation?: { signal?: AbortSignal }
-  ): Promise<WorkspaceCleanupAcknowledgement> => {
+  const deleteCheckpoint: AgentWorkspaceBranching["deleteCheckpoint"] = async (input, operation) => {
     const request = WorkspaceCleanupRequestSchema.parse(input);
     if (request.kind !== "checkpoint") {
       throw new Error("Tangle checkpoint cleanup received a fork request");
@@ -491,16 +488,12 @@ export function createTangleWorkspaceBranching(
     let result: SandboxSnapshotDeleteAcknowledgementLike;
     try {
       result = await awaitWithSignal(
-        box.deleteSnapshot?.(known.snapshotId),
+        box.deleteSnapshot?.(known.snapshotId, operation),
         operation?.signal
       );
     } catch (error) {
       operation?.signal?.throwIfAborted();
-      return cleanupTransportFailure(
-        request,
-        `Sandbox checkpoint deletion failed: ${safeError(error)}`,
-        true
-      );
+      return checkpointDeleteRefusal(request, error, operation?.onRetained);
     }
     const outcome = snapshotDeleteOutcome(result, known.snapshotId);
     if (outcome !== "deleted" && outcome !== "already_absent") {
@@ -1438,6 +1431,35 @@ function snapshotDeleteOutcome(
   if (result.outcome === "deleted" || result.outcome === "already_absent")
     return result.outcome;
   return result.response?.attestation?.outcome === "unknown" ? "deleted" : "unknown";
+}
+
+/** An opted-in refusal applies to this attempt; a later call observes the provider again. */
+function checkpointDeleteRefusal(
+  request: WorkspaceCleanupRequest,
+  error: unknown,
+  onRetained: "return" | undefined,
+): WorkspaceCleanupAcknowledgement {
+  // An injected Sandbox client may have its own copy of the SDK's error class.
+  const details = typeof error === "object" && error !== null
+    ? error as Record<string, unknown>
+    : undefined;
+  if (
+    onRetained === "return" && details?.status === 409 &&
+    details.code === "RESUME_SNAPSHOT_RETAINED" && details.reason === "resume_generation_unconfirmed"
+  ) {
+    const message = typeof details.message === "string"
+      ? details.message.slice(0, MAX_STRING_LENGTH)
+      : undefined;
+    return WorkspaceCleanupAcknowledgementSchema.parse({
+      ...request,
+      status: "retained",
+      reason: details.reason,
+      providerCode: details.code,
+      httpStatus: details.status,
+      message: message || "Sandbox retained the checkpoint",
+    });
+  }
+  return cleanupTransportFailure(request, `Sandbox checkpoint deletion failed: ${safeError(error)}`, true);
 }
 
 function cleanupDeleted(
