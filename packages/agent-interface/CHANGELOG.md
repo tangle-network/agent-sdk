@@ -1,5 +1,11 @@
 # @tangle-network/agent-interface
 
+## 5.10.42
+
+### Patch Changes
+
+- cdcd868: Allow checkpoint cleanup callers to request a retained response with the provider's reason, code and HTTP status. Add a validator for binding any cleanup response to its exact request.
+
 ## 5.10.41
 
 ### Patch Changes
