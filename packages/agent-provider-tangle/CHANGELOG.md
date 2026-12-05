@@ -1,5 +1,13 @@
 # @tangle-network/agent-provider-tangle
 
+## 5.0.28
+
+### Patch Changes
+
+- 48373e5: End checkpoint cleanup on the first typed Sandbox retention hold (`resume_generation_unconfirmed` or `snapshot_delete_in_flight`) under `onRetained: "return"`.
+- 8e63bc3: Skip OpenCode coding-plan seat rebind on non-subscription environments so a configured modelCredentials resolver does not break ordinary OpenCode turns.
+- 6b15b5d: Apply selected OpenCode coding-plan apiKeyEnv credentials on retained-environment turns when the deployment reports opencodeCredentialContinuations.
+
 ## 5.0.27
 
 ### Patch Changes
