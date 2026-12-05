@@ -91,7 +91,7 @@ export function captureModelCredentials(
   return deepFreeze({ apiKeyEnv, baseUrl, ...(value.proxySecrets === undefined ? {} : { proxySecrets: captureProxySecrets(value.proxySecrets) }) });
 }
 
-const ROUTING_FIELD_LIST = ["only", "allowFallbacks", "requireModel"] as const;
+const ROUTING_FIELD_LIST = ["only", "allowFallbacks", "requireModel", "caching"] as const;
 
 // Pinned to the SDK's RouterRoutingOptions in both directions, so a routing
 // field the SDK adds or removes fails this build instead of being refused or
@@ -132,7 +132,7 @@ export function createRoutingFromProviderOptions(
   if (Object.keys(fields).some((key) => !(ROUTING_FIELD_LIST as readonly string[]).includes(key))) {
     throw new Error(`Tangle create providerOptions.routing accepts only ${ROUTING_FIELD_LIST.join(", ")}`);
   }
-  const { only, allowFallbacks, requireModel } = fields;
+  const { only, allowFallbacks, requireModel, caching } = fields;
   if (only !== undefined) {
     if (!Array.isArray(only) || only.length === 0 || only.length > MAX_ARRAY_LENGTH) {
       throw new Error("Tangle create providerOptions.routing.only must be a non-empty list of Router provider ids");
@@ -144,10 +144,14 @@ export function createRoutingFromProviderOptions(
       throw new Error(`Tangle create providerOptions.routing.${name} must be a boolean`);
     }
   }
+  if (caching !== undefined && caching !== "auto") {
+    throw new Error('Tangle create providerOptions.routing.caching must be "auto"');
+  }
   return {
     ...(only === undefined ? {} : { only: [...(only as string[])] }),
     ...(allowFallbacks === undefined ? {} : { allowFallbacks: allowFallbacks as boolean }),
     ...(requireModel === undefined ? {} : { requireModel: requireModel as boolean }),
+    ...(caching === undefined ? {} : { caching: "auto" as const }),
   };
 }
 

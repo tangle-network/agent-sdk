@@ -909,7 +909,7 @@ describe("Tangle workspace branching", () => {
   it.each([
     ["resume_generation_unconfirmed", "return", "retained"],
     ["resume_generation_unconfirmed", undefined, "deleted"],
-    ["snapshot_delete_in_flight", "return", "deleted"],
+    ["snapshot_delete_in_flight", "return", "retained"],
   ] as const)(
     "handles a %s checkpoint hold with onRetained=%s through the Sandbox SDK",
     async (reason, onRetained, expected) => {

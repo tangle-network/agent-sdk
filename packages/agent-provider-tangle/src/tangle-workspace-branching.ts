@@ -487,10 +487,7 @@ export function createTangleWorkspaceBranching(
 
     let result: SandboxSnapshotDeleteAcknowledgementLike;
     try {
-      result = await awaitWithSignal(
-        box.deleteSnapshot?.(known.snapshotId, operation),
-        operation?.signal
-      );
+      result = await deleteSandboxCheckpointSnapshot(box, known.snapshotId, operation);
     } catch (error) {
       operation?.signal?.throwIfAborted();
       return checkpointDeleteRefusal(request, error, operation?.onRetained);
@@ -1433,6 +1430,35 @@ function snapshotDeleteOutcome(
   return result.response?.attestation?.outcome === "unknown" ? "deleted" : "unknown";
 }
 
+/** Typed Sandbox retention holds the cleanup opt-in must surface without retrying. */
+const RETAINED_HOLD_REASONS = new Set([
+  "resume_generation_unconfirmed",
+  "snapshot_delete_in_flight",
+]);
+
+
+type CheckpointDeleteOperation = { signal?: AbortSignal; onRetained?: "return" };
+
+/** Forward onRetained so Sandbox ends every typed retention hold on first answer. */
+async function deleteSandboxCheckpointSnapshot(
+  box: {
+    deleteSnapshot?: (
+      snapshotId: string,
+      operation?: CheckpointDeleteOperation,
+    ) => Promise<SandboxSnapshotDeleteAcknowledgementLike>;
+  },
+  snapshotId: string,
+  operation: CheckpointDeleteOperation | undefined,
+): Promise<SandboxSnapshotDeleteAcknowledgementLike> {
+  return awaitWithSignal(
+    box.deleteSnapshot?.(snapshotId, {
+      signal: operation?.signal,
+      onRetained: operation?.onRetained,
+    }),
+    operation?.signal,
+  );
+}
+
 /** An opted-in refusal applies to this attempt; a later call observes the provider again. */
 function checkpointDeleteRefusal(
   request: WorkspaceCleanupRequest,
@@ -1443,9 +1469,12 @@ function checkpointDeleteRefusal(
   const details = typeof error === "object" && error !== null
     ? error as Record<string, unknown>
     : undefined;
+  const reason = details?.reason;
   if (
     onRetained === "return" && details?.status === 409 &&
-    details.code === "RESUME_SNAPSHOT_RETAINED" && details.reason === "resume_generation_unconfirmed"
+    details.code === "RESUME_SNAPSHOT_RETAINED" &&
+    typeof reason === "string" &&
+    RETAINED_HOLD_REASONS.has(reason)
   ) {
     const message = typeof details.message === "string"
       ? details.message.slice(0, MAX_STRING_LENGTH)
@@ -1453,7 +1482,7 @@ function checkpointDeleteRefusal(
     return WorkspaceCleanupAcknowledgementSchema.parse({
       ...request,
       status: "retained",
-      reason: details.reason,
+      reason,
       providerCode: details.code,
       httpStatus: details.status,
       message: message || "Sandbox retained the checkpoint",

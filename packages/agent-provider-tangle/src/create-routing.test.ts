@@ -61,7 +61,7 @@ describe("Tangle create routing", () => {
     [{ other: true }, /accept only routing/],
     [{ routing: { only: [] } }, /non-empty list/],
     [{ routing: { allowFallbacks: "no" } }, /must be a boolean/],
-    [{ routing: { region: "us" } }, /accepts only only, allowFallbacks, requireModel/],
+    [{ routing: { region: "us" } }, /accepts only only, allowFallbacks, requireModel, caching/],
   ])("refuses %j before any request", async (providerOptions, message) => {
     const create = vi.fn();
     const provider = createTangleProvider({ client: { create } });
