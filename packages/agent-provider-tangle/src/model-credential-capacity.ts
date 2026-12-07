@@ -12,7 +12,11 @@ export class TangleCredentialCapacityError extends Error {
   declare readonly status?: number;
 
   constructor(code: CredentialCapacityCode, reason: CredentialCapacityReason, resetAt?: string, httpStatus?: number) {
-    super("Subscription account capacity is unavailable");
+    // A keyed account, a subscription seat and a keyless free lane all answer
+    // with these codes, so the message names the provider's limit, not a seat.
+    super(code === "provider_quota_exhausted"
+      ? `Model provider quota is exhausted (${code})${resetAt === undefined ? "" : `; it resets at ${resetAt}`}`
+      : `Model provider capacity is unavailable (${code}, ${reason})${resetAt === undefined ? "" : `; it resets at ${resetAt}`}`);
     this.name = "TangleCredentialCapacityError";
     this.code = code;
     this.reason = reason;
@@ -22,6 +26,22 @@ export class TangleCredentialCapacityError extends Error {
       if (httpStatus !== 429 && httpStatus !== 503) throw new Error("Credential capacity requires a real capacity response");
       Object.defineProperty(this, "status", { value: httpStatus, enumerable: true });
     }
+  }
+}
+
+/**
+ * OpenCode's keyless free tier refused the model call from Tangle's egress. It
+ * is not a quota window: no retry helps, and the caller chooses another model.
+ */
+export class TangleModelEgressRefusedError extends Error {
+  readonly code = "provider_refused_egress";
+  readonly failure: AgentTurnFailure = { kind: "caller", code: this.code };
+
+  constructor() {
+    // agent-container#23989 sends this wording; the provider's own text stays
+    // with the runtime, as for the other refusals here.
+    super("OpenCode's free tier refuses Tangle's egress; pick another model.");
+    this.name = "TangleModelEgressRefusedError";
   }
 }
 
@@ -78,7 +98,7 @@ export function tangleTurnFailure(record: Record<string, unknown>): AgentTurnFai
   const code = record.errorCode;
   if (typeof code !== "string") return undefined;
   const kind = ["provider_quota_exhausted", "upstream_unavailable", "CAPACITY_EXHAUSTED", "HOST_PRESSURE", "PROVISIONING_PAUSED"].includes(code) ? "capacity"
-    : ["model_credential_refused", "PROFILE_UNSUPPORTED", "INVALID_INPUT", "AUTH_FAILED"].includes(code) ? "caller"
+    : ["model_credential_refused", "provider_refused_egress", "PROFILE_UNSUPPORTED", "INVALID_INPUT", "AUTH_FAILED"].includes(code) ? "caller"
     : ["EXECUTION_INTERRUPTED", "NATIVE_CAPTURE_NOT_CONFIRMED", "TRANSPORT_LOST", "SANDBOX_UNREACHABLE"].includes(code) ? "infra" : undefined;
   if (!kind) return undefined;
   return AgentTurnFailureSchema.parse({kind,code, ...(record.resetAt === undefined ? {} : {resetAt:record.resetAt}),
