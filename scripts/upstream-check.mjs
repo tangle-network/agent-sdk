@@ -149,7 +149,7 @@ const BEHAVIORAL = {
     // 11 capability-denial tests plus the one Tangle consumer test: losing either side is vacuous.
     minTests: 12,
     summary:
-      "Packed capability-denial conformance plus the packed Tangle public-boundary branching-denial and free-lane create proof.",
+      "Packed capability-denial conformance plus the packed Tangle public-boundary branching-denial and evidence-model create proof.",
   },
   "UP-13": {
     slug: "agent-interface",
