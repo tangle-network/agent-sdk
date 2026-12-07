@@ -53,6 +53,29 @@ function echoedExecution(options: PromptOptions | undefined) {
   return options?.executionId;
 }
 
+/**
+ * What the Sandbox SDK's streamPrompt yields for an exact replay the runtime
+ * refused: 403 when the run is another session's, 404 when no session names
+ * it. Its stream never throws, so the refusal arrives in band as an error event
+ * with the HTTP status, then a failed `done` that names no run.
+ */
+function refusedReplay(status: 403 | 404, sessionId: string | undefined): SandboxEvent[] {
+  return [
+    {
+      type: "error",
+      data: {
+        message: status === 403
+          ? "Execution does not belong to the requested session"
+          : "Execution not found or expired",
+        code: status === 403 ? "FORBIDDEN" : "NOT_FOUND",
+        name: "SandboxError",
+        status,
+      },
+    },
+    { type: "done", data: { status: "failed", ...(sessionId ? { sessionId } : {}) } },
+  ] as SandboxEvent[];
+}
+
 const REQUESTED_INTERACTIONS = {
   [InteractionKind.Permission]: true,
   [InteractionKind.Question]: false,
@@ -1675,7 +1698,10 @@ describe("Tangle retained control", () => {
       id: "conformance-environment",
       async *streamPrompt(_message, options) {
         if (options?.executionId !== executionId) {
-          throw new Error("unknown exact execution");
+          // The runtime refuses another run's replay, and the SDK reports
+          // that in band rather than throwing (agent-sdk UP-09).
+          yield* refusedReplay(404, options?.sessionId);
+          return;
         }
         const events = [
           {
@@ -1740,6 +1766,94 @@ describe("Tangle retained control", () => {
     ).resolves.toMatchObject({
       sessionId: sandboxSession.id,
       checked: expect.arrayContaining(["stable-event-ids", "reconnected-replay"]),
+    });
+  });
+
+  // agent-sdk UP-09 (run 47466748234): a replay the runtime refused was read as
+  // a failed run, so a forged run control reference got an outcome back.
+  describe("on a replay the runtime refused", () => {
+    const sessionId = "session-refused-replay";
+    const turn = { prompt: "replay a refused run", turnId: "refused-replay-turn" };
+
+    async function replayFixture(
+      events: (options: PromptOptions | undefined) => SandboxEvent[],
+    ) {
+      const replays: (PromptOptions | undefined)[] = [];
+      const box: SandboxInstanceLike = retainedDeployment({
+        id: "sbx-refused-replay",
+        async *streamPrompt(_message, options) {
+          replays.push(options);
+          yield* events(options);
+        },
+        session: retainedSessionHandle,
+      });
+      const provider = createTangleProvider({
+        client: sdkShapedClient({
+          create: async () => box,
+          get: async (id) => (id === box.id ? box : null),
+        }),
+      });
+      const environment = await provider.create({ profile: { name: "worker" } });
+      return { environment, controlRef: controlRefForTurn(turn, box.id, sessionId), replays };
+    }
+
+    it.each([403, 404] as const)(
+      "throws from the session's events on a %i instead of reading a failed run",
+      async (status) => {
+        const { environment, controlRef, replays } = await replayFixture(
+          (options) => refusedReplay(status, options?.sessionId),
+        );
+        await expect(
+          collect(environment.session!(sessionId, { controlRef }).events()),
+        ).rejects.toThrow(/Tangle refused the exact replay/);
+        expect(replays).toEqual([
+          expect.objectContaining({
+            sessionId,
+            executionId: controlRef.executionId,
+            lastEventId: "0",
+          }),
+        ]);
+      },
+    );
+
+    it.each([403, 404] as const)(
+      "throws from a replayed turn's stream on a %i",
+      async (status) => {
+        const { environment, controlRef } = await replayFixture(
+          (options) => refusedReplay(status, options?.sessionId),
+        );
+        await expect(
+          collect(
+            environment.stream({
+              prompt: turn.prompt,
+              sessionId,
+              controlRef,
+              lastEventId: "0",
+            }),
+          ),
+        ).rejects.toThrow(/Tangle refused the exact replay/);
+      },
+    );
+
+    it("delivers a 404 error that follows the run's first frame as the run's own event", async () => {
+      const { environment, controlRef } = await replayFixture((options) => [
+        {
+          id: "refused-replay-event-1",
+          type: "status",
+          data: { executionId: options?.executionId, sessionId, status: "running" },
+        },
+        refusedReplay(404, sessionId)[0]!,
+        {
+          id: "refused-replay-event-2",
+          type: "result",
+          data: { executionId: options?.executionId, sessionId },
+        },
+      ] as SandboxEvent[]);
+      const events = await collect(
+        environment.session!(sessionId, { controlRef }).events(),
+      );
+      expect(events).toHaveLength(3);
+      expect(events[1]).toMatchObject({ type: "error" });
     });
   });
 });

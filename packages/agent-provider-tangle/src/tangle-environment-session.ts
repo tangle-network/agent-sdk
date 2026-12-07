@@ -39,6 +39,7 @@ import { createStepUsageFold } from "./tangle-step-usage.js";
 import {
   carriedSessionIds,
   environmentEventFromSandboxEvent,
+  exactReplayRefusalCheck,
   isSandboxConnectionMarker,
   sandboxEventIdentity,
 } from "./tangle-events.js";
@@ -216,6 +217,9 @@ export function sandboxSessionAsAgentSession(
             ...(executionId !== undefined ? { executionId } : {}),
             ...(options?.signal ? { signal: options.signal } : {}),
           }))[Symbol.asyncIterator]();
+      const checkReplayRefusal = useExactExecutionStream
+        ? exactReplayRefusalCheck()
+        : undefined;
       let completed = false;
       try {
         while (true) {
@@ -225,6 +229,7 @@ export function sandboxSessionAsAgentSession(
             break;
           }
           options?.signal?.throwIfAborted();
+          checkReplayRefusal?.(next.value);
           if (isSandboxConnectionMarker(next.value)) {
             const markerIdentity = sandboxEventIdentity(next.value);
             if (

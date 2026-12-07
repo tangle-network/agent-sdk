@@ -6,8 +6,14 @@ import {
   type SandboxClientLike,
 } from "@tangle-network/agent-provider-tangle";
 
-const { LIVE_MODEL_POLICY, mapLiveCreateInput, proveLiveModelConfig } =
-  await import(new URL("./tangle-live-control.mjs", import.meta.url).href);
+const {
+  LIVE_MODEL_POLICY,
+  PERMISSION_GRANT_ECHO,
+  ignoredModelEnvironment,
+  mapLiveCreateInput,
+  permissionPrompt,
+  proveLiveModelConfig,
+} = await import(new URL("./tangle-live-control.mjs", import.meta.url).href);
 
 it("adapts the public Sandbox control surface and rejects a paid route before dispatch", async () => {
   const capabilities: SandboxRuntimeCapabilities = {
@@ -21,8 +27,8 @@ it("adapts the public Sandbox control surface and rejects a paid route before di
     interactions: { responseDedupe: false },
   };
   const requests: string[] = [];
-  const nativeModel = { mode: LIVE_MODEL_POLICY.mode, provider: LIVE_MODEL_POLICY.provider, model: LIVE_MODEL_POLICY.id };
-  let effectiveModel = nativeModel;
+  const nativeModel = { provider: LIVE_MODEL_POLICY.provider, model: LIVE_MODEL_POLICY.id };
+  let effectiveModel = { ...LIVE_MODEL_POLICY.effective };
   let baseUrl = "", created: Record<string, unknown> | undefined;
   const sandboxInfo = () => ({
     id: "sandbox-public-surface", status: "running",
@@ -113,8 +119,19 @@ it("adapts the public Sandbox control surface and rejects a paid route before di
     expect(requests.filter((request) => request === "POST /v1/sandboxes")).toHaveLength(createsBeforeRejection);
     effectiveModel = { mode: "api", provider: "tangle-router", model: "glm-5.3" };
     await expect(proveLiveModelConfig(client, nativeEnvironment.id))
-      .rejects.toThrow("Effective sandbox model must use the fixed native free lane");
+      .rejects.toThrow("Effective sandbox model must be the evidence key's scripted model");
     expect(requests.every((request) => !/agents\/run/.test(request))).toBe(true);
+    // The permission leg is scripted for the evidence key's model, and the
+    // workflow's own model variables are recorded, never used.
+    expect(permissionPrompt("printf UP09_PERMISSION")).toBe(
+      'Call the tool *_request_permission with exactly {"tool_name":"bash","input":{"command":"printf UP09_PERMISSION"}}',
+    );
+    expect(PERMISSION_GRANT_ECHO.test("Tool interactions_request_permission returned: ALLOWED")).toBe(true);
+    expect(PERMISSION_GRANT_ECHO.test("Tool interactions_request_permission returned: DENIED: declined")).toBe(false);
+    expect(ignoredModelEnvironment({ TANGLE_MODEL: "tangle-router/glm-5.3" })).toEqual({
+      TANGLE_MODEL_PROVIDER: null,
+      TANGLE_MODEL: "tangle-router/glm-5.3",
+    });
   } finally {
     server.closeAllConnections();
     await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));

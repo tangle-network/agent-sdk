@@ -17,15 +17,21 @@ import { Sandbox } from "@tangle-network/sandbox";
 
 const PROVIDER = "tangle-sandbox";
 const OWNER = "agent-sdk-upstream-evidence";
+// The evidence key may call only tangle/canary-echo, which the Router answers
+// by script at zero tokens (tangle-router lib/synthetic-models.ts): "Reply with
+// exactly <text>" answers <text>, and "Call the tool <name> with exactly
+// <json>" makes that one call, then answers "Tool <name> returned: <result>".
+// The evidence proves the provider's controls, not a model's judgment.
 export const LIVE_MODEL_POLICY = Object.freeze({
-  provider: "opencode",
-  id: "hy4-flash-free",
-  canonicalId: "tencent/hy4-flash",
-  mode: "cli",
+  provider: "tangle-router",
+  id: "tangle/canary-echo",
   credentialSource: "api-key",
+  // What the sandbox reports for this request (production, 2026-12-07).
+  effective: Object.freeze({ mode: "api", provider: "openai-compat", model: "tangle/canary-echo" }),
+  // The calling workflow still sets these; the fixture never reads them, and
+  // the evidence record shows their values beside the model the turns used.
   ignoredEnvironment: ["TANGLE_MODEL_PROVIDER", "TANGLE_MODEL"],
 });
-const NATIVE_MODEL_CATALOG = "https://opencode.ai/zen/v1/models";
 const effectiveModels = [];
 const DEFAULT_TIMEOUT_MS = 180_000;
 const POLL_INTERVAL_MS = 500;
@@ -41,34 +47,30 @@ function requiredEnvironment(name) {
   return value;
 }
 
-function onlyZeroRates(rates) {
-  if (typeof rates === "number") return rates === 0;
-  return rates !== null && typeof rates === "object" && !Array.isArray(rates) &&
-    Object.values(rates).every(onlyZeroRates);
+/** One scripted call to the generic permission tool, whatever its server prefix. */
+export function permissionPrompt(command) {
+  return `Call the tool *_request_permission with exactly ${JSON.stringify({ tool_name: "bash", input: { command } })}`;
 }
 
-export async function proveLiveModelRates() {
-  const response = await fetch(NATIVE_MODEL_CATALOG, {
-    redirect: "error",
-    signal: AbortSignal.timeout(10_000),
-  });
-  assert.equal(response.ok, true, `Native OpenCode catalog returned ${response.status}`);
-  const document = await response.json();
-  const route = document.data?.find(({ id }) => id === LIVE_MODEL_POLICY.id);
-  const rates = route?.cost;
-  assert(
-    route?.owned_by === LIVE_MODEL_POLICY.provider &&
-    route.canonical_id === LIVE_MODEL_POLICY.canonicalId &&
-    rates?.text?.input?.price === 0 && rates.text.output?.price === 0 &&
-    rates.text.input.cache?.read === 0 && onlyZeroRates(rates),
-    `Native OpenCode ${LIVE_MODEL_POLICY.id} does not prove zero usage rates`,
+/** The scripted model's answer once the permission tool returned its grant. */
+export const PERMISSION_GRANT_ECHO = /Tool \S*request_permission returned: ALLOWED\b/;
+
+/** The workflow's model variables, recorded and never used. */
+export function ignoredModelEnvironment(environment = process.env) {
+  return Object.fromEntries(
+    LIVE_MODEL_POLICY.ignoredEnvironment.map((name) => [name, environment[name] ?? null]),
   );
+}
+
+/**
+ * The Router's public model list leaves out its synthetic model, so no price
+ * catalog names it. Every turn is scripted at zero tokens, and the evidence
+ * key is capped at $1 and allowed only this model.
+ */
+export function liveModelRates() {
   return {
-    catalog: NATIVE_MODEL_CATALOG,
-    id: route.id,
-    canonicalId: route.canonical_id,
-    rates,
-    observedAt: new Date().toISOString(),
+    model: LIVE_MODEL_POLICY.id,
+    source: "tangle-router synthetic model, scripted replies at zero tokens",
   };
 }
 
@@ -120,7 +122,7 @@ function profile(name, harness, permissions) {
 function configuredModel() {
   return {
     ...LIVE_MODEL_POLICY,
-    requested: `${LIVE_MODEL_POLICY.provider}/${LIVE_MODEL_POLICY.id}`,
+    requested: LIVE_MODEL_POLICY.id,
   };
 }
 
@@ -156,18 +158,17 @@ export function mapLiveCreateInput(input) {
     backend: {
       type: "opencode",
       profile: input.profile,
-      model: { mode: LIVE_MODEL_POLICY.mode, provider: LIVE_MODEL_POLICY.provider, model: LIVE_MODEL_POLICY.id },
+      model: { provider: LIVE_MODEL_POLICY.provider, model: LIVE_MODEL_POLICY.id },
     },
   };
 }
 
 export async function proveLiveModelConfig(client, environmentId) {
   const response = await client.fetch(`/v1/sandboxes/${encodeURIComponent(environmentId)}/runtime/config/config?backend=opencode`);
-  assert.equal(response.ok, true, `Native model configuration read failed (${response.status})`);
+  assert.equal(response.ok, true, `Sandbox model configuration read failed (${response.status})`);
   const observed = (await response.json()).model;
-  assert.deepEqual(observed, {
-    mode: LIVE_MODEL_POLICY.mode, provider: LIVE_MODEL_POLICY.provider, model: LIVE_MODEL_POLICY.id,
-  }, "Effective sandbox model must use the fixed native free lane before inference");
+  assert.deepEqual(observed, { ...LIVE_MODEL_POLICY.effective },
+    "Effective sandbox model must be the evidence key's scripted model before inference");
   return { environmentId, effective: observed, servedIdentity: "not-proved-by-config" };
 }
 
@@ -469,9 +470,11 @@ async function runRetainedEvidence() {
   });
 
   const interactionInput = sourceInput(proofId, "up09-interaction", {
-    // The generic request_permission MCP tool is the proof boundary. OpenCode
-    // must not add a second native bash prompt after that answer, because the
-    // hosted sidecar exposes only the generic interaction stream.
+    // The generic request_permission MCP tool is the proof boundary: the
+    // interaction is raised, answered, replayed after recovery, and its grant
+    // reaches the model. Running the held command after a grant is OpenCode's
+    // part, proven in agent-container's
+    // packages/sdk-provider-opencode/tests/opencode-live.test.ts.
     cwd: NESTED_WORKSPACE_CWD,
     permissions: { bash: "allow" },
   });
@@ -486,8 +489,7 @@ async function runRetainedEvidence() {
       assert.equal(typeof environment.session, "function");
 
       const reference = await environment.dispatch({
-        prompt:
-          "As your first action, invoke the available MCP tool whose name ends in _request_permission, using its exact listed name. Do not invent an alias or ask for separate confirmation. Do not emit text before invoking it. Call that namespaced tool with tool_name exactly bash and input exactly {command: \"printf UP09_PERMISSION\"}. Wait for the permission result. If it is allowed, run that exact bash command and then return only its output.",
+        prompt: permissionPrompt("printf UP09_PERMISSION"),
         sessionId: `up09-interaction-session-${proofId}`,
         turnId: `up09-interaction-turn-${proofId}`,
         detach: true,
@@ -556,13 +558,12 @@ async function runRetainedEvidence() {
       assert.equal(result.success, true);
       assert(
         typeof result.text === "string" &&
-          result.text.includes("UP09_PERMISSION"),
-        "the accepted permission did not release the exact bash command",
+          PERMISSION_GRANT_ECHO.test(result.text),
+        `the accepted permission did not reach the model as a grant: ${JSON.stringify(result.text)}`,
       );
 
       const cancelReference = await recoveredEnvironment.dispatch({
-        prompt:
-          "As your first action, invoke the available MCP tool whose name ends in _request_permission, using its exact listed name. Do not invent an alias or ask for separate confirmation. Do not emit text before invoking it. Call that namespaced tool with tool_name exactly bash and input exactly {command: \"printf UP09_CANCEL_PERMISSION\"}. Do not run bash until permission is granted.",
+        prompt: permissionPrompt("printf UP09_CANCEL_PERMISSION"),
         sessionId: `up09-cancel-session-${proofId}`,
         turnId: `up09-cancel-turn-${proofId}`,
         detach: true,
@@ -849,12 +850,18 @@ async function main() {
   if (mode !== "retained" && mode !== "workspace") {
     throw new Error(`Unknown Tangle evidence mode ${mode}`);
   }
-  const modelRates = await proveLiveModelRates();
+  const modelRates = liveModelRates();
   const result =
     mode === "retained"
       ? await runRetainedEvidence()
       : await runWorkspaceEvidence();
-  process.stdout.write(`${JSON.stringify({ ...result, modelPolicy: LIVE_MODEL_POLICY, modelRates, effectiveModels })}\n`);
+  process.stdout.write(`${JSON.stringify({
+    ...result,
+    modelPolicy: LIVE_MODEL_POLICY,
+    ignoredModelEnvironment: ignoredModelEnvironment(),
+    modelRates,
+    effectiveModels,
+  })}\n`);
 }
 
 // Node names the entry module by its real path, so a symlinked temp root must compare real paths too.
@@ -867,7 +874,11 @@ function isEntryModule() {
 }
 
 if (isEntryModule()) main().catch((error) => {
-  console.error(JSON.stringify({ modelPolicy: LIVE_MODEL_POLICY, effectiveModels }));
+  console.error(JSON.stringify({
+    modelPolicy: LIVE_MODEL_POLICY,
+    ignoredModelEnvironment: ignoredModelEnvironment(),
+    effectiveModels,
+  }));
   console.error(error?.stack ?? String(error));
   if (error instanceof AggregateError) {
     for (const [index, nested] of error.errors.entries()) {
