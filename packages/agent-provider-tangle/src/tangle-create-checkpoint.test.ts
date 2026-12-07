@@ -34,30 +34,82 @@ function checkpoint(provider = "tangle-sandbox"): WorkspaceCheckpointRef {
   };
 }
 
-function capturingProvider(mapCreateInput?: (input: CreateAgentEnvironmentInput) => CreateSandboxOptions) {
+function capturingProvider(
+  mapCreateInput?: (input: CreateAgentEnvironmentInput) => CreateSandboxOptions,
+  options?: {
+    hashes?: Record<string, string>;
+    onDelete?: () => void;
+  },
+) {
   const creates: CreateSandboxOptions[] = [];
+  const spawns: Array<{ executable: string; args: readonly string[]; stdin?: string; cwd?: string }> = [];
+  const deleted: { count: number } = { count: 0 };
+  const hashes = options?.hashes ?? {};
   const box: SandboxInstanceLike = {
     id: "sandbox-replacement",
     status: "running",
     async *streamPrompt() {},
-    delete: async () => undefined,
+    createReceipt: () => ({ outcome: "created", idempotencyKeyApplied: true }),
+    delete: async () => {
+      deleted.count += 1;
+      options?.onDelete?.();
+    },
+    process: {
+      list: async () => [],
+      get: async () => null,
+      async spawnExact(executable, args, spawnOptions) {
+        spawns.push({
+          executable,
+          args,
+          ...(spawnOptions?.stdin === undefined ? {} : { stdin: spawnOptions.stdin }),
+          ...(spawnOptions?.cwd === undefined ? {} : { cwd: spawnOptions.cwd }),
+        });
+        const pathArg = args.includes("--") ? args[args.indexOf("--") + 1] : undefined;
+        const checking = args[0] === "-c";
+        let exitCode = 0;
+        let stdout = "";
+        if (checking) {
+          for (const line of (spawnOptions?.stdin ?? "").split("\n").filter(Boolean)) {
+            const hex = line.slice(0, 64);
+            const path = line.slice(66);
+            if (hashes[path] !== hex) exitCode = 1;
+          }
+        } else if (pathArg !== undefined) {
+          const hex = hashes[pathArg];
+          if (hex === undefined) exitCode = 1;
+          else stdout = `${hex}  ${pathArg}\n`;
+        }
+        return {
+          pid: spawns.length,
+          status: async () => ({ pid: spawns.length, exitCode: null }),
+          wait: async () => exitCode,
+          kill: async () => undefined,
+          async *stdout() {
+            if (stdout) yield stdout;
+          },
+          async *stderr() {},
+        };
+      },
+    },
   };
   const provider = createTangleProvider({
     client: {
-      create: async (options?: CreateSandboxOptions) => {
-        creates.push(options ?? {});
+      create: async (createOptions?: CreateSandboxOptions) => {
+        creates.push(createOptions ?? {});
         return box;
       },
     },
     ...(mapCreateInput === undefined ? {} : { mapCreateInput }),
   });
-  return { provider, creates };
+  return { provider, creates, spawns, deleted };
 }
 
 describe("Tangle create from a workspace checkpoint", () => {
   it("states the capability", async () => {
     const { provider } = capturingProvider();
-    expect((await provider.capabilities()).create?.workspaceCheckpoint).toBe(true);
+    const create = (await provider.capabilities()).create;
+    expect(create?.workspaceCheckpoint).toBe(true);
+    expect(create?.workspaceCheckpointVerify).toBe(true);
   });
 
   it("restores the snapshot by its id and source box, with this create's own environment", async () => {
@@ -143,5 +195,64 @@ describe("Tangle create from a workspace checkpoint", () => {
       }),
     ).rejects.toThrow(/both a checkpoint and a repository/);
     expect(creates).toHaveLength(0);
+  });
+
+  it("runs sha256sum -c after restore when checkpointVerify matches", async () => {
+    const want = "a".repeat(64);
+    const { provider, spawns } = capturingProvider(undefined, {
+      hashes: { "seed/probe.bin": want },
+    });
+
+    await provider.create({
+      profile: { name: "director" },
+      workspace: {
+        checkpoint: checkpoint(),
+        checkpointVerify: [{ path: "seed/probe.bin", sha256: `sha256:${want}` }],
+      },
+    });
+
+    expect(spawns[0]).toMatchObject({
+      executable: "sha256sum",
+      args: ["-c", "--strict"],
+      stdin: `${want}  seed/probe.bin\n`,
+    });
+  });
+
+  it("fails create with a named digest mismatch and retires the box", async () => {
+    const want = "a".repeat(64);
+    const got = "b".repeat(64);
+    const { provider, creates, deleted } = capturingProvider(undefined, {
+      hashes: { "seed/probe.bin": got },
+    });
+
+    await expect(
+      provider.create({
+        profile: { name: "director" },
+        workspace: {
+          checkpoint: checkpoint(),
+          checkpointVerify: [{ path: "seed/probe.bin", sha256: `sha256:${want}` }],
+        },
+      }),
+    ).rejects.toThrow(
+      `workspace checkpoint verify: seed/probe.bin sha256 ${got} != sha256:${want}`,
+    );
+    expect(creates).toHaveLength(1);
+    expect(deleted.count).toBe(1);
+  });
+
+  it("fails create when a verify path is missing and retires the box", async () => {
+    const want = "a".repeat(64);
+    const { provider, deleted } = capturingProvider(undefined, { hashes: {} });
+
+    await expect(
+      provider.create({
+        profile: { name: "director" },
+        workspace: {
+          checkpoint: checkpoint(),
+          checkpointVerify: [{ path: "seed/missing.bin", sha256: `sha256:${want}` }],
+        },
+      }),
+    ).rejects.toThrow(/workspace checkpoint verify: seed\/missing\.bin missing or unreadable/);
+    expect(deleted.count).toBe(1);
   });
 });

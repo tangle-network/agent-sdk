@@ -141,6 +141,7 @@ export function defaultTangleSandboxCapabilities(
       billingOwner: true,
       runtimeAttachments: { mcp: true },
       workspaceCheckpoint: true,
+      workspaceCheckpointVerify: true,
     },
     // This is intent only. Narrowing requires both raw TEE evidence and the
     // caller's external provider-key verifier before the flag survives.
