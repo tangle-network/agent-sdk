@@ -1224,18 +1224,30 @@ describe("createTangleProvider", () => {
       }),
       interrupt: async () => ({ cancelled: true }),
     };
+    const framesFor = (id: string | undefined): SandboxEvent[] => [
+      {
+        id: "event-last",
+        type: "message.part.updated",
+        data: {
+          sessionId: "session-stream-terminal",
+          executionId: id,
+          part: { type: "text", text: "done" },
+        },
+      } as SandboxEvent,
+      {
+        id: "event-last",
+        type: "stream.terminal",
+        data: {
+          sessionId: "session-stream-terminal",
+          executionId: id,
+          reason: "completed",
+        },
+      } as SandboxEvent,
+    ];
     const box: SandboxInstanceLike = retainedDeployment({
       id: "sbx-stream-terminal",
       async *streamPrompt() {
-        yield {
-          id: "event-last",
-          type: "message.part.updated",
-          data: {
-            sessionId: "session-stream-terminal",
-            executionId,
-            part: { type: "text", text: "done" },
-          },
-        } as SandboxEvent;
+        for (const event of framesFor(executionId)) yield event;
       },
       dispatchPrompt: async (_prompt, options) => {
         executionId = options?.executionId;
@@ -1245,7 +1257,12 @@ describe("createTangleProvider", () => {
           runControlRef: options?.runControlRef,
         };
       },
-      session: () => sandboxSession,
+      session: () => ({
+        ...sandboxSession,
+        async *events() {
+          for (const event of framesFor(executionId)) yield event;
+        },
+      }),
     });
     const provider = createTangleProvider({
       client: { create: async () => box },
