@@ -31,7 +31,7 @@ import {
   contextTransferResultMatchesRequest,
 } from "@tangle-network/agent-interface";
 import { tokenUsageFromData } from "./tangle-result-values.js";
-import { TangleCredentialCapacityError, tangleTurnFailure } from "./model-credential-capacity.js";
+import { TangleCredentialCapacityError, TangleModelEgressRefusedError, tangleTurnFailure } from "./model-credential-capacity.js";
 import {
   assertBoundedJson,
   awaitWithSignal,
@@ -775,6 +775,8 @@ export function agentTurnResultFromPromptRecord(
   // Old Runtime consumes this legacy rejection; typed producers carry failure on the returned result.
   if (record.failure === undefined && failure?.code === "provider_quota_exhausted")
     throw new TangleCredentialCapacityError("provider_quota_exhausted", "exhausted", failure.resetAt, 429);
+  if (record.failure === undefined && failure?.code === "provider_refused_egress")
+    throw new TangleModelEgressRefusedError();
   const usage = tokenUsageFromData(record);
   const awaiting = AWAITING_STATUSES.has(record.status);
   return {
