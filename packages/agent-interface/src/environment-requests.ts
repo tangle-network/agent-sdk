@@ -1,4 +1,8 @@
-import { canonicalCandidateDigest, canonicalCandidateJson } from "./agent-candidate-schema-common.js";
+import {
+  canonicalCandidateDigest,
+  canonicalCandidateJson,
+  sha256DigestSchema,
+} from "./agent-candidate-schema-common.js";
 import type { Sha256Digest } from "./agent-candidate.js";
 import type { CreateAgentEnvironmentInput } from "./environment-runtime.js";
 import { deepFreeze } from "./deep-freeze.js";
@@ -142,7 +146,7 @@ const WorkspaceCheckpointVerifyEntrySchema = z.strictObject({
     (path) => !path.startsWith("/") && !path.includes("\0") && !path.split("/").includes(".."),
     "checkpointVerify path must be relative to the workspace root",
   ),
-  sha256: z.string().regex(/^sha256:[0-9a-f]{64}$/),
+  sha256: sha256DigestSchema,
 });
 
 /** Runtime contract for the portable workspace request carried by providers. */
