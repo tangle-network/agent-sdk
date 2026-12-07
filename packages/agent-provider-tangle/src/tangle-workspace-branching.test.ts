@@ -82,10 +82,18 @@ function createFakeSandbox(): {
   let snapshotNumber = 0;
   let childNumber = 0;
 
+  let sourceDestroyed = false;
   const box: SandboxInstanceLike = {
     id: sourceEnvironmentId,
     status: "running",
     async *streamPrompt() {},
+    async delete() {
+      if (sourceDestroyed) {
+        return { sandboxId: sourceEnvironmentId, outcome: "already_absent" as const };
+      }
+      sourceDestroyed = true;
+      return { sandboxId: sourceEnvironmentId, outcome: "destroyed" as const };
+    },
     async snapshot(options) {
       const key = options?.idempotencyKey ?? "without-key";
       const digest = canonicalCandidateDigest(options?.tags ?? []);
@@ -830,6 +838,46 @@ describe("Tangle workspace branching", () => {
     await expect(operations!.deleteCheckpoint(cleanup)).resolves.toMatchObject({
       status: "already_absent",
     });
+  });
+
+  it("retryKeptSourceCleanup deletes marked checkpoints then destroys the kept source", async () => {
+    const { box, client } = createFakeSandbox();
+    const operations = createTangleWorkspaceBranching({ box, client, provider });
+    const first = await operations!.checkpoint(checkpointRequest());
+    const secondMaterial = {
+      source,
+      name: "after-analysis",
+      metadata: { suite: "provider" },
+    };
+    const second = await operations!.checkpoint({
+      ...secondMaterial,
+      idempotencyKey: "checkpoint-operation-second",
+      requestDigest: workspaceCheckpointRequestDigest(secondMaterial),
+    });
+    if (first.status !== "created" || second.status !== "created") {
+      throw new Error("checkpoint setup failed");
+    }
+    const cleanups = [first, second].map((checkpoint, index) => {
+      const material = {
+        kind: "checkpoint" as const,
+        targetId: checkpoint.checkpoint.checkpointId,
+        provider,
+      };
+      return {
+        ...material,
+        operationId: `retry-cleanup-${index}`,
+        requestDigest: workspaceCleanupRequestDigest(material),
+      };
+    });
+    const result = await operations!.retryKeptSourceCleanup!({ checkpoints: cleanups });
+    expect(result.sourceEnvironmentId).toBe(box.id);
+    expect(result.checkpoints.map((entry) => entry.acknowledgement.status)).toEqual([
+      "deleted",
+      "deleted",
+    ]);
+    expect(result.source).toEqual({ status: "destroyed" });
+    expect(await box.listSnapshots!()).toEqual([]);
+    await expect(box.delete!()).resolves.toMatchObject({ outcome: "already_absent" });
   });
 
   // A client injected by an application may use its own installed copy of the Sandbox SDK.
