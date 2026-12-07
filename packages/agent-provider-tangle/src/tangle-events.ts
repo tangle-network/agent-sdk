@@ -29,6 +29,34 @@ export function isSandboxConnectionMarker(event: SandboxEvent): boolean {
 }
 
 /**
+ * A check for each event of one exact replay (`executionId` and `lastEventId`
+ * both set) that throws on the Sandbox SDK's report that the runtime refused it.
+ *
+ * The runtime refuses a replay with 403 when the run belongs to another session
+ * and with 404 when no session names it. The SDK's streamPrompt never throws:
+ * it yields the refusal as an error event carrying that HTTP status, before any
+ * frame of the run, then a failed `done` that names no run. Read as events, that
+ * is a failed run that is not this one (agent-sdk UP-09), so the replay throws.
+ * A 403 or 404 after the run's first frame is the run's own event.
+ */
+export function exactReplayRefusalCheck(): (event: SandboxEvent) => void {
+  let answered = false;
+  return (event) => {
+    if (answered || isSandboxConnectionMarker(event)) return;
+    answered = true;
+    const record = event as unknown as EventRecord;
+    const data = record.data as EventRecord | undefined;
+    if (record.type !== "error" || record.id !== undefined) return;
+    if (data?.status === 403) {
+      throw new Error("Tangle refused the exact replay: the run belongs to another session");
+    }
+    if (data?.status === 404) {
+      throw new Error("Tangle refused the exact replay: no session names the run");
+    }
+  };
+}
+
+/**
  * The session ids a Sandbox event carries, kept separate by field position.
  *
  * `runFrameSessionId` is `data.sessionId`/`data.sessionID`. The run/stream lane
