@@ -254,6 +254,89 @@ describe("runSessionReplayConformance", () => {
       /reconnected session identity differs from dispatch/,
     );
   });
+
+  // A replay connection closes with a stream.terminal announcement whose id is
+  // the position of the event delivered just before it (agent-container
+  // agents-replay.ts; Sandbox SDK isDuplicateDelivery; agent-sdk UP-09 in run
+  // 47751395208 met it live).
+  describe("a stream.terminal announcement", () => {
+    function replayWith(events: { id: string; type: string; data: Record<string, unknown> }[]) {
+      const controlRef = {
+        runId: "run-detached",
+        provider: "replay-fake",
+        environmentId: "environment-1",
+        sessionId: "session-1",
+        executionId: "execution-1",
+        requestDigest: `sha256:${"a".repeat(64)}` as `sha256:${string}`,
+      };
+      const makeSession = () => ({
+        id: "session-1",
+        controlRef,
+        status: async () => "completed" as const,
+        async *events(options?: { since?: string }) {
+          const start = options?.since
+            ? events.findIndex((event) => event.id === options.since) + 1
+            : 0;
+          for (const event of events.slice(start)) yield event;
+        },
+        result: async () => ({ text: "ok", success: true }),
+        prompt: async () => ({ text: "ok", success: true }),
+        cancel: async () => {},
+      });
+      const provider: AgentEnvironmentProvider = {
+        name: "replay-fake",
+        capabilities: () => ({
+          ...disabledCapabilities(),
+          streaming: { live: true, replay: true, detach: true, turnIdempotency: true },
+          sessions: { continue: true, list: false, messages: true },
+        }),
+        async create() {
+          return {
+            id: "environment-1",
+            provider: "replay-fake",
+            status: async () => "running",
+            async *stream() {
+              for (const event of events) yield event;
+            },
+            dispatch: async () => ({ id: "session-1", provider: "replay-fake", controlRef }),
+            session: () => makeSession(),
+            destroy: async () => {},
+          };
+        },
+      };
+      return runSessionReplayConformance({
+        name: "replay-fake",
+        createProvider: () => provider,
+        turn: { prompt: "ok", turnId: "turn-1" },
+        reconnect: () => makeSession(),
+      });
+    }
+    const run = [
+      { id: "event-1", type: "status", data: { status: "processing" } },
+      { id: "event-2", type: "result", data: { finalText: "ok" } },
+    ];
+
+    it("may reuse the id of the event delivered just before it", async () => {
+      await expect(
+        replayWith([...run, { id: "event-2", type: "stream.terminal", data: { status: "completed" } }]),
+      ).resolves.toMatchObject({
+        eventIds: ["event-1", "event-2", "event-2"],
+        checked: expect.arrayContaining(["stable-event-ids", "same-client-replay", "reconnected-replay"]),
+      });
+    });
+
+    it("may not reuse an earlier event's id", async () => {
+      await expect(
+        replayWith([...run, { id: "event-1", type: "stream.terminal", data: { status: "completed" } }]),
+      ).rejects.toThrow(/replayable session event ids must be unique/);
+    });
+
+    it("is the only event that may reuse the id before it", async () => {
+      await expect(
+        replayWith([...run, { id: "event-2", type: "status", data: { status: "completed" } }]),
+      ).rejects.toThrow(/replayable session event ids must be unique/);
+    });
+  });
 });
 
 describe("runPortableContextConformance", () => {
