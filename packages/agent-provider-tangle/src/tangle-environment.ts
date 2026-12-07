@@ -33,7 +33,7 @@ import type {
   SandboxRuntimeCapabilityDocument,
   TangleModelCredentialResolver,
 } from "./tangle-types.js";
-import { environmentEventFromSandboxEvent } from "./tangle-events.js";
+import { environmentEventFromSandboxEvent, exactReplayRefusalCheck } from "./tangle-events.js";
 import {
   executionIdFromTurnInput,
   promptFromTurnInput,
@@ -710,6 +710,11 @@ function environmentTurnStream(
       promptFromTurnInput(input),
       promptOptions,
     )[Symbol.asyncIterator]();
+    // The SDK replays, rather than prompts, when both are set.
+    const checkReplayRefusal =
+      promptOptions.executionId !== undefined && promptOptions.lastEventId !== undefined
+        ? exactReplayRefusalCheck()
+        : undefined;
     let completed = false;
     try {
       while (true) {
@@ -719,6 +724,7 @@ function environmentTurnStream(
           break;
         }
         input.signal?.throwIfAborted();
+        checkReplayRefusal?.(next.value);
         if (typeof next.value.data?.runtimeSessionId === "string") {
           onSession(next.value.data.runtimeSessionId, expectedExecutionId);
         }
