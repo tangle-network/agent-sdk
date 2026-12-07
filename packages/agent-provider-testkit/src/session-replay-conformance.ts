@@ -121,7 +121,7 @@ export async function runSessionReplayConformance(
       checked,
     );
     assert(
-      new Set(eventIds).size === eventIds.length,
+      eventIdsAreUniquePositions(events),
       "replayable session event ids must be unique",
       checked,
     );
@@ -182,4 +182,28 @@ export async function runSessionReplayConformance(
   });
 }
 
-/** Prove durable binding and idempotency for one prepared interaction. */
+/**
+ * Whether every event id names its own replay position.
+ *
+ * A replay connection closes with a `stream.terminal` announcement whose id is
+ * the position of the event delivered just before it on that connection, so a
+ * reconnect from that id resumes after that event and reads the announcement
+ * again. That terminal, reusing that one id, is the only repeat; every other id
+ * is unique. The producer sets it (agent-container
+ * apps/sidecar/src/routes/agents-replay.ts, `id: lastDeliveredEventId`), the
+ * Sandbox SDK reads it the same way (products/sandbox/sdk/src/lib/stream-resume.ts,
+ * `isDuplicateDelivery`), and agent-runtime#3037 and agent-sdk#892 rely on it.
+ */
+function eventIdsAreUniquePositions(
+  events: readonly { id?: string; type: string }[],
+): boolean {
+  const seen = new Set<string | undefined>();
+  return events.every((event, index) => {
+    if (event.type === "stream.terminal" && index > 0 && event.id === events[index - 1]!.id) {
+      return true;
+    }
+    if (seen.has(event.id)) return false;
+    seen.add(event.id);
+    return true;
+  });
+}
