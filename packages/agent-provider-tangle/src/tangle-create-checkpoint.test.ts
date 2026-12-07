@@ -81,7 +81,7 @@ function capturingProvider(
         }
         return {
           pid: spawns.length,
-          status: async () => ({ pid: spawns.length, exitCode: null }),
+          status: async () => ({ pid: spawns.length, running: true, exitCode: -1 }),
           wait: async () => exitCode,
           kill: async () => undefined,
           async *stdout() {
