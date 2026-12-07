@@ -27,7 +27,7 @@ It names the one right answer rather than the wrong ones, because a failed or st
 The first turn then runs immediately after it, before any later call has had time to let a starting environment finish.
 An environment that is still starting fails this check instead of failing an unrelated one later.
 
-`runSessionReplayConformance()` dispatches a detached turn, rejects a competing run reference, requires stable event identifiers, replays after a cursor, and repeats the replay through a reconstructed session client.
+`runSessionReplayConformance()` dispatches a detached turn, rejects a competing run reference, requires stable, unique event identifiers (a closing `stream.terminal` may reuse the id of the event just before it, its replay position), replays after a cursor, and repeats the replay through a reconstructed session client.
 
 `runInteractionResponseConformance()` starts from one prepared pending interaction plus prepared expired, cancelled, and transport-failure cases.
 It proves all ten acknowledgement outcomes, wrong-run, wrong-environment, wrong-session, and wrong-interaction rejection, invalid-answer rejection, exact operation replay, same-response resolution, and changed-response conflict.
