@@ -1095,6 +1095,39 @@ describe("Tangle workspace branching", () => {
     expect(listCalls).toBe(1);
   });
 
+  it("preserves failed exact operation evidence separately from inventory misses", async () => {
+    // #878: a known failed host operation must not read as inventory_unavailable.
+    const { box, client } = createFakeSandbox();
+    box.listSnapshots = async () => [];
+    box.getSnapshotOperation = async (idempotencyKey) => ({
+      outcome: "found" as const,
+      kind: "checkpoint" as const,
+      state: "failed" as const,
+      result: { errorCode: "SNAPSHOT_BACKUP_FAILED", operationId: idempotencyKey },
+    });
+    box.snapshot = async () => {
+      throw new Error("upstream backup failed");
+    };
+    const operations = createTangleWorkspaceBranching({ box, client, provider });
+    const failed = await operations!.checkpoint(checkpointRequest());
+    expect(failed).toMatchObject({ status: "unknown", retryable: true });
+    expect(JSON.stringify(failed)).toContain("checkpoint-operation");
+    expect(JSON.stringify(failed)).toContain("SNAPSHOT_BACKUP_FAILED");
+    expect(JSON.stringify(failed)).not.toContain("inventory is unavailable");
+    expect(await client.get!(box.id)).not.toBeNull();
+
+    box.getSnapshotOperation = async () => {
+      throw new Error("lookup transport down");
+    };
+    const indeterminate = await operations!.checkpoint({
+      ...checkpointRequest(),
+      idempotencyKey: "checkpoint-operation-late",
+    });
+    expect(JSON.stringify(indeterminate)).toContain("inventory is unavailable");
+    expect(JSON.stringify(indeterminate)).not.toContain("SNAPSHOT_BACKUP_FAILED");
+    expect(await client.get!(box.id)).not.toBeNull();
+  });
+
   it("does not invoke checkpoint recovery after cancellation", async () => {
     const { box, client } = createFakeSandbox();
     let listCalls = 0;
