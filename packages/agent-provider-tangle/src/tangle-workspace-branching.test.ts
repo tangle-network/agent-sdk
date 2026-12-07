@@ -975,6 +975,9 @@ describe("Tangle workspace branching", () => {
       }
       expect(deletes).toEqual([path, path]);
     },
+    // The retained rows copy the installed Sandbox SDK and load it anew, which
+    // took over the 5 s default on a cold spare box (agent-sdk #899 regate).
+    30_000,
   );
 
   it.each([
