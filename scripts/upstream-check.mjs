@@ -157,9 +157,10 @@ const BEHAVIORAL = {
     ],
     files: ["control-conformance.test.ts", "tangle-control-consumer.test.ts"],
     pattern:
-      "capability denial|adapts the public Sandbox control surface and rejects a paid route before dispatch",
-    // 11 capability-denial tests plus the one Tangle consumer test: losing either side is vacuous.
-    minTests: 12,
+      "capability denial|adapts the public Sandbox control surface and rejects a paid route before dispatch|held bash command|exact held command",
+    // 11 capability-denial tests plus the three Tangle consumer tests (the
+    // public boundary and UP-09's held-command checks): losing either side is vacuous.
+    minTests: 14,
     summary:
       "Packed capability-denial conformance plus the packed Tangle public-boundary branching-denial and evidence-model create proof.",
   },
