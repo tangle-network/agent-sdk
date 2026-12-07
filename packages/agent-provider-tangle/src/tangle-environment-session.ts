@@ -256,7 +256,9 @@ export function sandboxSessionAsAgentSession(
             ...(outputSchemaDigest === undefined ? {} : { outputSchemaDigest }),
           });
           // Id-less frames have no replay-buffer position: deliver without moving the cursor.
-          if (converted.id !== undefined) {
+          // `stream.terminal` reuses the last delivered id as its position (Sandbox SDK
+          // `isDuplicateDelivery` exempts it); never drop it here (#892 / runtime#3037).
+          if (converted.id !== undefined && converted.type !== "stream.terminal") {
             if (seenEventIds.has(converted.id)) continue;
             seenEventIds.add(converted.id);
           }

@@ -1180,6 +1180,111 @@ describe("createTangleProvider", () => {
     expect(delivered[0]?.id).toBeUndefined();
   });
 
+  it("forwards stream.terminal when it reuses the last delivered id", async () => {
+    // Sandbox SDK positions stream.terminal at the last frame id and exempts it from
+    // duplicate delivery; the provider must forward it so Runtime can tell a recorded
+    // end from a status end (agent-sdk#892 / agent-runtime#3037).
+    let executionId: string | undefined;
+    const sandboxSession: SandboxSessionLike = {
+      id: "session-stream-terminal",
+      status: async () => ({ status: "success", latestExecutionId: executionId }),
+      async *events() {
+        yield {
+          id: "event-last",
+          type: "message.part.updated",
+          data: {
+            sessionId: "session-stream-terminal",
+            executionId,
+            part: { type: "text", text: "done" },
+          },
+        } as SandboxEvent;
+        yield {
+          id: "event-last",
+          type: "stream.terminal",
+          data: {
+            sessionId: "session-stream-terminal",
+            executionId,
+            reason: "completed",
+          },
+        } as SandboxEvent;
+      },
+      result: async () => ({
+        success: true,
+        status: "success",
+        executionId,
+        response: "done",
+        durationMs: 1,
+      }),
+      prompt: async () => ({
+        success: true,
+        status: "success",
+        executionId,
+        response: "done",
+        durationMs: 1,
+      }),
+      interrupt: async () => ({ cancelled: true }),
+    };
+    const framesFor = (id: string | undefined): SandboxEvent[] => [
+      {
+        id: "event-last",
+        type: "message.part.updated",
+        data: {
+          sessionId: "session-stream-terminal",
+          executionId: id,
+          part: { type: "text", text: "done" },
+        },
+      } as SandboxEvent,
+      {
+        id: "event-last",
+        type: "stream.terminal",
+        data: {
+          sessionId: "session-stream-terminal",
+          executionId: id,
+          reason: "completed",
+        },
+      } as SandboxEvent,
+    ];
+    const box: SandboxInstanceLike = retainedDeployment({
+      id: "sbx-stream-terminal",
+      async *streamPrompt() {
+        for (const event of framesFor(executionId)) yield event;
+      },
+      dispatchPrompt: async (_prompt, options) => {
+        executionId = options?.executionId;
+        return {
+          sessionId: options?.sessionId,
+          executionId,
+          runControlRef: options?.runControlRef,
+        };
+      },
+      session: () => ({
+        ...sandboxSession,
+        async *events() {
+          for (const event of framesFor(executionId)) yield event;
+        },
+      }),
+    });
+    const provider = createTangleProvider({
+      client: { create: async () => box },
+    });
+    const environment = await provider.create({ profile: { name: "worker" } });
+    const dispatched = await environment.dispatch!({
+      prompt: "run",
+      sessionId: sandboxSession.id,
+      detach: true,
+    });
+    const frames = await collect(
+      environment
+        .session!(sandboxSession.id, { controlRef: dispatched.controlRef })
+        .events(),
+    );
+    expect(frames.map((event) => event.type)).toEqual([
+      "message.part.updated",
+      "stream.terminal",
+    ]);
+    expect(frames.map((event) => event.id)).toEqual(["event-last", "event-last"]);
+  });
+
   it("rejects events from a competing execution on an exact session", async () => {
     const sandboxSession: SandboxSessionLike = {
       id: "session-competing-event",
