@@ -1556,3 +1556,58 @@ it("turns an exhausted native subscription quota into the typed capacity refusal
     ),
   ).toMatchObject({ success: false, error: "slow down" });
 });
+
+function promptRecordRejection(fields: Record<string, unknown>): unknown {
+  try {
+    agentTurnResultFromPromptRecord(
+      validatedSandboxPromptResult({
+        success: false,
+        status: "failed",
+        durationMs: 1,
+        ...fields,
+      } as never),
+      { sessionId: "session-1" },
+    );
+  } catch (error) {
+    return error;
+  }
+  return undefined;
+}
+
+// agent-sdk UP-14 (run 47466748234): OpenCode's own server refused a keyless
+// free-model turn with 429, and the error read "Subscription account capacity
+// is unavailable" although no subscription seat took part.
+it("names the model provider's quota, its code and reset time, not a subscription account", () => {
+  const thrown = promptRecordRejection({
+    error: "Usage limit reached for this model",
+    errorCode: "provider_quota_exhausted",
+    statusCode: 429,
+    resetAt: "2026-11-01T21:00:00.000Z",
+  });
+  expect(thrown).toBeInstanceOf(TangleCredentialCapacityError);
+  expect((thrown as Error).message).toBe(
+    "Model provider quota is exhausted (provider_quota_exhausted); it resets at 2026-11-01T21:00:00.000Z",
+  );
+  expect(
+    new TangleCredentialCapacityError("upstream_unavailable", "busy").message,
+  ).toBe("Model provider capacity is unavailable (upstream_unavailable, busy)");
+});
+
+it("turns OpenCode's refusal of Tangle's egress into its own error that says to choose another model", () => {
+  const thrown = promptRecordRejection({
+    error:
+      "OpenCode's free tier refuses Tangle's egress; pick another model. Provider said: Free usage limit reached",
+    errorCode: "provider_refused_egress",
+  });
+  expect(thrown).toMatchObject({
+    name: "TangleModelEgressRefusedError",
+    code: "provider_refused_egress",
+    failure: { kind: "caller", code: "provider_refused_egress" },
+  });
+  expect(thrown).not.toBeInstanceOf(TangleCredentialCapacityError);
+  expect((thrown as Error).message).toBe(
+    "OpenCode's free tier refuses Tangle's egress; pick another model.",
+  );
+  expect(thrown).not.toHaveProperty("resetAt");
+  expect(thrown).not.toHaveProperty("failure.retryAfterMs");
+});
