@@ -56,12 +56,16 @@ type CheckpointRecovery =
   | { state: "retired" };
 
 /** Normalize remote checkpoint recovery before each caller chooses its output. */
-type CheckpointReconciliation =
+export type CheckpointReconciliation =
   | { state: "found"; record: CheckpointRecord }
   | { state: "conflict"; existingRequestDigest: `sha256:${string}` }
   | {
       state: "undecided";
-      reason: "inventory_unavailable" | "metadata_invalid";
+      reason: "inventory_unavailable" | "metadata_invalid" | "operation_failed";
+      /** Exact operation key when a failed ledger entry was found (#878). */
+      operationId?: string;
+      /** Redacted service error code from the failed operation, when supplied. */
+      providerCode?: string;
     }
   | { state: "retired" }
   | { state: "absent" };
@@ -366,6 +370,32 @@ export async function reconcileCheckpoint(
     signal
   );
   if (recovered === undefined) {
+    // A found failed exact operation is not an indeterminate inventory miss (#878).
+    let lookup: SandboxWorkspaceOperationLookupLike | undefined;
+    try {
+      lookup = await checkpointOperationLookupByKey(
+        box,
+        request.idempotencyKey,
+        signal
+      );
+    } catch {
+      signal?.throwIfAborted();
+      return { state: "undecided", reason: "inventory_unavailable" };
+    }
+    if (
+      lookup?.outcome === "found" &&
+      lookup.kind === "checkpoint" &&
+      lookup.state === "failed"
+    ) {
+      return {
+        state: "undecided",
+        reason: "operation_failed",
+        operationId: request.idempotencyKey,
+        ...(redactedOperationErrorCode(lookup.result)
+          ? { providerCode: redactedOperationErrorCode(lookup.result) }
+          : {}),
+      };
+    }
     return { state: "undecided", reason: "inventory_unavailable" };
   }
   if (recovered === null) return { state: "absent" };
@@ -788,6 +818,23 @@ export function lookupOutcomeFromSandbox(
     };
   }
   return { absent: true };
+}
+
+/** Redact a service error code from a failed exact operation result (#878). */
+export function redactedOperationErrorCode(
+  result: Record<string, unknown> | undefined
+): string | undefined {
+  if (!result || typeof result !== "object") return undefined;
+  const raw =
+    result.errorCode ??
+    result.code ??
+    (result.error && typeof result.error === "object" && !Array.isArray(result.error)
+      ? (result.error as Record<string, unknown>).code
+      : undefined);
+  if (typeof raw !== "string") return undefined;
+  const code = raw.trim();
+  if (!code || code.length > 128 || code !== code.replace(/[^\w.-]/g, "")) return undefined;
+  return code;
 }
 
 export function isoDate(value: Date | string): string {

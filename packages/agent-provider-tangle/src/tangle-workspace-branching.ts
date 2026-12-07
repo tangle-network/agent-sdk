@@ -72,7 +72,23 @@ import {
   lookupOutcomeFromSandbox,
   isoDate,
 } from "./tangle-workspace-recovery.js";
-import type { CheckpointRecord } from "./tangle-workspace-recovery.js";
+import type {
+  CheckpointRecord,
+  CheckpointReconciliation,
+} from "./tangle-workspace-recovery.js";
+
+function undecidedCheckpointMessage(
+  recovered: Extract<CheckpointReconciliation, { state: "undecided" }>
+): string {
+  if (recovered.reason === "operation_failed") {
+    const id = recovered.operationId ? ` ${recovered.operationId}` : "";
+    const code = recovered.providerCode ? ` (${recovered.providerCode})` : "";
+    return `Sandbox checkpoint operation${id} failed${code}`;
+  }
+  return recovered.reason === "inventory_unavailable"
+    ? "Sandbox checkpoint inventory is unavailable"
+    : "Sandbox checkpoint metadata is invalid";
+}
 
 interface ForkRecord {
   request: WorkspaceForkRequest;
@@ -181,10 +197,7 @@ export function createTangleWorkspaceBranching(
     if (recovered.state === "undecided") {
       return {
         state: "undecided",
-        message:
-          recovered.reason === "inventory_unavailable"
-            ? "Sandbox checkpoint inventory is unavailable"
-            : "Sandbox checkpoint metadata is invalid",
+        message: undecidedCheckpointMessage(recovered),
       };
     }
     if (recovered.state === "found") {
@@ -315,13 +328,26 @@ export function createTangleWorkspaceBranching(
         request,
         operation?.signal
       );
-      return (
-        conflict ??
-        checkpointUnknown(
+      if (conflict) return conflict;
+      // A host backup that failed may already be recorded as a failed exact
+      // operation; prefer that evidence over a generic create error (#878).
+      const recovered = await reconcileCheckpoint(
+        box,
+        provider,
+        request,
+        operation?.signal
+      );
+      if (recovered.state === "undecided" && recovered.reason === "operation_failed") {
+        return checkpointUnknown(
           request,
-          `Sandbox checkpoint outcome is unresolved: ${safeError(error)}`,
+          `${undecidedCheckpointMessage(recovered)}; create failed: ${safeError(error)}`,
           true
-        )
+        );
+      }
+      return checkpointUnknown(
+        request,
+        `Sandbox checkpoint outcome is unresolved: ${safeError(error)}`,
+        true
       );
     }
     if (!result || !validSnapshotResult(result)) {
@@ -377,9 +403,11 @@ export function createTangleWorkspaceBranching(
       if (recovered.state === "undecided") {
         return checkpointUnknown(
           request,
-          recovered.reason === "metadata_invalid"
-            ? "Sandbox replay returned invalid checkpoint metadata"
-            : "Sandbox replay could not be reconciled with live checkpoint inventory",
+          recovered.reason === "operation_failed"
+            ? undecidedCheckpointMessage(recovered)
+            : recovered.reason === "metadata_invalid"
+              ? "Sandbox replay returned invalid checkpoint metadata"
+              : "Sandbox replay could not be reconciled with live checkpoint inventory",
           true
         );
       }
