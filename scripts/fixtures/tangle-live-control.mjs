@@ -803,6 +803,12 @@ async function runWorkspaceEvidence() {
     const report = await runWorkspaceBranchingConformance({
       name: `tangle-live-workspace-${proofId}`,
       operations,
+      // A Sandbox fork holds a full restore of its checkpoint, so the provider
+      // deletes a checkpoint while a fork lives, as its unit conformance
+      // declares (tangle-workspace-branching.test.ts). Known caveat: a
+      // last-resort sidecar re-creation of such a fork then fails with
+      // SNAPSHOT_NOT_FOUND (agent-container#9388).
+      forks: "copies",
       checkpointRequest,
       forkRequest: (checkpoint) => {
         const material = {
@@ -880,6 +886,13 @@ if (isEntryModule()) main().catch((error) => {
     effectiveModels,
   }));
   console.error(error?.stack ?? String(error));
+  // A conformance failure names the checks that passed before it.
+  if (Array.isArray(error?.checked)) {
+    console.error(`checks passed before the failure: ${JSON.stringify(error.checked)}`);
+  }
+  if (error?.cause !== undefined) {
+    console.error("caused by:", error.cause?.stack ?? String(error.cause));
+  }
   if (error instanceof AggregateError) {
     for (const [index, nested] of error.errors.entries()) {
       console.error(
