@@ -47,13 +47,47 @@ function requiredEnvironment(name) {
   return value;
 }
 
-/** One scripted call to the generic permission tool, whatever its server prefix. */
+/**
+ * The commands the permission legs hold. Each prints a marker its own text
+ * does not contain, so only a command that ran can produce it.
+ */
+export const HELD_COMMANDS = {
+  granted: { command: "echo UP09_PERMISSION_$((6*7))", output: "UP09_PERMISSION_42" },
+  denied: { command: "echo UP09_DENIED_$((6*7))", output: "UP09_DENIED_42" },
+  cancelled: { command: "echo UP09_CANCEL_$((6*7))", output: "UP09_CANCEL_42" },
+};
+
+/**
+ * One scripted native bash call. Hosted OpenCode offers the model no
+ * permission tool (its request carries only the native tools); under bash
+ * "ask" its tool.execute.before hook holds the call and raises the permission
+ * interaction until the owner answers.
+ */
 export function permissionPrompt(command) {
-  return `Call the tool *_request_permission with exactly ${JSON.stringify({ tool_name: "bash", input: { command } })}`;
+  return `Call the tool bash with exactly ${JSON.stringify({ command, description: "Run the UP-09 permission marker" })}`;
 }
 
-/** The scripted model's answer once the permission tool returned its grant. */
-export const PERMISSION_GRANT_ECHO = /Tool \S*request_permission returned: ALLOWED\b/;
+/**
+ * Whether the scripted model's answer carries the held command's own output.
+ * A refusal, or an echo of the command's text, carries no output marker.
+ */
+export function heldCommandRan(text, output) {
+  if (typeof text !== "string") return false;
+  const echo = text.indexOf("Tool bash returned:");
+  return echo >= 0 && text.indexOf(output, echo) >= 0;
+}
+
+/** The owner reviews the exact call: a bash tool subject naming this command. */
+export function assertHeldSubject(request, command) {
+  assert.equal(request.kind, "permission");
+  assert.equal(request.subject?.type, "tool");
+  assert.equal(request.subject?.toolName, "bash");
+  assert.equal(
+    request.subject?.input?.command,
+    command,
+    "the permission interaction did not carry the exact held command",
+  );
+}
 
 /** The workflow's model variables, recorded and never used. */
 export function ignoredModelEnvironment(environment = process.env) {
@@ -351,7 +385,8 @@ async function requiredInteraction(session, predicate, label) {
   }
 }
 
-function permissionResponseCommand(request, proofId, operationSuffix) {
+/** `grant` is the answer option the owner picks: "allow_once" or "deny". */
+function permissionResponseCommand(request, proofId, operationSuffix, grant = "allow_once") {
   const binding = {
     ...request.binding,
     requestDigest: request.requestDigest,
@@ -359,8 +394,8 @@ function permissionResponseCommand(request, proofId, operationSuffix) {
   const answerField = request.answerSpec.fields[0];
   assert(answerField, "The permission interaction omitted its answer field");
   assert.equal(answerField.type, "select");
-  const answer = answerField.options[0];
-  assert(answer, "The permission interaction omitted its first option");
+  const answer = answerField.options.find((option) => option.value === grant);
+  assert(answer, `The permission interaction offered no ${grant} option`);
   const response = {
     id: request.id,
     outcome: "accepted",
@@ -431,6 +466,35 @@ async function resolveSubsequentPermissions(session, since, proofId) {
   return { count, observedTypes, observedInteractionKinds, terminalFrames };
 }
 
+/**
+ * Reads a denied run to its end. Any event that carries the held command's
+ * output means the command ran; a second permission prompt means the deny did
+ * not end the call.
+ */
+async function eventsAfterDeny(session, since, output) {
+  assert.equal(typeof since, "string");
+  const observedTypes = [];
+  const carryingOutput = [];
+  const signal = AbortSignal.timeout(DEFAULT_TIMEOUT_MS);
+  try {
+    for await (const event of session.events({ since, signal })) {
+      observedTypes.push(event.type);
+      if (JSON.stringify(event).includes(output)) carryingOutput.push(event.type);
+      assert.notEqual(
+        event.normalized?.type === "interaction" && event.normalized.request.kind,
+        "permission",
+        `the denied call asked for permission again: ${JSON.stringify(observedTypes)}`,
+      );
+    }
+  } catch (error) {
+    if (signal.aborted) {
+      throw new Error("Timed out reading the denied run to its end", { cause: error });
+    }
+    throw error;
+  }
+  return { observedTypes, carryingOutput };
+}
+
 async function runRetainedEvidence() {
   const proofId = randomUUID();
   const nestedCwd = await withOwnedEnvironment(
@@ -470,13 +534,12 @@ async function runRetainedEvidence() {
   });
 
   const interactionInput = sourceInput(proofId, "up09-interaction", {
-    // The generic request_permission MCP tool is the proof boundary: the
-    // interaction is raised, answered, replayed after recovery, and its grant
-    // reaches the model. Running the held command after a grant is OpenCode's
-    // part, proven in agent-container's
-    // packages/sdk-provider-opencode/tests/opencode-live.test.ts.
+    // OpenCode's own bash call is the proof boundary. Under bash "ask" its
+    // tool.execute.before hook holds the call and raises a permission
+    // interaction naming the exact command. A grant, answered and replayed
+    // after recovery, runs the command; a deny ends the call without running it.
     cwd: NESTED_WORKSPACE_CWD,
-    permissions: { bash: "allow" },
+    permissions: { bash: "ask" },
   });
   const interaction = await withOwnedEnvironment(
     interactionInput,
@@ -489,7 +552,7 @@ async function runRetainedEvidence() {
       assert.equal(typeof environment.session, "function");
 
       const reference = await environment.dispatch({
-        prompt: permissionPrompt("printf UP09_PERMISSION"),
+        prompt: permissionPrompt(HELD_COMMANDS.granted.command),
         sessionId: `up09-interaction-session-${proofId}`,
         turnId: `up09-interaction-turn-${proofId}`,
         detach: true,
@@ -509,8 +572,7 @@ async function runRetainedEvidence() {
         "a permission interaction",
       );
       const request = event.normalized.request;
-      assert.equal(request.subject?.type, "tool");
-      assert.equal(request.subject?.toolName, "bash");
+      assertHeldSubject(request, HELD_COMMANDS.granted.command);
       const command = permissionResponseCommand(request, proofId, "initial");
       const acknowledgement = await session.respondToInteraction(command);
       assert(
@@ -557,13 +619,59 @@ async function runRetainedEvidence() {
       );
       assert.equal(result.success, true);
       assert(
-        typeof result.text === "string" &&
-          PERMISSION_GRANT_ECHO.test(result.text),
-        `the accepted permission did not reach the model as a grant: ${JSON.stringify(result.text)}`,
+        heldCommandRan(result.text, HELD_COMMANDS.granted.output),
+        `the granted command did not run: ${JSON.stringify(result.text)}`,
+      );
+
+      const denyReference = await recoveredEnvironment.dispatch({
+        prompt: permissionPrompt(HELD_COMMANDS.denied.command),
+        sessionId: `up09-deny-session-${proofId}`,
+        turnId: `up09-deny-turn-${proofId}`,
+        detach: true,
+        interactions: { permission: true },
+        timeoutMs: DEFAULT_TIMEOUT_MS,
+      });
+      const denyControlRef = exactControlRef(denyReference);
+      const denySession = recoveredEnvironment.session(denyReference.id, {
+        controlRef: denyControlRef,
+      });
+      const denyEvent = await requiredInteraction(
+        denySession,
+        (candidate) =>
+          candidate.normalized?.type === "interaction" &&
+          candidate.normalized.request.kind === "permission",
+        "the permission interaction to deny",
+      );
+      assertHeldSubject(denyEvent.normalized.request, HELD_COMMANDS.denied.command);
+      const denial = await denySession.respondToInteraction(
+        permissionResponseCommand(denyEvent.normalized.request, proofId, "deny", "deny"),
+      );
+      assert.equal(denial.status, "accepted", `the deny was not accepted: ${denial.status}`);
+      const afterDeny = await eventsAfterDeny(
+        denySession,
+        denyEvent.id,
+        HELD_COMMANDS.denied.output,
+      );
+      const denyResult = await denySession.result({
+        signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
+      });
+      assert.equal(
+        denyResult.metadata?.terminal,
+        true,
+        `the denied run did not terminate: ${JSON.stringify(afterDeny.observedTypes)}`,
+      );
+      assert.deepEqual(
+        afterDeny.carryingOutput,
+        [],
+        "the denied command ran: its output reached the run's events",
+      );
+      assert(
+        !heldCommandRan(denyResult.text, HELD_COMMANDS.denied.output),
+        `the denied command ran: ${JSON.stringify(denyResult.text)}`,
       );
 
       const cancelReference = await recoveredEnvironment.dispatch({
-        prompt: permissionPrompt("printf UP09_CANCEL_PERMISSION"),
+        prompt: permissionPrompt(HELD_COMMANDS.cancelled.command),
         sessionId: `up09-cancel-session-${proofId}`,
         turnId: `up09-cancel-turn-${proofId}`,
         detach: true,
@@ -574,13 +682,14 @@ async function runRetainedEvidence() {
       const cancelSession = recoveredEnvironment.session(cancelReference.id, {
         controlRef: cancelControlRef,
       });
-      await requiredInteraction(
+      const cancelEvent = await requiredInteraction(
         cancelSession,
         (candidate) =>
           candidate.normalized?.type === "interaction" &&
           candidate.normalized.request.kind === "permission",
         "the cancellable permission interaction",
       );
+      assertHeldSubject(cancelEvent.normalized.request, HELD_COMMANDS.cancelled.command);
       assert.equal(typeof cancelSession.cancelRun, "function");
       const cancellationMaterial = {
         operationId: `up09-cancel-${proofId}`,
@@ -627,6 +736,7 @@ async function runRetainedEvidence() {
         interactionResponse: acknowledgement.status,
         interactionReplay: true,
         followUpPermissionCount,
+        denial: denial.status,
         cancellation: cancellation.status,
         cancellationEffect: cancellation.effect,
         cancellationStatus,
@@ -803,6 +913,12 @@ async function runWorkspaceEvidence() {
     const report = await runWorkspaceBranchingConformance({
       name: `tangle-live-workspace-${proofId}`,
       operations,
+      // A Sandbox fork holds a full restore of its checkpoint, so the provider
+      // deletes a checkpoint while a fork lives, as its unit conformance
+      // declares (tangle-workspace-branching.test.ts). Known caveat: a
+      // last-resort sidecar re-creation of such a fork then fails with
+      // SNAPSHOT_NOT_FOUND (agent-container#9388).
+      forks: "copies",
       checkpointRequest,
       forkRequest: (checkpoint) => {
         const material = {
@@ -880,6 +996,13 @@ if (isEntryModule()) main().catch((error) => {
     effectiveModels,
   }));
   console.error(error?.stack ?? String(error));
+  // A conformance failure names the checks that passed before it.
+  if (Array.isArray(error?.checked)) {
+    console.error(`checks passed before the failure: ${JSON.stringify(error.checked)}`);
+  }
+  if (error?.cause !== undefined) {
+    console.error("caused by:", error.cause?.stack ?? String(error.cause));
+  }
   if (error instanceof AggregateError) {
     for (const [index, nested] of error.errors.entries()) {
       console.error(

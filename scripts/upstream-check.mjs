@@ -74,8 +74,16 @@ const MAX_FAILURES_RETAINED = 20;
 const MAX_RETAINED_CHARACTERS = 2_000;
 const SECRET_PATTERNS = /(sk-[A-Za-z0-9_-]{8,}|gh[pousr]_[A-Za-z0-9]{16,}|xox[baprs]-[A-Za-z0-9-]{10,}|Bearer\s+[A-Za-z0-9._~+/=-]{12,}|-----BEGIN\s[A-Z ]+PRIVATE KEY-----[\s\S]*?-----END\s[A-Z ]+PRIVATE KEY-----)/gu;
 
+// Credentials the live checks receive, redacted by value whatever their shape.
+const SECRET_ENVIRONMENT = ["TANGLE_API_KEY"];
+
 function scrub(value) {
-  return String(value).replace(SECRET_PATTERNS, "[redacted]");
+  let text = String(value).replace(SECRET_PATTERNS, "[redacted]");
+  for (const name of SECRET_ENVIRONMENT) {
+    const secret = process.env[name]?.trim();
+    if (secret) text = text.split(secret).join("[redacted]");
+  }
+  return text;
 }
 
 function bounded(value) {
@@ -105,11 +113,15 @@ function failureDiagnostics(report) {
 
 /** Retain a failed check's diagnostics before its cohort cleanup removes the report. */
 function retainFailureDiagnostics(upId, slug, body) {
-  const path = writeEvidence(upId, `${slug}-failure`, {
+  const record = {
     ...body,
     result: "failure",
     generatedAt: new Date().toISOString(),
-  });
+  };
+  const path = writeEvidence(upId, `${slug}-failure`, record);
+  // The evidence workflow uploads artifacts only from a passing check, so the
+  // job log is where a failure's record survives.
+  console.log(`${upId}: failure record ${scrub(JSON.stringify(record))}`);
   console.error(`${upId}: failure diagnostics retained at ${path}`);
   return path;
 }
@@ -145,9 +157,10 @@ const BEHAVIORAL = {
     ],
     files: ["control-conformance.test.ts", "tangle-control-consumer.test.ts"],
     pattern:
-      "capability denial|adapts the public Sandbox control surface and rejects a paid route before dispatch",
-    // 11 capability-denial tests plus the one Tangle consumer test: losing either side is vacuous.
-    minTests: 12,
+      "capability denial|adapts the public Sandbox control surface and rejects a paid route before dispatch|held bash command|exact held command",
+    // 11 capability-denial tests plus the three Tangle consumer tests (the
+    // public boundary and UP-09's held-command checks): losing either side is vacuous.
+    minTests: 14,
     summary:
       "Packed capability-denial conformance plus the packed Tangle public-boundary branching-denial and evidence-model create proof.",
   },
@@ -659,7 +672,7 @@ function runLiveTangle(upId) {
         },
       });
       throw new Error(
-        `${upId} live Tangle fixture failed (exit ${result.status}).\n${result.stderr}`,
+        `${upId} live Tangle fixture failed (exit ${result.status}).\n${scrub(result.stderr)}`,
       );
     }
     const lines = result.stdout.trim().split("\n").filter(Boolean);
