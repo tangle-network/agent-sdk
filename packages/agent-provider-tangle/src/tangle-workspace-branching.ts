@@ -13,6 +13,7 @@ import type {
   WorkspaceForkLookupResult,
   WorkspaceForkRequest,
   WorkspaceForkResult,
+  WorkspaceKeptSourceCleanupResult,
   WorkspaceOperationLookupRequest,
 } from "@tangle-network/agent-interface";
 import {
@@ -876,12 +877,89 @@ export function createTangleWorkspaceBranching(
     return acknowledgement;
   };
 
+  const retryKeptSourceCleanup: NonNullable<
+    AgentWorkspaceBranching["retryKeptSourceCleanup"]
+  > = async (input, operation) => {
+    const checkpoints = input.checkpoints ?? [];
+    if (checkpoints.length === 0) {
+      throw new Error("Tangle retryKeptSourceCleanup requires at least one checkpoint cleanup");
+    }
+    const results: WorkspaceKeptSourceCleanupResult["checkpoints"] = [];
+    for (const request of checkpoints) {
+      operation?.signal?.throwIfAborted();
+      const acknowledgement = await deleteCheckpoint(request, { signal: operation?.signal });
+      results.push({ request, acknowledgement });
+      if (acknowledgement.status !== "deleted" && acknowledgement.status !== "already_absent") {
+        return {
+          sourceEnvironmentId: box.id,
+          checkpoints: results,
+          source: {
+            status: "kept",
+            unknownStep: `checkpoint:${request.targetId}`,
+            message:
+              acknowledgement.message ??
+              `Checkpoint cleanup answered ${acknowledgement.status}; source was not destroyed`,
+          },
+        };
+      }
+    }
+    if (typeof box.delete !== "function") {
+      return {
+        sourceEnvironmentId: box.id,
+        checkpoints: results,
+        source: {
+          status: "kept",
+          unknownStep: "source:destroy",
+          message: "Sandbox source destroy is unavailable; source was not destroyed",
+        },
+      };
+    }
+    let result: SandboxDeleteAcknowledgementLike;
+    try {
+      result = (await awaitWithSignal(box.delete(), operation?.signal)) as SandboxDeleteAcknowledgementLike;
+    } catch (error) {
+      operation?.signal?.throwIfAborted();
+      return {
+        sourceEnvironmentId: box.id,
+        checkpoints: results,
+        source: {
+          status: "kept",
+          unknownStep: "source:destroy",
+          message: `Sandbox source destroy failed: ${safeError(error)}`,
+        },
+      };
+    }
+    const outcome =
+      result &&
+      result.sandboxId === box.id &&
+      (result.outcome === "destroyed" || result.outcome === "already_absent")
+        ? result.outcome
+        : "unknown";
+    if (outcome === "unknown") {
+      return {
+        sourceEnvironmentId: box.id,
+        checkpoints: results,
+        source: {
+          status: "kept",
+          unknownStep: "source:destroy",
+          message: "Sandbox did not attest source destruction",
+        },
+      };
+    }
+    return {
+      sourceEnvironmentId: box.id,
+      checkpoints: results,
+      source: { status: outcome },
+    };
+  };
+
   return {
     checkpoint,
     lookupCheckpoint,
     inspectCheckpoint: async (reference, operation) =>
       (await inspectCheckpointResource(box, provider, reference, operation?.signal)).state,
     deleteCheckpoint,
+    retryKeptSourceCleanup,
     fork,
     lookupFork,
     destroyFork,

@@ -219,6 +219,25 @@ export type WorkspaceCleanupAcknowledgement = z.infer<
   typeof WorkspaceCleanupAcknowledgementSchema
 >;
 
+/** One checkpoint cleanup attempt inside {@link AgentWorkspaceBranching.retryKeptSourceCleanup}. */
+export interface WorkspaceKeptSourceCheckpointCleanup {
+  request: WorkspaceCleanupRequest & { kind: "checkpoint" };
+  acknowledgement: WorkspaceCleanupAcknowledgement;
+}
+
+/** Result of retrying cleanup for a source kept after unresolved checkpoint deletion (#893). */
+export interface WorkspaceKeptSourceCleanupResult {
+  /** Echo of the source this branching handle is bound to. */
+  sourceEnvironmentId: string;
+  checkpoints: WorkspaceKeptSourceCheckpointCleanup[];
+  source: {
+    status: "destroyed" | "already_absent" | "kept";
+    /** Which step answered unknown when the source stayed kept (lookup/delete/destroy messages from #790). */
+    unknownStep?: string;
+    message?: string;
+  };
+}
+
 /** Optional durable workspace branch operations implemented by capable providers. */
 export interface AgentWorkspaceBranching {
   checkpoint(
@@ -239,6 +258,17 @@ export interface AgentWorkspaceBranching {
     request: WorkspaceCleanupRequest & { kind: "checkpoint" },
     options?: { signal?: AbortSignal; onRetained?: "return" },
   ): Promise<WorkspaceCleanupAcknowledgement>;
+  /**
+   * Retry cleanup of a source kept because checkpoint deletion was unresolved.
+   * Deletes each named checkpoint, then destroys the source when every checkpoint
+   * is deleted or already absent. Names the unknown step when anything stays kept.
+   */
+  retryKeptSourceCleanup?(
+    input: {
+      checkpoints: Array<WorkspaceCleanupRequest & { kind: "checkpoint" }>;
+    },
+    options?: { signal?: AbortSignal },
+  ): Promise<WorkspaceKeptSourceCleanupResult>;
   fork(
     request: WorkspaceForkRequest,
     options?: { signal?: AbortSignal },
