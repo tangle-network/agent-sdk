@@ -116,6 +116,11 @@ export interface WorkspaceRequest {
    */
   checkpoint?: WorkspaceCheckpointRef;
   /**
+   * After {@link checkpoint} restore and before create returns, check these workspace-relative
+   * paths' sha256 digests (issue #787). Requires create.workspaceCheckpointVerify. Bounded count.
+   */
+  checkpointVerify?: readonly WorkspaceCheckpointVerifyEntry[];
+  /**
    * Restore an accepted portable workspace from authorized immutable artifact references before
    * create returns. This is independent of provider-native checkpoint IDs. The receiver verifies
    * manifest, archive, limits and source binding, and publishes into a fresh owned destination.
@@ -126,6 +131,20 @@ export interface WorkspaceRequest {
   providerOptions?: Record<string, unknown>;
 }
 
+/** One path whose sha256 must match after checkpoint restore (#787). */
+export interface WorkspaceCheckpointVerifyEntry {
+  path: string;
+  sha256: Sha256Digest;
+}
+
+const WorkspaceCheckpointVerifyEntrySchema = z.strictObject({
+  path: boundedStringSchema.min(1).max(1024).refine(
+    (path) => !path.startsWith("/") && !path.includes("\0") && !path.split("/").includes(".."),
+    "checkpointVerify path must be relative to the workspace root",
+  ),
+  sha256: z.string().regex(/^sha256:[0-9a-f]{64}$/),
+});
+
 /** Runtime contract for the portable workspace request carried by providers. */
 export const WorkspaceRequestSchema = z
   .strictObject({
@@ -135,15 +154,17 @@ export const WorkspaceRequestSchema = z
     gitRef: boundedIdentifierSchema.optional(),
     cwd: workspaceCwdSchema.optional(),
     checkpoint: WorkspaceCheckpointRefSchema.optional(),
+    checkpointVerify: z.array(WorkspaceCheckpointVerifyEntrySchema).min(1).max(64).optional(),
     snapshot: AgentWorkspaceSnapshotRefSchema.optional(),
     providerOptions: boundedJsonRecordSchema.optional(),
   })
   .superRefine((workspace, refinement) => {
-    const { snapshot, repoUrl, gitRef, checkpoint, cwd, environment, image } = workspace;
+    const { snapshot, repoUrl, gitRef, checkpoint, checkpointVerify, cwd, environment, image } = workspace;
     const conflicts: [boolean, string, string][] = [
       [snapshot !== undefined && (repoUrl ?? gitRef ?? checkpoint) !== undefined, "snapshot", "workspace snapshot cannot be combined with another workspace source"],
       [snapshot !== undefined && cwd?.base === "host", "cwd", "workspace snapshot cwd must be relative to its restored repository"],
       [checkpoint !== undefined && repoUrl !== undefined, "checkpoint", "workspace cannot start from both a checkpoint and a repository"],
+      [checkpointVerify !== undefined && checkpoint === undefined, "checkpointVerify", "checkpointVerify requires checkpoint"],
       [environment !== undefined && image !== undefined, "image", "workspace cannot specify both environment and image"],
       [gitRef !== undefined && repoUrl === undefined, "gitRef", "workspace gitRef requires repoUrl"],
     ];

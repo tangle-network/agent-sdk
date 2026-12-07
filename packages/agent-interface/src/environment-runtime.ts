@@ -515,6 +515,11 @@ export interface AgentEnvironmentCapabilities {
      * including a checkpoint whose source environment is gone. Absent means create refuses one.
      */
     workspaceCheckpoint?: boolean;
+    /**
+     * True when create honors {@link WorkspaceRequest.checkpointVerify} after restore (#787).
+     * Absent means create refuses a verify list.
+     */
+    workspaceCheckpointVerify?: boolean;
     /** True only when this qualified receiver verifies and restores WorkspaceRequest.snapshot. */
     workspaceSnapshot?: boolean;
     proxySecrets?: ProxySecretCapabilities;
@@ -642,6 +647,7 @@ export const AgentEnvironmentCapabilitiesSchema = z
         runtimeAttachments: z.strictObject({ mcp: z.literal(true) }).optional(),
         proxySecrets: ProxySecretCapabilitiesSchema.optional(),
         workspaceCheckpoint: z.boolean().optional(),
+        workspaceCheckpointVerify: z.boolean().optional(),
         workspaceSnapshot: z.boolean().optional(),
       })
       .optional(),

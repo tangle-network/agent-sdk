@@ -145,6 +145,26 @@ describe("WorkspaceRequestSchema", () => {
     expect(() =>
       WorkspaceRequestSchema.parse({ checkpoint: { ...checkpoint, provider: "other" } }),
     ).toThrow(/checkpoint provider must match its source run/);
+    const verify = [{ path: "seed/probe.bin", sha256: digest("c") }];
+    expect(WorkspaceRequestSchema.parse({ checkpoint, checkpointVerify: verify })).toEqual({
+      checkpoint,
+      checkpointVerify: verify,
+    });
+    expect(() => WorkspaceRequestSchema.parse({ checkpointVerify: verify })).toThrow(
+      /checkpointVerify requires checkpoint/,
+    );
+    expect(() =>
+      WorkspaceRequestSchema.parse({
+        checkpoint,
+        checkpointVerify: [{ path: "/abs", sha256: digest("c") }],
+      }),
+    ).toThrow(/relative to the workspace root/);
+    expect(() =>
+      WorkspaceRequestSchema.parse({
+        checkpoint,
+        checkpointVerify: [{ path: "../escape", sha256: digest("c") }],
+      }),
+    ).toThrow(/relative to the workspace root/);
   });
 
   it("rejects provider-invalid combinations", () => {

@@ -45,6 +45,7 @@ import { captureProxySecrets, mergeProxySecrets, proxySecretsFromInput, assertPr
 import { statusFromUnknown } from "./tangle-environment-values.js";
 import { normalizeTangleBackend } from "./tangle-prompt.js";
 import { requireNativeCaptureCapability, requireNativeCaptureProof } from "./tangle-native-capture-proof.js";
+import { verifyWorkspaceCheckpointDigests } from "./tangle-checkpoint-verify.js";
 import {
   awaitSandboxRunning,
   DEFAULT_TANGLE_READY_TIMEOUT_MS,
@@ -107,7 +108,11 @@ function ephemeralCapabilityCeiling(capabilities: AgentEnvironmentCapabilities, 
   return {
     ...capabilities,
     branching: { checkpoint: false, fork: false, confidential: false },
-    create: { ...capabilities.create, workspaceCheckpoint: false },
+    create: {
+      ...capabilities.create,
+      workspaceCheckpoint: false,
+      workspaceCheckpointVerify: false,
+    },
   };
 }
 
@@ -371,6 +376,13 @@ export function createTangleProvider(
     if (checkpoint !== undefined && declaredCapabilities.create?.workspaceCheckpoint !== true) {
       throw new Error("Tangle workspace checkpoint restore is not supported by the declared capabilities");
     }
+    const checkpointVerify = parsedWorkspace?.checkpointVerify;
+    if (
+      checkpointVerify !== undefined &&
+      declaredCapabilities.create?.workspaceCheckpointVerify !== true
+    ) {
+      throw new Error("Tangle workspace checkpoint verify is not supported by the declared capabilities");
+    }
     if (createOptions.backend?.runtimeAttachments !== undefined) {
       if (createOptions.backend.type === undefined || declaredCapabilities.create?.runtimeAttachments?.mcp !== true) {
         throw new Error("Tangle runtime attachments are not supported by the selected backend deployment");
@@ -422,6 +434,13 @@ export function createTangleProvider(
         ...(input.signal ? { signal: input.signal } : {}),
       });
       input.signal?.throwIfAborted();
+      if (checkpointVerify !== undefined) {
+        await verifyWorkspaceCheckpointDigests(box, checkpointVerify, {
+          ...(createOptions.cwd === undefined ? {} : { cwd: createOptions.cwd }),
+          ...(input.signal ? { signal: input.signal } : {}),
+        });
+        input.signal?.throwIfAborted();
+      }
       if (outputSchemaDigest !== retainedOutputSchemaDigest(box.metadata?.[AUTHORED_OUTPUT_METADATA_KEY])) {
         throw new Error("Tangle selected sandbox did not retain its outputSchema digest");
       }
