@@ -7,8 +7,10 @@ import {
 } from "@tangle-network/agent-provider-tangle";
 
 const {
+  HELD_COMMANDS,
   LIVE_MODEL_POLICY,
-  PERMISSION_GRANT_ECHO,
+  assertHeldSubject,
+  heldCommandRan,
   ignoredModelEnvironment,
   mapLiveCreateInput,
   permissionPrompt,
@@ -123,11 +125,9 @@ it("adapts the public Sandbox control surface and rejects a paid route before di
     expect(requests.every((request) => !/agents\/run/.test(request))).toBe(true);
     // The permission leg is scripted for the evidence key's model, and the
     // workflow's own model variables are recorded, never used.
-    expect(permissionPrompt("printf UP09_PERMISSION")).toBe(
-      'Call the tool *_request_permission with exactly {"tool_name":"bash","input":{"command":"printf UP09_PERMISSION"}}',
+    expect(permissionPrompt(HELD_COMMANDS.granted.command)).toBe(
+      'Call the tool bash with exactly {"command":"echo UP09_PERMISSION_$((6*7))","description":"Run the UP-09 permission marker"}',
     );
-    expect(PERMISSION_GRANT_ECHO.test("Tool interactions_request_permission returned: ALLOWED")).toBe(true);
-    expect(PERMISSION_GRANT_ECHO.test("Tool interactions_request_permission returned: DENIED: declined")).toBe(false);
     expect(ignoredModelEnvironment({ TANGLE_MODEL: "tangle-router/glm-5.3" })).toEqual({
       TANGLE_MODEL_PROVIDER: null,
       TANGLE_MODEL: "tangle-router/glm-5.3",
@@ -136,4 +136,31 @@ it("adapts the public Sandbox control surface and rejects a paid route before di
     server.closeAllConnections();
     await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
   }
+});
+
+it("counts a held bash command as run only when its own output comes back", () => {
+  const { granted, denied } = HELD_COMMANDS;
+  // Each marker is computed by the shell, so the command's text never contains it.
+  for (const { command, output } of Object.values(HELD_COMMANDS) as { command: string; output: string }[]) {
+    expect(command).not.toContain(output);
+  }
+  expect(heldCommandRan(`Tool bash returned: ${granted.output}\n`, granted.output)).toBe(true);
+  // A denied call comes back as OpenCode's refusal, or at most as the command's text.
+  expect(heldCommandRan("Tool bash returned: Error: Owner did not approve this exact effect", denied.output)).toBe(false);
+  expect(heldCommandRan(`Tool bash returned: ${denied.command}`, denied.output)).toBe(false);
+  // The marker counts only as the bash result, never as text the model wrote first.
+  expect(heldCommandRan(`${granted.output} Tool bash returned: denied`, granted.output)).toBe(false);
+});
+
+it("accepts a permission interaction only for the exact held command", () => {
+  const request = (command: string, toolName = "bash") => ({
+    kind: "permission",
+    subject: { type: "tool", toolName, input: { command, description: "Run the UP-09 permission marker" } },
+  });
+  const { granted, denied } = HELD_COMMANDS;
+  expect(() => assertHeldSubject(request(granted.command), granted.command)).not.toThrow();
+  expect(() => assertHeldSubject(request(denied.command), granted.command)).toThrow(
+    "the permission interaction did not carry the exact held command",
+  );
+  expect(() => assertHeldSubject(request(granted.command, "edit"), granted.command)).toThrow();
 });
