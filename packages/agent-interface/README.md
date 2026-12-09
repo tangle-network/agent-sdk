@@ -19,6 +19,26 @@ entry. Stored parts follow their preceding speaker; explicit live `speaker` tags
 win over position. Repeated headers update the same section, unowned parts come
 first, and input objects retain their identity. UI chat re-exports this contract.
 
+## Agent problem reports
+
+`report_problem` lets an agent say that something outside its control blocked a
+step: a missing file, an absent or refused credential, a tool that failed without
+saying so, a defect in the task, or a broken environment. The root and the
+`/problem-report` entry export the typed record (`AgentProblemReport`: `kind`,
+`summary`, `blockedStep`, optional `target`, and quoted `evidence` with its source)
+and the tool. A harness lists `reportProblemTool` (name, description and a
+model-facing JSON Schema without a dialect header, so it serves as an MCP tool as
+is) and binds it with `createReportProblemTool(record)`; a harness that serves its
+own tool reads each call with `parseAgentProblemReport`. A malformed call records
+nothing and is answered with `path: message` issues so the model can call again.
+Text that looks like a credential is refused: a report names a credential and
+never carries its value.
+
+A report is the agent's claim and this contract never marks it true. The scorer
+checks it against the run's own record (the failure receipt, the workspace, the
+task's reference check) before it changes how the run is counted, and keeps an
+unchecked report visible as unchecked.
+
 ## Authored subscription seats
 
 `AgentProfile.seats` is an optional ordered chain for continuing one logical agent

@@ -149,3 +149,5 @@ export { ownPropertyRecordSchema } from "./own-property-record.js";
 export * from "./proxy-secrets.js";
 
 export * from "./speaker.js";
+
+export * from "./problem-report.js";
