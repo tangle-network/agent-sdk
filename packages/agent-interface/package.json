@@ -58,6 +58,10 @@
     "./speaker": {
       "import": "./dist/speaker.js",
       "types": "./src/speaker.ts"
+    },
+    "./problem-report": {
+      "import": "./dist/problem-report.js",
+      "types": "./src/problem-report.ts"
     }
   },
   "repository": {
@@ -135,6 +139,11 @@
         "import": "./dist/speaker.js",
         "types": "./dist/speaker.d.ts",
         "default": "./dist/speaker.js"
+      },
+      "./problem-report": {
+        "import": "./dist/problem-report.js",
+        "types": "./dist/problem-report.d.ts",
+        "default": "./dist/problem-report.js"
       }
     }
   },
