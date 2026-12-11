@@ -1,5 +1,13 @@
 # @tangle-network/agent-provider-tangle
 
+## 5.0.31
+
+### Patch Changes
+
+- 45db3ba: Expose a tool-free retained turn when the selected backend can enforce it.
+- Updated dependencies [45db3ba]
+  - @tangle-network/agent-interface@5.10.44
+
 ## 5.0.30
 
 ### Patch Changes
