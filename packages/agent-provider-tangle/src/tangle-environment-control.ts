@@ -54,6 +54,7 @@ export function sessionPromptRequestDigest(
       : { executionId: options.executionId }),
     ...(options.nonce === undefined ? {} : { nonce: options.nonce }),
     ...(input.turnId === undefined ? {} : { turnId: input.turnId }),
+    ...(input.previousRun === undefined ? {} : { previousRun: input.previousRun }),
     ...(input.prompt === undefined ? {} : { prompt: input.prompt }),
     ...(input.parts === undefined ? {} : { parts: input.parts }),
     ...(input.model === undefined ? {} : { model: input.model }),
@@ -74,6 +75,7 @@ export function sessionPromptRequestDigest(
 
 export function hasReplayPayload(input: AgentTurnInput): boolean {
   return (
+    input.previousRun !== undefined ||
     input.profile !== undefined ||
     input.prompt !== undefined ||
     input.parts !== undefined ||

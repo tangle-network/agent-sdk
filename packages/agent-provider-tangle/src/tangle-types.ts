@@ -165,6 +165,8 @@ export interface SandboxRuntimeCapabilityDocument {
   dispatch?: {
     /** Run requests accept a caller-supplied exact `runControlRef`. */
     runControlRef?: boolean;
+    /** Installed SDK and Sidecar bind creation of a successor to its exact predecessor. */
+    previousRun?: boolean;
     /** Admission echoes the executionId the request named. */
     executionIdOnAdmission?: boolean;
   };

@@ -57,6 +57,8 @@ export interface AgentTurnInput {
   detach?: boolean;
   /** Stable coordinates for a retained run when one already exists. */
   controlRef?: AgentRunControlRef;
+  /** Admit this independent turn only after this exact predecessor in the same native session. */
+  previousRun?: AgentExactRunControlRef;
   /** Approved portable history for a fresh provider session. */
   contextTransfer?: ContextTransferRequest;
   /** Verified same-session continuation; never carries duplicate history. */
@@ -92,6 +94,7 @@ export const AgentTurnInputSchema = z.strictObject({
   turnId: boundedIdentifierSchema.optional(),
   detach: z.boolean().optional(),
   controlRef: AgentRunControlRefSchema.optional(),
+  previousRun: AgentExactRunControlRefSchema.optional(),
   contextTransfer: ContextTransferRequestSchema.optional(),
   nativeContinuation: NativeContextContinuationRequestSchema.optional(),
   nativeResume: z.strictObject({
@@ -457,6 +460,8 @@ export interface AgentEnvironmentCapabilities {
     cancellationIdempotency: boolean;
     /** The provider can prohibit all tools for one turn without changing sessions. */
     toolChoiceNone?: true;
+    /** The receiver compares and claims the prior execution during admission. */
+    previousRun?: true;
   };
   /** Present only when same-session continuation is atomic and retry-safe. */
   nativeContinuation?: {
@@ -609,6 +614,7 @@ export const AgentEnvironmentCapabilitiesSchema = z
         eventIdentity: z.boolean(),
         cancellationIdempotency: z.boolean(),
         toolChoiceNone: z.literal(true).optional(),
+        previousRun: z.literal(true).optional(),
       })
       .optional(),
     nativeContinuation: z
