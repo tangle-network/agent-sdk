@@ -1,4 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { agentCandidateProfileSchema } from "./agent-candidate-profile-schema.js";
+import { profileMaterializationRequests } from "./agent-profile-materialization.js";
+import { applyAgentProfileDiff } from "./profile-diff.js";
 import { z } from "zod";
 import {
   REASONING_EFFORTS,
@@ -655,5 +658,32 @@ describe("profile container schemas", () => {
         unknown: true,
       }).success,
     ).toBe(false);
+  });
+});
+
+describe("named workspace selection", () => {
+  it("preserves the explicit name in authored and frozen profiles and requests a materialization receipt", () => {
+    const authored = { name: "display name", workspace: { name: "alice-2" } };
+    expect(agentProfileSchema.parse(authored)).toEqual(authored);
+    expect(agentCandidateProfileSchema.parse(authored)).toEqual(authored);
+    expect(profileMaterializationRequests(authored)).toContainEqual({ axis: "workspace", path: "/workspace/name" });
+    expect(agentProfileSchema.parse({ name: "alice" })).toEqual({ name: "alice" });
+    expect(profileMaterializationRequests({ name: "alice" }).some((row) => row.axis === "workspace")).toBe(false);
+    expect(applyAgentProfileDiff(authored, { kind: "agent-profile-diff", set: { workspace: { name: "bob" } } }).workspace).toEqual({ name: "bob" });
+    expect(applyAgentProfileDiff(authored, { kind: "agent-profile-diff", remove: { workspace: true } })).toEqual({ name: "display name" });
+    for (const name of ["a", "a".repeat(63)]) {
+      expect(agentProfileSchema.parse({ workspace: { name } }).workspace).toEqual({ name });
+    }
+  });
+
+  it("rejects paths, arbitrary roots, injected IDs and invalid segments before launch", () => {
+    for (const name of ["", ".", "..", "a/b", "a\\b", "%2f", "A", "1alice", "-a", "a-", "a_b",
+      " a", "a ", "a\n", "alícé", "a".repeat(64)]) {
+      expect(agentProfileSchema.safeParse({ workspace: { name } }).success, JSON.stringify(name)).toBe(false);
+      expect(agentCandidateProfileSchema.safeParse({ workspace: { name } }).success).toBe(false);
+    }
+    for (const workspace of [{}, { name: "alice", rootPath: "/workspace" }, { name: "alice", storageId: "id" }]) {
+      expect(agentProfileSchema.safeParse({ workspace }).success).toBe(false);
+    }
   });
 });

@@ -487,10 +487,17 @@ export interface AgentProfileMetadata extends Record<string, unknown> {
   training?: AgentProfileTraining;
 }
 
+/** A logical name only. Paths, storage identities and credentials are resolved by the owner. */
+export interface AgentWorkspaceSelection {
+  name: string;
+}
+
 /**
  * Public provider-neutral agent profile contract.
  */
 export interface AgentProfile {
+  /** Requested durable workspace in the target sandbox; the launcher verifies execution authority. */
+  workspace?: AgentWorkspaceSelection;
   /** Runtime-owned retained regular-file output for this profile only. */
   outputFile?: AgentFileOutputPolicy;
   /** Native structured output for this profile only, bound to its retained terminal result. */
