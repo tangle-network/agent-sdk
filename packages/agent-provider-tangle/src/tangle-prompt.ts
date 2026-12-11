@@ -185,13 +185,11 @@ export async function preparePromptOptions(
     const current = AgentExactRunControlRefSchema.safeParse(
       status && typeof status === "object" && "runControlRef" in status ? status.runControlRef : undefined,
     );
-    if (current.success && sameAgentRunControlRef(current.data, options.runControlRef)) {
-      // The exact target already won admission. The receiver replays its receipt without
-      // preparing a second profile or touching credentials of the running successor.
-      return options;
-    }
     if (!current.success || !sameAgentRunControlRef(current.data, options.previousRun)) {
-      throw new Error("Tangle exact predecessor no longer owns this session");
+      // Only the current predecessor may prepare a profile. The receiver alone can
+      // replay an admitted target from its execution journal, including after a
+      // later turn advanced this session, or reject a stale unadmitted target.
+      return options;
     }
   }
   if (options.lastEventId !== undefined) return options;
