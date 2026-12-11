@@ -98,29 +98,22 @@ export const AgentRunModelChangeBoundarySchema = z.enum([
 ]);
 export type AgentRunModelChangeBoundary = z.infer<typeof AgentRunModelChangeBoundarySchema>;
 
-/** Bound to an observed execution. An omitted capability means its boundary is unknown. */
-export const AgentRunModelChangeCapabilitySchema = z.strictObject({
-  run: AgentExactRunControlRefSchema,
-  boundary: AgentRunModelChangeBoundarySchema,
-});
-export type AgentRunModelChangeCapability = z.infer<typeof AgentRunModelChangeCapabilitySchema>;
-
 const modelChange = z.strictObject({
   model: stableIdSchema,
   boundary: AgentRunModelChangeBoundarySchema,
 });
 
-/** Change the native model on the selected provider seat at its next model request. */
+/** Select a model on the same provider seat for the explicitly requested boundary. */
 export const AgentRunModelChangeRequestSchema = AgentRunSteerRequestSchema
   .omit({ message: true, interrupt: true })
-  .extend({ modelChange: modelChange.extend({ boundary: z.literal("next_model_request") }) });
+  .extend({ modelChange: modelChange.extend({ boundary: z.enum(["next_model_request", "next_turn"]) }) });
 export type AgentRunModelChangeRequest = z.infer<typeof AgentRunModelChangeRequestSchema>;
 
 /** Acknowledges native admission. Subsequent provider output establishes the effective model. */
 export const AgentRunModelChangeAcknowledgementSchema = AgentRunSteerAcknowledgementSchema
   .extend({ modelChange })
   .refine((ack) => (ack.status !== "queued" && ack.status !== "replayed") ||
-    ack.modelChange.boundary === "next_model_request", {
+    ack.modelChange.boundary !== "unsupported", {
     path: ["modelChange", "boundary"],
     message: "an admitted change must apply at the requested model boundary",
   });
@@ -156,8 +149,28 @@ export function agentRunModelChangeAcknowledgementMatchesRequest(
 ): boolean {
   const ack = AgentRunModelChangeAcknowledgementSchema.safeParse(acknowledgement);
   return ack.success && ack.data.modelChange.model === request.modelChange.model &&
+    ((ack.data.status !== "queued" && ack.data.status !== "replayed") ||
+      ack.data.modelChange.boundary === request.modelChange.boundary) &&
     exactSteerReceiptMatches(request, ack.data);
 }
+
+/** The retained host records an explicit next-turn selection until an independently admitted turn consumes it. */
+export const AgentRunModelChangeCapabilitySchema = z.strictObject({
+  run: AgentExactRunControlRefSchema,
+  boundary: AgentRunModelChangeBoundarySchema,
+  selection: z.strictObject({
+    request: AgentRunModelChangeRequestSchema,
+    acknowledgement: AgentRunModelChangeAcknowledgementSchema,
+  }).optional(),
+}).refine(({ run, selection }) => {
+  if (!selection) return true;
+  const { request, acknowledgement } = selection;
+  return request.modelChange.boundary === "next_turn" &&
+    (acknowledgement.status === "queued" || acknowledgement.status === "replayed") &&
+    sameAgentRunControlRef(run, request.run) &&
+    agentRunModelChangeAcknowledgementMatchesRequest(request, acknowledgement);
+}, { path: ["selection"], message: "expected an accepted next-turn selection for the exact observed execution" });
+export type AgentRunModelChangeCapability = z.infer<typeof AgentRunModelChangeCapabilitySchema>;
 
 export interface AgentRunCancellationRequestMaterial {
   operationId: string;
