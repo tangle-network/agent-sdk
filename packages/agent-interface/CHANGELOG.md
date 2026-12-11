@@ -1,5 +1,11 @@
 # @tangle-network/agent-interface
 
+## 5.10.46
+
+### Patch Changes
+
+- 9f46457: Inspect the model-change boundary on an exact retained execution and acknowledge native model selection with a digest-bound receipt on the existing steering transport. Read an admitted selection for the next independently scheduled turn from exact execution status.
+
 ## 5.10.45
 
 ### Patch Changes
