@@ -93,13 +93,70 @@ export const AgentRunSteerAcknowledgementSchema = z.strictObject({
 });
 export type AgentRunSteerAcknowledgement = z.infer<typeof AgentRunSteerAcknowledgementSchema>;
 
-export function agentRunSteerAcknowledgementMatchesRequest(
-  request: AgentRunSteerRequest,
-  acknowledgement: AgentRunSteerAcknowledgement,
+export const AgentRunModelChangeBoundarySchema = z.enum([
+  "next_model_request", "next_turn", "unsupported",
+]);
+export type AgentRunModelChangeBoundary = z.infer<typeof AgentRunModelChangeBoundarySchema>;
+
+/** Bound to an observed execution. An omitted capability means its boundary is unknown. */
+export const AgentRunModelChangeCapabilitySchema = z.strictObject({
+  run: AgentExactRunControlRefSchema,
+  boundary: AgentRunModelChangeBoundarySchema,
+});
+export type AgentRunModelChangeCapability = z.infer<typeof AgentRunModelChangeCapabilitySchema>;
+
+const modelChange = z.strictObject({
+  model: stableIdSchema,
+  boundary: AgentRunModelChangeBoundarySchema,
+});
+
+/** Change the native model on the selected provider seat at its next model request. */
+export const AgentRunModelChangeRequestSchema = AgentRunSteerRequestSchema
+  .omit({ message: true, interrupt: true })
+  .extend({ modelChange: modelChange.extend({ boundary: z.literal("next_model_request") }) });
+export type AgentRunModelChangeRequest = z.infer<typeof AgentRunModelChangeRequestSchema>;
+
+/** Acknowledges native admission. Subsequent provider output establishes the effective model. */
+export const AgentRunModelChangeAcknowledgementSchema = AgentRunSteerAcknowledgementSchema
+  .extend({ modelChange })
+  .refine((ack) => (ack.status !== "queued" && ack.status !== "replayed") ||
+    ack.modelChange.boundary === "next_model_request", {
+    path: ["modelChange", "boundary"],
+    message: "an admitted change must apply at the requested model boundary",
+  });
+export type AgentRunModelChangeAcknowledgement = z.infer<typeof AgentRunModelChangeAcknowledgementSchema>;
+
+/** The existing exact steering transport accepts one operation per request. */
+export const AgentRunSteerControlRequestSchema = z.union([AgentRunSteerRequestSchema, AgentRunModelChangeRequestSchema]);
+export const AgentRunSteerControlAcknowledgementSchema = z.union([
+  AgentRunSteerAcknowledgementSchema, AgentRunModelChangeAcknowledgementSchema,
+]);
+export type AgentRunSteerControlRequest = z.infer<typeof AgentRunSteerControlRequestSchema>;
+export type AgentRunSteerControlAcknowledgement = z.infer<typeof AgentRunSteerControlAcknowledgementSchema>;
+
+function exactSteerReceiptMatches(
+  request: AgentRunSteerControlRequest,
+  acknowledgement: AgentRunSteerControlAcknowledgement,
 ): boolean {
   return acknowledgement.operationId === request.operationId &&
     sameAgentRunControlRef(acknowledgement.run, request.run) &&
     acknowledgement.requestDigest === canonicalCandidateDigest(request);
+}
+
+export function agentRunSteerAcknowledgementMatchesRequest(
+  request: AgentRunSteerRequest,
+  acknowledgement: AgentRunSteerAcknowledgement,
+): boolean {
+  return exactSteerReceiptMatches(request, acknowledgement);
+}
+
+export function agentRunModelChangeAcknowledgementMatchesRequest(
+  request: AgentRunModelChangeRequest,
+  acknowledgement: AgentRunModelChangeAcknowledgement,
+): boolean {
+  const ack = AgentRunModelChangeAcknowledgementSchema.safeParse(acknowledgement);
+  return ack.success && ack.data.modelChange.model === request.modelChange.model &&
+    exactSteerReceiptMatches(request, ack.data);
 }
 
 export interface AgentRunCancellationRequestMaterial {

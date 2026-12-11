@@ -13,6 +13,8 @@ import type {
 import type {
   AgentRunCancellationAcknowledgement,
   AgentRunCancellationRequest,
+  AgentRunModelChangeAcknowledgement,
+  AgentRunModelChangeRequest,
   AgentRunSteerRequest,
   AgentRunSteerAcknowledgement,
   AgentInteractiveSessionControlClaim,
@@ -817,6 +819,10 @@ export interface SandboxSessionLike {
     executionId?: string;
     signal?: AbortSignal;
   }): Promise<{ cancelled: boolean }>;
+  changeRunModel?(
+    request: AgentRunModelChangeRequest,
+    options?: { signal?: AbortSignal },
+  ): Promise<AgentRunModelChangeAcknowledgement>;
   steerRun?(
     request: AgentRunSteerRequest,
     options?: { signal?: AbortSignal },

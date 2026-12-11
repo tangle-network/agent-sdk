@@ -1,6 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { AgentTurnInputSchema } from "@tangle-network/agent-interface";
 import {
+  AgentExactRunControlRefSchema,
+  AgentRunModelChangeCapabilitySchema,
+  AgentRunModelChangeRequestSchema,
+  AgentRunModelChangeAcknowledgementSchema,
+  agentRunModelChangeAcknowledgementMatchesRequest,
   AgentRunSteerRequestSchema,
   AgentRunSteerAcknowledgementSchema,
   agentRunSteerAcknowledgementMatchesRequest,
@@ -116,6 +121,12 @@ export function sandboxSessionAsAgentSession(
         })
       : undefined;
   const steerRun = retainedControl ? session.steerRun?.bind(session) : undefined;
+  const changeRunModel = retainedControl ? session.changeRunModel?.bind(session) : undefined;
+  function assertActiveTarget(run: AgentExactRunControlRef) {
+    if (!activeControlRef || !sameRunControlRef(run, activeControlRef)) {
+      throw new Error("Tangle steer targets a different native execution");
+    }
+  }
   const cancelRunMethod = retainedControl ? session.cancelRun : undefined;
   const cancelRun = typeof cancelRunMethod === "function"
     ? async (
@@ -304,13 +315,42 @@ export function sandboxSessionAsAgentSession(
       options?.signal?.throwIfAborted();
       if (result.cancelled !== true) throw new Error("Tangle sandbox did not confirm cancellation");
     },
+    ...(retainedControl ? {
+      async modelChangeCapability(run, options) {
+        assertOptionKeys(options, ["signal"], "Tangle model change capability");
+        const exact = AgentExactRunControlRefSchema.parse(run);
+        if (!activeControlRef || !sameRunControlRef(exact, activeControlRef)) return undefined;
+        options?.signal?.throwIfAborted();
+        const status = await awaitWithSignal(session.status(options), options?.signal);
+        options?.signal?.throwIfAborted();
+        if (!status || typeof status !== "object" || !("modelChange" in status) ||
+          !sameRunControlRef(exact, activeControlRef) ||
+          executionBoundSessionStatus(status, exact.executionId) === "unknown") return undefined;
+        const capability = AgentRunModelChangeCapabilitySchema.safeParse(status.modelChange);
+        return capability.success && sameRunControlRef(capability.data.run, exact)
+          ? capability.data : undefined;
+      },
+    } satisfies Pick<AgentSession, "modelChangeCapability"> : {}),
+    ...(changeRunModel ? {
+      async changeRunModel(request, options) {
+        assertOptionKeys(options, ["signal"], "Tangle model change");
+        const exact = AgentRunModelChangeRequestSchema.parse(request);
+        assertActiveTarget(exact.run);
+        options?.signal?.throwIfAborted();
+        const ack = AgentRunModelChangeAcknowledgementSchema.parse(
+          await awaitWithSignal(changeRunModel(exact, options), options?.signal),
+        );
+        if (!agentRunModelChangeAcknowledgementMatchesRequest(exact, ack)) {
+          throw new Error("Tangle model change acknowledgement does not match its request");
+        }
+        return ack;
+      },
+    } satisfies Pick<AgentSession, "changeRunModel"> : {}),
     ...(steerRun ? {
       async steerRun(request, options) {
         assertOptionKeys(options, ["signal"], "Tangle session steer");
         const exact = AgentRunSteerRequestSchema.parse(request);
-        if (!activeControlRef || !sameRunControlRef(exact.run, activeControlRef)) {
-          throw new Error("Tangle steer targets a different native execution");
-        }
+        assertActiveTarget(exact.run);
         options?.signal?.throwIfAborted();
         const acknowledgement = AgentRunSteerAcknowledgementSchema.parse(
           await awaitWithSignal(steerRun(exact, options), options?.signal),

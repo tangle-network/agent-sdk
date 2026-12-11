@@ -159,6 +159,8 @@ Metadata can include caller-authored values and does not prove authorization or 
 `AgentSession.cancelRun()` accepts a canonical request digest bound to one operation and `AgentExactRunControlRef`, so a caller can safely repeat the same cancellation after losing the first acknowledgement.
 
 An optional `AgentSession.steerRun()` delivers input to an exact live execution. Supply its control reference, a stable operation ID, the message, and whether to interrupt the current step. A `queued` receipt confirms native admission, and a `replayed` receipt confirms an earlier admission of the same input. Retry a transport failure with the same operation ID. Use the execution's subsequent output to establish when the agent acted on it.
+
+Use `session.modelChangeCapability(run)` to inspect the selected native execution. An absent observation leaves support unknown. For `next_model_request`, submit a stable operation ID, exact run reference and `modelChange: { model, boundary: "next_model_request" }` to `session.changeRunModel`. The model names a native target on the current provider seat. Reuse the entire request after an uncertain transport response. A queued or replayed receipt records admission. Use subsequent native model-request or provider response evidence to identify the effective model. A `next_turn` capability requires the caller to choose a separate `continueNative` at a verified completed-turn boundary with the selected `turn.model`.
 Its acknowledgement repeats the operation, digest, and run coordinates and distinguishes a known cancellation effect from conflict or unknown state.
 
 An environment advertises `interactions` only when it can originate and answer typed requests.
