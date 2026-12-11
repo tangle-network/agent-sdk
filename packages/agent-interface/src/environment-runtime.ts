@@ -29,6 +29,8 @@ import type { AgentInteractiveSessionStart } from "./environment-interactive-sta
 import type { AgentTerminalSession, TerminalAttachRequest, TerminalAttachResult } from "./environment-terminal.js";
 
 export interface AgentTurnInput {
+  /** Offer no action tools on this retained turn. Requires retainedControl.toolChoiceNone. */
+  toolChoice?: "none";
   /** Exact behavior for this turn, separate from bounded provider metadata. */
   profile?: AgentProfile;
   prompt?: string;
@@ -60,6 +62,7 @@ export interface AgentTurnInput {
 }
 
 export const AgentTurnInputSchema = z.strictObject({
+  toolChoice: z.literal("none").optional(),
   profile: agentProfileSchema.optional(),
   // A prompt is what the agent is asked to do, so it is CONTENT: its size is set by the work,
   // not by the protocol. Held to the metadata bound it capped a manager's brief at 16,384
@@ -430,6 +433,8 @@ export interface AgentEnvironmentCapabilities {
     resultIdentity: boolean;
     eventIdentity: boolean;
     cancellationIdempotency: boolean;
+    /** The provider can prohibit all tools for one turn without changing sessions. */
+    toolChoiceNone?: true;
   };
   /** Present only when same-session continuation is atomic and retry-safe. */
   nativeContinuation?: {
@@ -581,6 +586,7 @@ export const AgentEnvironmentCapabilitiesSchema = z
         resultIdentity: z.boolean(),
         eventIdentity: z.boolean(),
         cancellationIdempotency: z.boolean(),
+        toolChoiceNone: z.literal(true).optional(),
       })
       .optional(),
     nativeContinuation: z

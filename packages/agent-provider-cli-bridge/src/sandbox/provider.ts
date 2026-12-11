@@ -59,6 +59,7 @@ export interface BridgeSandboxProviderOptions {
 }
 
 const UNSUPPORTED_TURN_FIELDS = [
+  "toolChoice",
   "contextTransfer",
   "nativeContinuation",
   "nativeResume",

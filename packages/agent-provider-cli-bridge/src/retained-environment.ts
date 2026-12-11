@@ -43,7 +43,7 @@ import {
 import type { CliBridgeProviderOptions } from "./provider-options.js";
 import { cliBridgeInteractionResponder } from "./interaction-response.js";
 import {
-  assertCliBridgeRequestedInteractions,
+  assertCliBridgeTurnControls,
   assertCliBridgeTurnModel,
   continueCliBridgeNative,
   readCliBridgeNativeContextBoundary,
@@ -155,7 +155,7 @@ export function createCliBridgeEnvironment(
         args.selectedModel,
       );
     }
-    assertCliBridgeRequestedInteractions(args.capabilities, turn.interactions);
+    assertCliBridgeTurnControls(args.capabilities, turn.interactions, turn.toolChoice);
     const prepared = prepareCliBridgeRun(
       options,
       environmentInput,
@@ -211,7 +211,7 @@ export function createCliBridgeEnvironment(
           args.selectedModel,
         );
       }
-      assertCliBridgeRequestedInteractions(args.capabilities, turn.interactions);
+      assertCliBridgeTurnControls(args.capabilities, turn.interactions, turn.toolChoice);
       const prepared = prepareCliBridgeRun(
         options,
         environmentInput,
@@ -469,7 +469,7 @@ function createCliBridgeSession(args: CreateCliBridgeSessionArgs): AgentSession 
           args.selectedModel,
         );
       }
-      assertCliBridgeRequestedInteractions(args.capabilities, input.interactions);
+      assertCliBridgeTurnControls(args.capabilities, input.interactions, input.toolChoice);
       const prepared = prepareCliBridgeRun(
         args.options,
         args.environmentInput,

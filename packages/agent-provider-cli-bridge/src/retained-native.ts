@@ -110,10 +110,14 @@ export function supportsCliBridgeNativeAdmissionControl(
 }
 
 /** Reject posture the selected environment did not advertise before transport use. */
-export function assertCliBridgeRequestedInteractions(
+export function assertCliBridgeTurnControls(
   capabilities: AgentEnvironmentCapabilities,
   requested: RequestedInteractions | undefined,
+  toolChoice: AgentTurnInput["toolChoice"],
 ): void {
+  if (toolChoice !== undefined && !capabilities.retainedControl?.toolChoiceNone) {
+    throw new Error("cli-bridge does not support tool-free retained turns for this environment");
+  }
   if (requested === undefined) return;
   const parsed = RequestedInteractionsSchema.parse(requested);
   const advertised = new Set(capabilities.interactions?.kinds ?? []);
