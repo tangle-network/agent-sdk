@@ -16,6 +16,7 @@ import {
   TRAINED_MODEL_PREFIX,
   trainedModelIdForArtifact,
   type AgentProfile,
+  type AgentWorkspaceSelection,
   type AgentProfileSeat,
   type AgentProfileMetadata,
   type AgentProfileTraining,
@@ -396,6 +397,7 @@ export const agentProfileDiffRemovalSchema = z.strictObject({
   model: removeListSchema.optional(),
   harness: z.literal(true).optional(),
   seats: z.literal(true).optional(),
+  workspace: z.literal(true).optional(),
   proxySecrets: z.literal(true).optional(),
   permissions: removeListSchema.optional(),
   tools: removeListSchema.optional(),
@@ -519,6 +521,11 @@ export const agentProfileMetadataSchema: z.ZodType<AgentProfileMetadata> =
  * the canonical {@link AgentProfile} TS contract. Kept structurally in lock-step
  * with that interface by the compile-time guard at the bottom of this file.
  */
+export const namedWorkspaceNameSchema = z.string().min(1).max(63).regex(/^[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/);
+export const namedWorkspaceSelectionSchema = z.strictObject({
+  name: namedWorkspaceNameSchema,
+}) satisfies z.ZodType<AgentWorkspaceSelection>;
+
 export const recordedAgentProfileSchema = z
   .strictObject({
     outputFile: AgentFileOutputPolicySchema.optional(),
@@ -531,6 +538,7 @@ export const recordedAgentProfileSchema = z
     model: agentProfileModelHintsSchema.optional(),
     harness: recordedHarnessTypeSchema.optional(),
     seats: z.array(agentProfileSeatSchema.extend({ harness: recordedHarnessTypeSchema })).max(CONTRACT_MAX_ARRAY_LENGTH).nonempty().optional(),
+    workspace: namedWorkspaceSelectionSchema.optional(),
     proxySecrets: ProxySecretsSchema.optional(),
     permissions: ownPropertyRecordSchema(agentProfilePermissionSchema).optional(),
     tools: ownPropertyRecordSchema(z.boolean()).optional(),

@@ -16,6 +16,7 @@ import {
 } from "./agent-candidate-schema-common.js";
 import { harnessTypeSchema } from "./harness.js";
 import {
+  namedWorkspaceSelectionSchema,
   agentProfileConfidentialSchema,
   agentProfileModeSchema,
   agentProfileModelHintsBaseSchema,
@@ -100,6 +101,7 @@ export const agentCandidateProfileSchema = z
     prompt: agentProfilePromptSchema.strict().optional(),
     model: candidateModelHintsSchema.optional(),
     harness: harnessTypeSchema.optional(),
+    workspace: namedWorkspaceSelectionSchema.optional(),
     proxySecrets: ProxySecretsSchema.optional(),
     permissions: z
       .record(z.string(), agentProfilePermissionSchema)
