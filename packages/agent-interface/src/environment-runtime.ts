@@ -13,7 +13,20 @@ import type { StreamEvent } from "./stream-events.js";
 import { TokenUsageSchema, type TokenUsage } from "./execution-types.js";
 import { InteractionCapabilitiesSchema, RequestedInteractionsSchema, type InteractionAcknowledgement, type InteractionCapabilities, type InteractionResponseCommand, type InteractionStateReader, type RequestedInteractions } from "./interaction.js";
 import { ContextTransferReceiptSchema, ContextTransferRequestSchema, NativeContextBoundaryProofSchema, NativeContextContinuationAcknowledgementSchema, NativeContextContinuationRequestSchema, nativeContextContinuationAcknowledgementMatches, type ContextTransferReceipt, type ContextTransferRequest, type ContextTransferResult, type NativeContextBoundaryProof, type NativeContextContinuationRequest, type NativeContextContinuationTurn } from "./portable-context.js";
-import { AgentExactRunControlRefSchema, AgentRunControlRefSchema, CanonicalStreamEventSchema, type AgentExactRunControlRef, type AgentRunCancellationAcknowledgement, type AgentRunCancellationRequest, type AgentRunSteerRequest, type AgentRunSteerAcknowledgement, type AgentRunControlRef } from "./runtime-control.js";
+import {
+  AgentExactRunControlRefSchema,
+  AgentRunControlRefSchema,
+  CanonicalStreamEventSchema,
+  type AgentExactRunControlRef,
+  type AgentRunCancellationAcknowledgement,
+  type AgentRunCancellationRequest,
+  type AgentRunModelChangeAcknowledgement,
+  type AgentRunModelChangeCapability,
+  type AgentRunModelChangeRequest,
+  type AgentRunSteerRequest,
+  type AgentRunSteerAcknowledgement,
+  type AgentRunControlRef,
+} from "./runtime-control.js";
 import type { AgentWorkspaceBranching, AgentWorkspaceBranchingProvider } from "./workspace-branching.js";
 import { AgentProfileCapabilitiesSchema } from "./environment-profile-capabilities.js";
 import { boundedEventContentJsonSchema, boundedEventContentRecordSchema, boundedEventContentStringSchema, boundedIdentifierSchema, boundedJsonRecordSchema, boundedStringSchema, CONTRACT_MAX_ARRAY_LENGTH } from "./contract-limits.js";
@@ -319,6 +332,15 @@ export interface AgentSession extends InteractionStateReader {
     request: NativeContextContinuationRequest,
     options: AgentNativeContextContinuationOptions,
   ): Promise<AgentNativeContextContinuationResult>;
+  /** Inspect the current execution's native boundary without changing its model. */
+  modelChangeCapability?(
+    run: AgentExactRunControlRef,
+    options?: { signal?: AbortSignal },
+  ): Promise<AgentRunModelChangeCapability | undefined>;
+  changeRunModel?(
+    request: AgentRunModelChangeRequest,
+    options?: { signal?: AbortSignal },
+  ): Promise<AgentRunModelChangeAcknowledgement>;
   steerRun?(
     request: AgentRunSteerRequest,
     options?: { signal?: AbortSignal },
