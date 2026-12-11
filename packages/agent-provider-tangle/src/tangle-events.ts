@@ -1,5 +1,9 @@
 import type { SandboxEvent } from "@tangle-network/sandbox";
 import {
+  AgentRunModelChangeRequestSchema,
+  AgentRunModelChangeAcknowledgementSchema,
+  agentRunModelChangeAcknowledgementMatchesRequest,
+  sameAgentRunControlRef,
   agentStructuredOutputReceiptSchema,
   CanonicalStreamEventSchema,
   boundedEventContentRecordSchema,
@@ -306,6 +310,24 @@ export function environmentEventFromSandboxEvent(
         );
       }
     }
+  }
+  // The Sidecar owns this top-level journal event. Harness frames retain type "raw",
+  // including frames whose nested content resembles a control acknowledgement.
+  if (record.type === "session.model_change") {
+    const properties = sessionEnvelope(data, record.type).properties ?? data;
+    const request = AgentRunModelChangeRequestSchema.parse(properties.request);
+    const acknowledgement = AgentRunModelChangeAcknowledgementSchema.parse(properties.acknowledgement);
+    if (properties.sessionId !== request.run.sessionId || properties.executionId !== request.run.executionId ||
+      (expected.controlRef && !sameAgentRunControlRef(request.run, expected.controlRef)) ||
+      !agentRunModelChangeAcknowledgementMatchesRequest(request, acknowledgement)) {
+      throw new Error("Tangle model change journal event does not match its execution or request");
+    }
+    return {
+      type: record.type,
+      data: { sessionId: request.run.sessionId, executionId: request.run.executionId, request, acknowledgement },
+      ...(typeof record.id === "string" ? { id: record.id } : {}),
+      providerEvent,
+    };
   }
   const usage = tokenUsageFromData(data);
   const declaredModes = [record.usageMode, data.usageMode].filter((mode) => mode !== undefined);
