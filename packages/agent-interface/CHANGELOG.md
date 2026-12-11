@@ -1,5 +1,11 @@
 # @tangle-network/agent-interface
 
+## 5.10.47
+
+### Patch Changes
+
+- d4a5985: Bind an independently scheduled turn to its exact retained predecessor. Prepare its selected model and profile in the existing native session while preserving the session creation request and scoped credentials.
+
 ## 5.10.46
 
 ### Patch Changes
