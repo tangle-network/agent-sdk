@@ -182,10 +182,15 @@ export async function preparePromptOptions(
       throw new Error("Tangle exact predecessor admission is unsupported on this execution path");
     }
     const status = await awaitWithSignal(box.session(options.sessionId).status({ signal: options.signal }), options.signal);
-    const current = AgentExactRunControlRefSchema.safeParse(status && typeof status === "object" && "runControlRef" in status
-      ? status.runControlRef : undefined);
-    if (!current.success || (!sameAgentRunControlRef(current.data, options.previousRun) &&
-      !sameAgentRunControlRef(current.data, options.runControlRef))) {
+    const current = AgentExactRunControlRefSchema.safeParse(
+      status && typeof status === "object" && "runControlRef" in status ? status.runControlRef : undefined,
+    );
+    if (current.success && sameAgentRunControlRef(current.data, options.runControlRef)) {
+      // The exact target already won admission. The receiver replays its receipt without
+      // preparing a second profile or touching credentials of the running successor.
+      return options;
+    }
+    if (!current.success || !sameAgentRunControlRef(current.data, options.previousRun)) {
       throw new Error("Tangle exact predecessor no longer owns this session");
     }
   }
