@@ -1,5 +1,13 @@
 # @tangle-network/agent-provider-cli-bridge
 
+## 2.0.28
+
+### Patch Changes
+
+- 45db3ba: Expose a tool-free retained turn when the selected backend can enforce it.
+- Updated dependencies [45db3ba]
+  - @tangle-network/agent-interface@5.10.44
+
 ## 2.0.27
 
 ### Patch Changes
