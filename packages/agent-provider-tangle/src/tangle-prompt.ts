@@ -29,6 +29,7 @@ import {
   ProxySecretReceiptSchema, deepFreeze, isProxySecretScopeAttenuation,
   proxySecretPresentationsEqual, type ProxySecretReceipt, type ProxySecretBinding,
   contextTransferResultMatchesRequest,
+  sameAgentRunControlRef,
 } from "@tangle-network/agent-interface";
 import { tokenUsageFromData } from "./tangle-result-values.js";
 import { TangleCredentialCapacityError, TangleModelEgressRefusedError, tangleTurnFailure } from "./model-credential-capacity.js";
@@ -43,6 +44,8 @@ import { profileCredentialSource } from "./model-credential-source.js";
 import { tangleRuntimeAttachments } from "./tangle-runtime-attachments.js";
 import { sessionPromptSessionId } from "./tangle-session-control.js";
 import type { SandboxInstanceLike } from "./tangle-types.js";
+
+type TanglePromptOptions = PromptOptions & Pick<AgentTurnInput, "previousRun">;
 
 export function promptFromTurnInput(input: AgentTurnInput): string | InputPart[] {
   if (input.toolChoice !== undefined) throw new Error("Tangle does not advertise tool-free retained turns");
@@ -62,7 +65,7 @@ export function promptOptionsFromTurnInput(
     environmentId: string;
     sessionId?: string;
   },
-): Omit<PromptOptions, "backend"> & { backend?: SandboxPromptBackend } {
+): Omit<TanglePromptOptions, "backend"> & { backend?: SandboxPromptBackend } {
   if (input.contextTransfer !== undefined) {
     throw new Error(
       "Tangle provider does not yet support portable context transfer",
@@ -108,10 +111,18 @@ export function promptOptionsFromTurnInput(
 
   const backend = turnBackendOptions(input);
 
-  const sessionId = input.sessionId ?? controlRef?.sessionId;
+  const sessionId = input.sessionId ?? controlRef?.sessionId ?? input.previousRun?.sessionId;
+  if (input.previousRun && (input.previousRun.sessionId !== sessionId ||
+    (target.sessionId !== undefined && input.previousRun.sessionId !== target.sessionId) ||
+    input.previousRun.provider !== target.provider || input.previousRun.environmentId !== target.environmentId ||
+    input.previousRun.executionId === (input.executionId ?? controlRef?.executionId) ||
+    input.lastEventId !== undefined || input.nativeResume !== undefined)) {
+    throw new Error("Tangle predecessor must name a different execution of this exact native session");
+  }
   const executionId = input.executionId ?? controlRef?.executionId;
   return {
     ...(sessionId ? { sessionId } : {}),
+    ...(input.previousRun === undefined ? {} : { previousRun: input.previousRun }),
     ...(input.model ? { model: input.model } : {}),
     ...(input.nativeResume === undefined ? {} : { nativeResume: input.nativeResume }),
     ...(backend === undefined ? {} : { backend }),
@@ -161,10 +172,26 @@ function publicPreparationRefusal(error: unknown): undefined {
 /** Prepare one exact launch; legacy and cursor replay retain their existing path. */
 export async function preparePromptOptions(
   box: SandboxInstanceLike,
-  options: PromptOptions,
+  options: TanglePromptOptions,
   provider: string,
   bindings?: readonly ProxySecretBinding[],
+  supportsPreviousRun = false,
 ): Promise<PromptOptions> {
+  if (options.previousRun) {
+    if (!supportsPreviousRun || !box.session || !options.sessionId || !options.runControlRef) {
+      throw new Error("Tangle exact predecessor admission is unsupported on this execution path");
+    }
+    const status = await awaitWithSignal(box.session(options.sessionId).status({ signal: options.signal }), options.signal);
+    const current = AgentExactRunControlRefSchema.safeParse(
+      status && typeof status === "object" && "runControlRef" in status ? status.runControlRef : undefined,
+    );
+    if (!current.success || !sameAgentRunControlRef(current.data, options.previousRun)) {
+      // Only the current predecessor may prepare a profile. The receiver alone can
+      // replay an admitted target from its execution journal, including after a
+      // later turn advanced this session, or reject a stale unadmitted target.
+      return options;
+    }
+  }
   if (options.lastEventId !== undefined) return options;
   const selected = bindings ?? [];
   const canonical = selected.length > 0;
@@ -177,17 +204,22 @@ export async function preparePromptOptions(
   if (canonical) await awaitWithSignal(box.refresh?.(options.signal), options.signal);
   const before = canonical ? requireProxyReceipt(proxySecretReceiptFromSandbox(box), selected, false) : undefined;
   if (isolated || native !== undefined) {
-    if (!box.createSession || (isolated ? !box.prepareSecretProfileRevision : !box.preparePublicProfileRevision))
+    if ((!options.previousRun && !box.createSession) || (isolated ? !box.prepareSecretProfileRevision : !box.preparePublicProfileRevision))
       throw new Error("Tangle profile preparation is unsupported by this Sandbox client");
     options.signal?.throwIfAborted();
     const sessionId = options.sessionId ?? sessionPromptSessionId(provider, box.id, options.turnId ?? options.executionId) ?? randomUUID();
     const backend = isolated ? { ...options.backend, metadata: { ...options.backend?.metadata, profileSecretIsolation: true as const } } : options.backend ?? {};
-    const { runtimeSecrets: _turnOnly, ...persisted } = backend;
-    // createSession posts the whole backend unprimed, so a native turn whose profile exceeds the gateway bound cannot be prepared: it launches unprepared, and the SDK stages the profile's files like create-time mounts.
-    if (!isolated && new TextEncoder().encode(JSON.stringify(persisted)).length > MAX_INLINE_PAYLOAD_BYTES) return options;
-    const created = await awaitWithSignal(box.createSession({ sessionId, retention: "workspace", backend: persisted }), options.signal);
-    if (created.session.id !== sessionId || created.info.id !== sessionId) throw new Error("Tangle profile preparation changed its exact session identity");
-    const args = { sessionId, backend, ...(options.model === undefined ? {} : { model: options.model }) };
+    if (!options.previousRun) {
+      const { runtimeSecrets: _turnOnly, ...persisted } = backend;
+      // An oversized fresh native profile is staged by the SDK at create time.
+      if (!isolated && new TextEncoder().encode(JSON.stringify(persisted)).length > MAX_INLINE_PAYLOAD_BYTES) return options;
+      const created = await awaitWithSignal(box.createSession!({ sessionId, retention: "workspace", backend: persisted }), options.signal);
+      if (created.session.id !== sessionId || created.info.id !== sessionId) throw new Error("Tangle profile preparation changed its exact session identity");
+    }
+    const args = {
+      sessionId, backend, ...(options.model === undefined ? {} : { model: options.model }),
+      ...(options.previousRun ? { previousRun: options.previousRun, runControlRef: options.runControlRef } : {}),
+    };
     if (isolated) {
       const prepared = await awaitWithSignal(box.prepareSecretProfileRevision!(args), options.signal);
       options = { ...options, sessionId, backend, expectedPublicProfileRequestDigest: prepared.expectedPublicProfileRequestDigest, expectedSecretProfileReceipt: prepared.expectedSecretProfileReceipt };

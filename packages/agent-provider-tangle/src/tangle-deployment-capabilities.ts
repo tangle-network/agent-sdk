@@ -28,6 +28,7 @@ export interface DeploymentCapabilitySupport {
    * reference and refuses a receipt that does not name the execution back.
    */
   readonly exactDispatch: boolean;
+  readonly previousRun?: true;
   /** Cancellation is canonical, digest-bound, and idempotent under replay. */
   readonly canonicalCancellation: boolean;
   /** Buffered run events replay by execution under stable event ids. */
@@ -114,6 +115,7 @@ export function deploymentCapabilitySupport(
     exactDispatch:
       document.dispatch?.runControlRef === true &&
       document.dispatch?.executionIdOnAdmission === true,
+    ...(document.dispatch?.previousRun === true ? { previousRun: true } : {}),
     canonicalCancellation:
       document.cancel?.canonicalRunCancellation === true &&
       document.cancel?.digestBound === true &&

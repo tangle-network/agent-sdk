@@ -218,7 +218,7 @@ export async function sandboxInstanceAsEnvironment(
       }
     }
     return preparePromptOptions(box, options, providerName,
-      request?.proxySecrets ?? options.backend?.profile?.proxySecrets);
+      request?.proxySecrets ?? options.backend?.profile?.proxySecrets, deployment.previousRun);
   };
   const dispatchRun =
     capabilities.streaming.detach && box.dispatchPrompt

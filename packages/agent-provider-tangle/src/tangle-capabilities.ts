@@ -531,6 +531,10 @@ export function narrowedTangleCapabilities(
   if (!tangleInteractionResponsesSupported(declared, support, deployment)) {
     delete narrowed.interactions;
   }
+  if (narrowed.retainedControl) {
+    const { previousRun: _unmeasured, ...existing } = narrowed.retainedControl;
+    narrowed.retainedControl = deployment.previousRun ? { ...existing, previousRun: true } : existing;
+  }
   if (!supportsRetainedControl) {
     delete narrowed.retainedControl;
     delete narrowed.nativeContinuation;
