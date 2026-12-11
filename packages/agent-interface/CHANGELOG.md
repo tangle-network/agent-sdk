@@ -1,5 +1,11 @@
 # @tangle-network/agent-interface
 
+## 5.11.0
+
+### Minor Changes
+
+- c7a7a0b: Add an optional named durable workspace request to the portable AgentProfile contract. Launchers resolve the validated logical name within the target sandbox and verify execution authority.
+
 ## 5.10.44
 
 ### Patch Changes
