@@ -1,5 +1,11 @@
 # @tangle-network/agent-provider-cli-bridge
 
+## 2.0.29
+
+### Patch Changes
+
+- a1a6f24: Allow a graph to request a typed response from OpenCode when its Bridge reports native retained JSON schema support.
+
 ## 2.0.28
 
 ### Patch Changes
