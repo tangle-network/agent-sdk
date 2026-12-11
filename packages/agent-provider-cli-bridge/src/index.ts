@@ -442,7 +442,7 @@ export function defaultCliBridgeCapabilities(
           },
         }
       : {}),
-    ...(harness === "claude-code" ? { structuredOutput: { jsonSchema: true } } : {}),
+    ...(harness === "claude-code" || harness === "opencode" ? { structuredOutput: { jsonSchema: true } } : {}),
     workspace: {
       read: false,
       write: false,
