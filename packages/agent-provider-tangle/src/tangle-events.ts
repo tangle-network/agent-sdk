@@ -335,9 +335,18 @@ export function environmentEventFromSandboxEvent(
   const normalized: StreamEvent | undefined = receipt
     ? { type: "raw", backend: "claude-code", event: { type: "structured_output", data: receipt } }
     : normalizeSandboxEvent(record.type, data, identity);
+  let eventData = receipt ? bindStructuredReceipt(data, receipt.schemaDigest, expected) : data;
+  if (record.type === "stream.terminal" && typeof record.id === "string") {
+    // Sidecar positions this announcement at the last journal record it delivered.
+    // Give the announcement its own replay-stable identity and keep the SSE resume position.
+    const cursor = agreedIdentifier([record.id, data.cursor, record.cursor], "Tangle terminal cursor");
+    const eventId = agreedIdentifier([data.eventId, record.eventId], "Tangle terminal eventId")
+      ?? `stream.terminal:${record.id}`;
+    eventData = { ...data, eventId, cursor };
+  }
   return {
     type: record.type,
-    data: receipt ? bindStructuredReceipt(data, receipt.schemaDigest, expected) : data,
+    data: eventData,
     ...(typeof record.id === "string" ? { id: record.id } : {}),
     ...(normalized ? { normalized } : {}),
     // Absent rather than zeroed: an event that reported no usage must not
