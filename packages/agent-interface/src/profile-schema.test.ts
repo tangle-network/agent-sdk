@@ -669,8 +669,8 @@ describe("named workspace selection", () => {
     expect(profileMaterializationRequests(authored)).toContainEqual({ axis: "workspace", path: "/workspace/name" });
     expect(agentProfileSchema.parse({ name: "alice" })).toEqual({ name: "alice" });
     expect(profileMaterializationRequests({ name: "alice" }).some((row) => row.axis === "workspace")).toBe(false);
-    expect(applyAgentProfileDiff(authored, { set: { workspace: { name: "bob" } } }).workspace).toEqual({ name: "bob" });
-    expect(applyAgentProfileDiff(authored, { remove: { workspace: true } })).toEqual({ name: "display name" });
+    expect(applyAgentProfileDiff(authored, { kind: "agent-profile-diff", set: { workspace: { name: "bob" } } }).workspace).toEqual({ name: "bob" });
+    expect(applyAgentProfileDiff(authored, { kind: "agent-profile-diff", remove: { workspace: true } })).toEqual({ name: "display name" });
     for (const name of ["a", "a".repeat(63)]) {
       expect(agentProfileSchema.parse({ workspace: { name } }).workspace).toEqual({ name });
     }
