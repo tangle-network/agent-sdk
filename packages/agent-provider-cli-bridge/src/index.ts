@@ -412,6 +412,7 @@ export function defaultCliBridgeCapabilities(
       resultIdentity: true,
       eventIdentity: true,
       cancellationIdempotency: true,
+      ...(harness === "opencode" ? { toolChoiceNone: true as const } : {}),
     },
     contextTransfer: {
       freshSession: true,

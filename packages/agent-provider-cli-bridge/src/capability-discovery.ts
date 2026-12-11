@@ -26,7 +26,7 @@ export async function discoverCliBridgeCapabilities(
       `${trimSlash(options.baseUrl)}/v1/capabilities?model=${encodeURIComponent(model)}`,
       {
         method: "GET",
-        headers: requestHeaders(options),
+        headers: { ...requestHeaders(options), "X-Tangle-Tool-Choice": "none" },
       },
     );
     const responseText = await readBoundedCliBridgeResponse(
@@ -150,6 +150,8 @@ export function narrowCliBridgeCapabilities(
           resultIdentity: true,
           eventIdentity: true,
           cancellationIdempotency: true,
+          ...(adapter.retainedControl?.toolChoiceNone && reported.retainedControl?.toolChoiceNone
+            ? { toolChoiceNone: true as const } : {}),
         }
       : undefined;
   const interactions =

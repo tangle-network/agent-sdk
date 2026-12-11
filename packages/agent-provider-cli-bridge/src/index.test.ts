@@ -816,7 +816,22 @@ describe("createCliBridgeProvider", () => {
     })).resolves.toEqual(controlRef);
   });
 
-  it("generates complete retained coordinates for a generic dispatch", async () => {
+  it("refuses a tool-free turn before writing to a backend without that control", async () => {
+    const provider = createCliBridgeProvider({
+      baseUrl: "http://bridge.local",
+      defaultModel: "opencode/model",
+      capabilities: {
+        ...defaultCliBridgeCapabilities("opencode"),
+        retainedControl: { exactRunIdentity: true, resultIdentity: true, eventIdentity: true, cancellationIdempotency: true },
+      },
+      fetch: async () => { throw new Error("a refused correction reached transport"); },
+    });
+    const environment = await provider.create({ profile: { name: "worker" } });
+    await expect(environment.dispatch!({ prompt: "restate", toolChoice: "none" }))
+      .rejects.toThrow("does not support tool-free retained turns");
+  });
+
+  it("sends a tool-free turn with complete retained coordinates on a generic dispatch", async () => {
     let admittedBody: Record<string, unknown> | undefined;
     const provider = createCliBridgeProvider({
       baseUrl: "http://bridge.local",
@@ -842,9 +857,10 @@ describe("createCliBridgeProvider", () => {
     });
     const environment = await provider.create({ profile: { name: "worker" } });
 
-    const reference = await environment.dispatch?.({ prompt: "work" });
+    const reference = await environment.dispatch?.({ prompt: "work", toolChoice: "none" });
 
     expect(admittedBody).toMatchObject({
+      tool_choice: "none",
       provider: "cli-bridge",
       run_id: expect.any(String),
       environment_id: environment.id,

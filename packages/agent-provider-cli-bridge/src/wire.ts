@@ -96,6 +96,7 @@ export function toChatCompletionsBody(
     model: resolveBridgeModel(options, environmentInput, turn, profile),
     messages: messagesFromTurn(turn),
     stream: true,
+    ...(turn.toolChoice === undefined ? {} : { tool_choice: turn.toolChoice }),
     session_id: coordinates.sessionId,
     run_id: coordinates.runId,
     provider: coordinates.provider,
@@ -210,6 +211,7 @@ export function toRetainedTurnBody(
   return {
     ...content,
     turn_id: run.turnId,
+    ...(turn.toolChoice === undefined ? {} : { tool_choice: turn.toolChoice }),
     execution_id: run.executionId,
     run_id: run.id,
     provider: providerName,

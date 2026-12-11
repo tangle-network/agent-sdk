@@ -45,6 +45,7 @@ import { sessionPromptSessionId } from "./tangle-session-control.js";
 import type { SandboxInstanceLike } from "./tangle-types.js";
 
 export function promptFromTurnInput(input: AgentTurnInput): string | InputPart[] {
+  if (input.toolChoice !== undefined) throw new Error("Tangle does not advertise tool-free retained turns");
   AgentTurnInputSchema.parse(input);
   if (input.parts) return input.parts;
   return input.prompt ?? "";
