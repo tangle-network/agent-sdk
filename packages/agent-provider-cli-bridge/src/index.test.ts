@@ -3051,6 +3051,7 @@ describe("createCliBridgeProvider", () => {
       resultIdentity: true,
       eventIdentity: true,
       cancellationIdempotency: true,
+      ...(harness === "opencode" ? { toolChoiceNone: true } : {}),
     });
     expect(capabilities.nativeContinuation).toEqual(
       native
