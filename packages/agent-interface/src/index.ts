@@ -60,6 +60,8 @@ export {
   agentInteractiveSessionRefMatchesStart,
   agentInteractiveSessionRunRef,
   agentInteractiveSessionStatusMatchesRef,
+  dispatchedInteractiveSessionRunRef,
+  dispatchedInteractiveSessionStart,
   exactAgentInteractiveSessionStart,
   createAgentEnvironmentWithIdempotency,
   canonicalWorkspaceCwd,
