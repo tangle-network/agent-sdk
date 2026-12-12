@@ -1,5 +1,11 @@
 # @tangle-network/agent-provider-cli-bridge
 
+## 2.0.30
+
+### Patch Changes
+
+- 12a3ea5: Show the command or other tool inputs as soon as the Bridge finishes streaming them. One-shot turns keep the same call ID through execution, completion and failure.
+
 ## 2.0.29
 
 ### Patch Changes
