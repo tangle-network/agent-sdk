@@ -9,7 +9,7 @@ import {
 
 /** Project the one-shot Bridge extension onto the same parts as native retained turns. */
 export function createRetainedToolParts(sessionID: string, messageID: string) {
-  const calls = new Map<string, { name?: string; args: string }>();
+  const calls = new Map<string, { name?: string; args: string; input?: Record<string, unknown> }>();
   const idsByIndex = new Map<number, string>();
   const settled = new Set<string>();
   const update = (id: string, tool: string, state: ToolState): AgentEnvironmentEvent => {
@@ -29,8 +29,14 @@ export function createRetainedToolParts(sessionID: string, messageID: string) {
         if (settled.has(id)) continue;
         const prior = calls.get(id);
         const name = prior?.name ?? delta.name;
-        calls.set(id, { name, args: (prior?.args ?? "") + (delta.arguments ?? "") });
-        if (name && prior?.name === undefined) events.push(update(id, name, { status: "pending", input: {} }));
+        if (prior?.name && prior.input) continue;
+        const args = (prior?.args ?? "") + (delta.arguments ?? "");
+        // A name can arrive before the argument fragments. Publish each complete
+        // object once, including {}, while the caller is still waiting for output.
+        const input = prior?.input ?? (args.trimEnd().endsWith("}") ? providerUsageFromOpenAi(safeJson(args)) : undefined);
+        calls.set(id, { name, args: input ? "" : args, input });
+        if (name && input) events.push(update(id, name, { status: "running", input }));
+        else if (name && prior?.name === undefined) events.push(update(id, name, { status: "pending", input: {} }));
       }
       return events;
     },
@@ -44,7 +50,7 @@ export function createRetainedToolParts(sessionID: string, messageID: string) {
         settled.add(id);
         // A resumed stream may start after the call frame. The result still attests its ID,
         // tool name and outcome, but does not attest an empty argument object or missing output.
-        const input = providerUsageFromOpenAi(safeJson(call?.args ?? ""));
+        const input = call?.input;
         const attributes = {
           ...(input === undefined ? { argsCaptured: false } : {}),
           ...(output === undefined ? { outputCaptured: false } : {}),
