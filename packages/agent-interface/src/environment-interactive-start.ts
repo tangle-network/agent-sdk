@@ -17,6 +17,7 @@ import {
   agentInteractiveDimensionSchema as interactiveDimensionSchema,
   sameAgentExactRun as sameExactRun,
 } from "./environment-interactive-shared.js";
+import { harnessTypeSchema, type HarnessType } from "./harness.js";
 import { agentProfileSchema } from "./profile-schema.js";
 import {
   AgentExactRunControlRefSchema,
@@ -104,6 +105,39 @@ export function agentInteractiveSessionRunRef(
     runId: `interactive-run-${requestDigest.slice("sha256:".length)}`,
     requestDigest,
   });
+}
+
+/**
+ * Bind a provider-managed terminal to an existing exact dispatch. Its profile
+ * identifies the dispatch without copying the underlying prompt or credentials.
+ * Providers must confirm the live dispatch before using its launch material.
+ * A derived start conveys no authority to launch or control the session.
+ */
+export function dispatchedInteractiveSessionStart(
+  outer: AgentExactRunControlRef,
+  harness: HarnessType,
+): AgentInteractiveSessionStart {
+  const run = AgentExactRunControlRefSchema.parse(outer);
+  const name = harnessTypeSchema.parse(harness);
+  const profile = {
+    harness: name,
+    extensions: { [name]: { dispatch: canonicalCandidateDigest(run) } },
+  };
+  const input = {
+    profile,
+    requestedProfileDigest: canonicalAgentProfileDigest(profile),
+    cols: 120,
+    rows: 36,
+  };
+  return { run: agentInteractiveSessionRunRef(runCoordinates(run), input), ...input };
+}
+
+/** Recover the expected terminal run for this dispatch, even after a resize. */
+export function dispatchedInteractiveSessionRunRef(
+  outer: AgentExactRunControlRef,
+  harness: HarnessType,
+): AgentExactRunControlRef {
+  return dispatchedInteractiveSessionStart(outer, harness).run;
 }
 
 /** Parse a start request and prove its profile identity before provider work. */
