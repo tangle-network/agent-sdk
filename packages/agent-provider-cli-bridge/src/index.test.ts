@@ -1351,6 +1351,7 @@ describe("createCliBridgeProvider", () => {
       "message.part.updated",
       "usage",
       "message.part.updated",
+      "message.part.updated",
       "result",
     ]);
     expect(events[0]).toMatchObject({
@@ -1397,7 +1398,9 @@ describe("createCliBridgeProvider", () => {
         modelRequests: 2,
       },
     });
-    expect(events.filter((event) => event.data.part && (event.data.part as { type?: string }).type === "tool")).toHaveLength(1);
+    expect(events[4]).toMatchObject({
+      data: { part: { type: "tool", callID: "call-1", state: { status: "running", input: { path: "README.md" } } } },
+    });
   });
 
   it("rejects a repository cwd before the Bridge receives a request", async () => {
@@ -1448,7 +1451,8 @@ describe("createCliBridgeProvider", () => {
     }
     expect(parts.map(({ callID, state }) => [callID, state])).toEqual([
       ["read", { status: "pending", input: {} }],
-      ["shell", { status: "pending", input: {} }],
+      ["read", { status: "running", input: { path: "README.md" } }],
+      ["shell", { status: "running", input: { command: "false" } }],
       ["read", { status: "completed", input: { path: "README.md" }, output: "exact contents" }],
       ["shell", { status: "error", input: { command: "false" }, error: "exit 1", metadata: { outputCaptured: false } }],
       ["before-resume", { status: "completed", input: {}, output: null, metadata: { argsCaptured: false, outputCaptured: false } }],
