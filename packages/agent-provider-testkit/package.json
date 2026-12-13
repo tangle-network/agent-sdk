@@ -91,7 +91,7 @@
   },
   "dependencies": {
     "@tangle-network/agent-interface": "^5.10.12",
-    "@tangle-network/agent-profile-materialize": "1.1.4",
+    "@tangle-network/agent-profile-materialize": "1.1.444",
     "@tangle-network/cli-agent-registry": "^0.15.30"
   },
   "devDependencies": {
