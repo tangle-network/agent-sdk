@@ -59,6 +59,13 @@ describe("AgentProfile.seats", () => {
       seats: [{ ...plan.seats[0], model: "glm-5.3-flash", selector: { kind: "seat", id: "plan_f6847fc3-207c-4cab-9c4c-39f9c8b5bfce" } }],
     } as const;
     expect(agentProfileSchema.parse(flash)).toMatchObject({ model: flash.model, seats: flash.seats });
+    for (const prompt of [
+      { systemPrompt: "Act as a reviewer." },
+      { appendSystemPrompt: "Report risks first." },
+      { systemPrompt: "Act as a reviewer.", appendSystemPrompt: "Report risks first." },
+    ]) {
+      expect(agentProfileSchema.parse({ ...flash, prompt }).prompt).toEqual(prompt);
+    }
     const pi = {
       ...plan, harness: "pi", model: { ...plan.model, provider: "zai-coding-paas", reasoningEffort: "high" },
       seats: [{ ...plan.seats[0], harness: "pi", provider: "zai-coding-paas" }],

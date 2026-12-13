@@ -305,8 +305,7 @@ describe("system-prompt intents", () => {
     // codex / gemini own replacement only (model_instructions_file, .gemini/system.md).
     expect(harnessSystemPromptIntents("codex")).toEqual({ replace: true, append: false });
     expect(harnessSystemPromptIntents("gemini")).toEqual({ replace: true, append: false });
-    // opencode owns addition only: its replacement control binds to a launch-time agent.
-    expect(harnessSystemPromptIntents("opencode")).toEqual({ replace: false, append: true });
+    expect(harnessSystemPromptIntents("opencode")).toEqual({ replace: true, append: true });
   });
 
   it("refuses both for every harness with no system-prompt control of its own", () => {
@@ -340,7 +339,7 @@ describe("system-prompt intents", () => {
     // Exactly the measured owners, so widening the table is a deliberate edit here.
     const replacers = harnessTypeSchema.options.filter((h) => harnessSystemPromptIntents(h).replace);
     const appenders = harnessTypeSchema.options.filter((h) => harnessSystemPromptIntents(h).append);
-    expect([...replacers].sort()).toEqual(["claude-code", "codex", "gemini", "pi", "prime"]);
+    expect([...replacers].sort()).toEqual(["claude-code", "codex", "gemini", "opencode", "pi", "prime"]);
     expect([...appenders].sort()).toEqual(["claude-code", "opencode", "pi", "prime"]);
   });
 });

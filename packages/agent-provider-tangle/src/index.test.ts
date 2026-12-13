@@ -96,16 +96,12 @@ describe("createTangleProvider", () => {
   });
 
   it("declares the prompt intents of the sandbox's harness, and neither without one", async () => {
-    // Forwarding the whole profile makes both fields expressible on the wire, which is NOT the same
-    // as honoring them: the sandbox materializer refuses the intent its harness has no control for.
-    // Declaring `{ replace: true, append: true }` unconditionally would tell a caller running an
-    // opencode sandbox that a replacement lands, and it is refused there.
     expect(defaultTangleSandboxCapabilities("claude-code").profile.systemPrompt).toEqual({
       replace: true,
       append: true,
     });
     expect(defaultTangleSandboxCapabilities("opencode").profile.systemPrompt).toEqual({
-      replace: false,
+      replace: true,
       append: true,
     });
     expect(defaultTangleSandboxCapabilities("codex").profile.systemPrompt).toEqual({
@@ -131,7 +127,7 @@ describe("createTangleProvider", () => {
       capabilities: defaultTangleSandboxCapabilities("opencode"),
     });
     await expect(provider.capabilities()).resolves.toMatchObject({
-      profile: { systemPrompt: { replace: false, append: true } },
+      profile: { systemPrompt: { replace: true, append: true } },
     });
   });
 

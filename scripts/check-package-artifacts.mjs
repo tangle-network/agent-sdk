@@ -72,6 +72,33 @@ const verdict = validateBoxProfile(profile, undefined, ["claude-code"]);
 assert.equal(verdict.ok, true, JSON.stringify(verdict));
 const plan = materializeProfile(profile, "claude-code");
 assert.deepEqual(plan.unsupported, []);
+for (const prompt of [
+  { systemPrompt: "Replace the default." },
+  { appendSystemPrompt: "Add this instruction." },
+  { systemPrompt: "Replace the default.", appendSystemPrompt: "Add this instruction.", instructions: ["Read the brief."] },
+]) {
+  const input = { harness: "opencode", prompt };
+  const result = validateBoxProfile(input, undefined, ["opencode"]);
+  assert.equal(result.ok, true, JSON.stringify(result));
+  const plan = materializeProfile(input, "opencode", { binds: [] });
+  assert.deepEqual(plan.unsupported, []);
+  const dir = mkdtempSync(join(tmpdir(), "packed-bridge-opencode-"));
+  try {
+    applyWorkspacePlan(plan, dir);
+    const config = JSON.parse(readFileSync(join(dir, "opencode.json"), "utf8"));
+    if (prompt.systemPrompt) {
+      assert.match(config.default_agent, /^tangle-profile-[a-f0-9]+$/);
+      const primary = readFileSync(join(dir, ".opencode/agents", config.default_agent + ".md"), "utf8");
+      assert.equal(primary.split(prompt.systemPrompt).length, 2);
+    } else {
+      assert.equal(config.default_agent, undefined);
+    }
+    const instructions = (config.instructions ?? []).map(file => readFileSync(join(dir, file), "utf8").trim());
+    assert.deepEqual(instructions, [prompt.appendSystemPrompt, ...(prompt.instructions ?? [])].filter(Boolean));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
 const workspace = mkdtempSync(join(tmpdir(), "packed-bridge-profile-"));
 try {
   const receipt = applyWorkspacePlan(plan, workspace);
