@@ -1,5 +1,13 @@
 # @tangle-network/agent-provider-testkit
 
+## 0.12.9
+
+### Patch Changes
+
+- 2fbbbc2: OpenCode seats can replace the default system prompt, append instructions, or do both. CLI Bridge and the provider test kit use the workspace materializer that selects the profile's primary agent.
+- Updated dependencies [2fbbbc2]
+  - @tangle-network/agent-interface@5.10.49
+
 ## 0.12.8
 
 ### Patch Changes

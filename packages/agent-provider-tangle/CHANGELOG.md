@@ -1,5 +1,14 @@
 # @tangle-network/agent-provider-tangle
 
+## 5.0.35
+
+### Patch Changes
+
+- 2fbbbc2: OpenCode seats can replace the default system prompt, append instructions, or do both. CLI Bridge and the provider test kit use the workspace materializer that selects the profile's primary agent.
+- 231cdf4: Keep incomplete token receipts marked through normalization and addition. Omit unknown spend and token attributes from measured totals. Count cached prompt tokens once when translating Agent Interface receipts.
+- Updated dependencies [2fbbbc2]
+  - @tangle-network/agent-interface@5.10.49
+
 ## 5.0.34
 
 ### Patch Changes

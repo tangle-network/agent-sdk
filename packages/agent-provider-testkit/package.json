@@ -1,6 +1,6 @@
 {
   "name": "@tangle-network/agent-provider-testkit",
-  "version": "0.12.8",
+  "version": "0.12.9",
   "description": "Framework-neutral conformance checks for AgentEnvironmentProvider implementations",
   "type": "module",
   "license": "MIT",
@@ -90,7 +90,7 @@
     "test": "vitest run src"
   },
   "dependencies": {
-    "@tangle-network/agent-interface": "^5.10.12",
+    "@tangle-network/agent-interface": "^5.10.49",
     "@tangle-network/agent-profile-materialize": "1.1.444",
     "@tangle-network/cli-agent-registry": "^0.15.30"
   },
