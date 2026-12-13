@@ -65,6 +65,8 @@ export interface SessionToolCall {
     output: unknown
     text: string | null
     isError: boolean
+    /** Present only when the harness reports this call's own process exit. */
+    exitCode?: number
     at: string | null
     details: unknown
   } | null

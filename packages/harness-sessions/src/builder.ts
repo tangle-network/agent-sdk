@@ -184,7 +184,7 @@ export class SessionBuilder {
     })
   }
 
-  toolResult(id: string, result: { output: unknown; text: string | null; isError: boolean; at: string | null; name?: string; messageId: string; details?: unknown; inherited?: boolean }): void {
+  toolResult(id: string, result: { output: unknown; text: string | null; isError: boolean; exitCode?: number; at: string | null; name?: string; messageId: string; details?: unknown; inherited?: boolean }): void {
     if (!this.toolCallIds.has(id)) {
       this.toolCall({ id, name: result.name ?? 'unknown', input: null, inputText: null, at: result.at, messageId: result.messageId, inherited: result.inherited })
       this.gap(`tool result ${id} has no recorded call`)
@@ -193,7 +193,10 @@ export class SessionBuilder {
     if (!this.full) return
     const call = this.toolCalls.get(id)
     if (!call) return
-    call.result = { output: result.output, text: result.text, isError: result.isError, at: result.at, details: result.details ?? null }
+    call.result = {
+      output: result.output, text: result.text, isError: result.isError, at: result.at, details: result.details ?? null,
+      ...(result.exitCode === undefined ? {} : { exitCode: result.exitCode }),
+    }
     call.status = result.isError ? 'error' : 'completed'
     call.endedAt = result.at
   }
