@@ -1,5 +1,13 @@
 # @tangle-network/agent-core
 
+## 1.0.5
+
+### Patch Changes
+
+- 231cdf4: Keep incomplete token receipts marked through normalization and addition. Omit unknown spend and token attributes from measured totals. Count cached prompt tokens once when translating Agent Interface receipts.
+- Updated dependencies [2fbbbc2]
+  - @tangle-network/agent-interface@5.10.49
+
 ## 1.0.4
 
 ### Patch Changes

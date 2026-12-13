@@ -258,13 +258,13 @@ importers:
         specifier: ^1.13.0
         version: 1.13.0
       '@tangle-network/agent-core':
-        specifier: ^1.0.4
+        specifier: ^1.0.5
         version: link:../agent-core
       '@tangle-network/agent-interface':
         specifier: workspace:*
         version: link:../agent-interface
       '@tangle-network/agent-provider-cli-bridge':
-        specifier: ^2.0.32
+        specifier: ^2.0.33
         version: link:../agent-provider-cli-bridge
     devDependencies:
       '@tangle-network/agent-provider-testkit':
@@ -283,7 +283,7 @@ importers:
   packages/agent-provider-cli-bridge:
     dependencies:
       '@tangle-network/agent-core':
-        specifier: ^1.0.2
+        specifier: ^1.0.5
         version: link:../agent-core
       '@tangle-network/agent-interface':
         specifier: workspace:*
@@ -314,13 +314,13 @@ importers:
   packages/agent-provider-computesdk:
     dependencies:
       '@tangle-network/agent-core':
-        specifier: ^1.0.2
+        specifier: ^1.0.5
         version: link:../agent-core
       '@tangle-network/agent-interface':
         specifier: workspace:*
         version: link:../agent-interface
       '@tangle-network/agent-provider-cli-bridge':
-        specifier: ^2.0.11
+        specifier: ^2.0.33
         version: link:../agent-provider-cli-bridge
     devDependencies:
       '@computesdk/docker':
@@ -351,13 +351,13 @@ importers:
         specifier: '>=0.226.1 <1.0.0'
         version: 0.226.1(debug@4.4.3)
       '@tangle-network/agent-core':
-        specifier: ^1.0.2
+        specifier: ^1.0.5
         version: link:../agent-core
       '@tangle-network/agent-interface':
         specifier: workspace:*
         version: link:../agent-interface
       '@tangle-network/agent-provider-cli-bridge':
-        specifier: ^2.0.11
+        specifier: ^2.0.33
         version: link:../agent-provider-cli-bridge
     devDependencies:
       '@tangle-network/agent-provider-testkit':
@@ -379,7 +379,7 @@ importers:
         specifier: workspace:*
         version: link:../agent-interface
       '@tangle-network/agent-provider-cli-bridge':
-        specifier: ^2.0.11
+        specifier: ^2.0.33
         version: link:../agent-provider-cli-bridge
       e2b:
         specifier: ^2.62.0
