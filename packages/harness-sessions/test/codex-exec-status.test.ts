@@ -14,5 +14,7 @@ describe('Codex exec status', () => {
       ['exec', 'error'], // code mode: tools.exec_command result has exit_code 2
       ['exec', 'completed'],
     ])
+    expect(s.toolCalls.map(t => t.result?.exitCode)).toEqual([1, 0, undefined, undefined, undefined])
+    for (const call of s.toolCalls.slice(2)) expect(call.result).not.toHaveProperty('exitCode')
   })
 })

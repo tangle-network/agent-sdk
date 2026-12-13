@@ -67,10 +67,11 @@ function contentParts(content: unknown): Part[] {
 
 const PROCESS_EXIT = /^Process exited with code (-?\d+)\s*$/mu
 
-function processFailed(text: string): boolean {
+function processExitCode(text: string): number | undefined {
   const header = text.split(/^Output:/mu, 1)[0] ?? ''
   const match = PROCESS_EXIT.exec(header)
-  return match !== null && Number(match[1]) !== 0
+  const code = match ? Number(match[1]) : undefined
+  return Number.isSafeInteger(code) ? code : undefined
 }
 
 function jsonExitFailed(value: unknown, depth = 0): boolean {
@@ -95,17 +96,18 @@ function codeModeFailed(output: unknown): boolean {
   })
 }
 
-function outputOf(output: unknown, tool: { name: string; input: string }): { output: unknown; text: string | null; isError: boolean } {
-  const execFailed = (): boolean =>
-    tool.name === 'exec_command' || tool.name === 'write_stdin'
-      ? typeof output === 'string' && processFailed(output)
-      : tool.name === 'exec' && tool.input.includes('exec_command') && codeModeFailed(output)
-  if (typeof output === 'string') return { output, text: output, isError: execFailed() }
+function outputOf(output: unknown, tool: { name: string; input: string }): { output: unknown; text: string | null; isError: boolean; exitCode?: number } {
+  if (typeof output === 'string') {
+    const exitCode = tool.name === 'exec_command' || tool.name === 'write_stdin' ? processExitCode(output) : undefined
+    return { output, text: output, isError: exitCode !== undefined && exitCode !== 0, exitCode }
+  }
   if (isRecord(output)) {
     const content = output.content ?? output.output
     return { output, text: textOf(content) ?? (typeof content === 'string' ? content : null), isError: output.success === false }
   }
-  return { output: output ?? null, text: textOf(output), isError: execFailed() }
+  // Code mode can run several processes. A child's exit does not belong to the wrapper.
+  const isError = tool.name === 'exec' && tool.input.includes('exec_command') && codeModeFailed(output)
+  return { output: output ?? null, text: textOf(output), isError }
 }
 
 const MODEL_OUTPUT = new Set(['message', 'reasoning'])

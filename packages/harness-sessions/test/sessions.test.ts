@@ -210,6 +210,7 @@ describe('Codex', () => {
     expect(s.modelCalls.every((call) => call.toolDefinitionSnapshotId === undefined)).toBe(true)
     expect(s.modelCalls.map((c) => [c.provider, c.servedModel, c.usage])).toEqual(Array(3).fill(['tangle', 'gpt-5.5', SCRIPTED]))
     expect(s.toolCalls.map((t) => [t.name, t.status])).toEqual([['exec_command', 'completed'], ['exec_command', 'completed']])
+    expect(s.toolCalls.map((t) => t.result?.exitCode)).toEqual([0, 0])
     expect(s.usage).toEqual({ input: 300, output: 60, reasoning: 0, cacheRead: 0, cacheWrite: 0 })
     expect(s.ending.status).toBe('completed')
   })
