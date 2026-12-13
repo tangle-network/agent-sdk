@@ -1,9 +1,11 @@
 import { sha256Hex } from '@tangle-network/agent-core/node'
 
+const FAMILY_BYTES = 16 * 1024 * 1024
+
 /** One native-family read bound shared by producers and retained readers. */
 export const BOUND_HARNESS_SESSION_READ_LIMITS = Object.freeze({
-  maxFileBytes: 2 * 1024 * 1024,
-  maxTotalBytes: 16 * 1024 * 1024,
+  maxFileBytes: FAMILY_BYTES,
+  maxTotalBytes: FAMILY_BYTES,
   maxFiles: 1_000,
 })
 
@@ -70,13 +72,13 @@ export async function readBoundHarnessSessions<S extends BoundHarnessSession>(in
       if (HARNESS_TRANSCRIPT_DENY.test(file.path) || paths.has(file.path))
         throw invalid('Native file path is denied or repeated')
       paths.add(file.path)
-      const bytes = await input.read(file, input.signal)
-      total += bytes.byteLength
-      if (
-        bytes.byteLength > BOUND_HARNESS_SESSION_READ_LIMITS.maxFileBytes ||
-        total > BOUND_HARNESS_SESSION_READ_LIMITS.maxTotalBytes
-      )
+      const remaining = BOUND_HARNESS_SESSION_READ_LIMITS.maxTotalBytes - total
+      if (file.byteLength !== undefined && file.byteLength > remaining)
         throw invalid('Native bytes exceed the capture bound')
+      const bytes = await input.read(file, input.signal)
+      if (bytes.byteLength > remaining)
+        throw invalid('Native bytes exceed the capture bound')
+      total += bytes.byteLength
       const actual = `sha256:${sha256Hex(bytes)}`
       if (
         (file.sha256 && file.sha256.replace(/^sha256:/, '') !== actual.slice(7)) ||
