@@ -1,5 +1,11 @@
 # @tangle-network/agent-provider-cli-bridge
 
+## 2.0.32
+
+### Patch Changes
+
+- e8c0304: Keep the command exit code in tool result metadata when CLI Bridge reports one. An older stream or an interrupted command can still report an outcome without a code.
+
 ## 2.0.31
 
 ### Patch Changes
