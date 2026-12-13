@@ -404,11 +404,23 @@ export async function collectCliBridgeTurnResult(
   let servedModel: string | undefined;
   let systemFingerprint: string | undefined;
   let streamError: unknown;
+  let failure: AgentTurnResult["failure"];
   try {
     for await (const event of source) {
       if (eventCount < MAX_CLI_BRIDGE_RESULT_EVENTS) events.push(event);
       else events[eventCount % MAX_CLI_BRIDGE_RESULT_EVENTS] = event;
       eventCount += 1;
+      if (event.type === "status" && event.data.status === "failed") {
+        const { statusCode, errorCode, resetAt } = event.data;
+        if (statusCode === 429 || errorCode === "upstream_unavailable") {
+          failure = {
+            kind: "capacity",
+            code: errorCode === "upstream_unavailable" || errorCode === "provider_quota_exhausted"
+              ? errorCode : "provider_rate_limit",
+            ...(typeof resetAt === "string" ? { resetAt } : {}),
+          };
+        }
+      }
       const finalText = event.data.finalText;
       if (typeof finalText === "string") {
         text = finalText;
@@ -468,6 +480,7 @@ export async function collectCliBridgeTurnResult(
   return AgentTurnResultSchema.parse({
     text,
     success,
+    ...(snapshot.status === "error" && failure ? { failure } : {}),
     ...(!success
       ? {
           error: streamError instanceof Error
