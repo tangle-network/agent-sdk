@@ -144,6 +144,8 @@ export async function* streamCliBridgeTurn(
       const code = typeof error.type === "string" && error.type ? error.type : undefined;
       const status = typeof error.status === "number" && Number.isInteger(error.status) &&
         error.status >= 400 && error.status <= 599 ? error.status : undefined;
+      const resetAt = typeof error.resetAt === "string" && Number.isFinite(Date.parse(error.resetAt))
+        ? new Date(error.resetAt).toISOString() : undefined;
       // The subscription remedy comes from the Bridge's structured fields, never its message text.
       const { cause, fix, harness, provider } = error;
       const remediation = typeof cause === "string" && typeof fix === "string" && typeof harness === "string" &&
@@ -155,6 +157,7 @@ export async function* streamCliBridgeTurn(
           error: message,
           ...(code === undefined ? {} : { errorCode: code }),
           ...(status === undefined ? {} : { statusCode: status }),
+          ...(resetAt === undefined ? {} : { resetAt }),
           ...(remediation === undefined ? {} : { remediation }),
         },
         normalized: {
