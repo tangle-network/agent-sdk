@@ -1,5 +1,12 @@
 # @tangle-network/harness-sessions
 
+## 1.0.21
+
+### Patch Changes
+
+- ad690de: Show the process exit code for a Codex command when its header reports one. Leave the code absent for a running command or a wrapper that can run several processes.
+- 672f978: Allow a single native transcript to use the full 16 MiB family read budget. Reject a file before reading it when its declared size exceeds the remaining budget.
+
 ## 1.0.20
 
 ### Patch Changes
