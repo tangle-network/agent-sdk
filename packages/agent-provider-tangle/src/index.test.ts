@@ -127,7 +127,7 @@ describe("createTangleProvider", () => {
       capabilities: defaultTangleSandboxCapabilities("opencode"),
     });
     await expect(provider.capabilities()).resolves.toMatchObject({
-      profile: { systemPrompt: { replace: false, append: true } },
+      profile: { systemPrompt: { replace: true, append: true } },
     });
   });
 
