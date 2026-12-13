@@ -1,5 +1,6 @@
 import type { TokenUsage } from "@tangle-network/agent-interface";
 import type { AgentEnvironmentEvent } from "@tangle-network/agent-interface/environment-provider";
+import { safeSum } from "./tangle-result-values.js";
 
 type EventRecord = Record<string, unknown>;
 
@@ -152,14 +153,6 @@ function addUsage(left: TokenUsage, right: TokenUsage): TokenUsage {
       ? { tokensKnown: false as const }
       : {}),
   };
-}
-
-function safeSum(...values: number[]): number {
-  const sum = values.reduce((left, right) => left + right, 0);
-  if (!Number.isSafeInteger(sum)) {
-    throw new Error("Tangle OpenCode step token total exceeded the safe integer range");
-  }
-  return sum;
 }
 
 function optionalUsage(usage: TokenUsage | undefined): { usage?: TokenUsage } {

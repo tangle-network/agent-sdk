@@ -57,6 +57,10 @@ export const TOKEN_USAGE_COST_KEYS: readonly string[] = Object.freeze([
  * completion=10, total=49` — `39 + 10 === 49`, so the 9,924 cached tokens are
  * NOT in `prompt_tokens`.
  *
+ * The Agent Interface's cacheReadInputTokens and cacheCreationInputTokens are
+ * subsets of inputTokens. Our disjoint cacheReadTokens and cacheWriteTokens
+ * are already outside the billed tail and must survive another read unchanged.
+ *
  * Both shapes reach a caller through the same OpenAI-compatible endpoint, so
  * the convention cannot be inferred from the transport — only from which key
  * carried the count. That is why these are two lists and not one.
@@ -67,24 +71,24 @@ export const TOKEN_USAGE_CACHE_READ_INCLUSIVE_KEYS: readonly string[] =
     "cachedTokens",
     "cached_input_tokens",
     "cachedInputTokens",
+    "cacheReadInputTokens",
   ]);
 
 export const TOKEN_USAGE_CACHE_READ_EXCLUSIVE_KEYS: readonly string[] =
   Object.freeze([
     "cache_read_input_tokens",
-    "cacheReadInputTokens",
     "cache_read_tokens",
     "cacheReadTokens",
     "cache_read",
   ]);
 
 export const TOKEN_USAGE_CACHE_WRITE_INCLUSIVE_KEYS: readonly string[] =
-  Object.freeze(["cache_write_tokens", "cacheWriteTokens"]);
+  Object.freeze(["cache_write_tokens", "cacheCreationInputTokens"]);
 
 export const TOKEN_USAGE_CACHE_WRITE_EXCLUSIVE_KEYS: readonly string[] =
   Object.freeze([
     "cache_creation_input_tokens",
-    "cacheCreationInputTokens",
+    "cacheWriteTokens",
     "cache_creation_tokens",
     "cacheCreationTokens",
     "cache_write",
@@ -138,6 +142,8 @@ export const TOKEN_USAGE_CACHE_BAG_WRITE_KEYS: readonly string[] =
  * a stable-prefix loop is the overwhelming majority of it.
  */
 export interface TokenUsageCounts {
+  /** False when the reported counters are incomplete and cannot establish spend. */
+  tokensKnown?: false;
   /** Prompt tokens billed at the full input rate: the uncached tail. */
   inputTokens: number;
   outputTokens: number;
@@ -336,6 +342,9 @@ export function readTokenUsage(
   return {
     inputTokens,
     outputTokens: outputTokens ?? 0,
+    ...(data.tokensKnown === false || source.tokensKnown === false
+      ? { tokensKnown: false }
+      : {}),
     ...(cache.read !== undefined ? { cacheReadTokens: cache.read } : {}),
     ...(cache.write !== undefined ? { cacheWriteTokens: cache.write } : {}),
   };
@@ -344,9 +353,9 @@ export function readTokenUsage(
 export function readTokenCostUsd(
   data: Record<string, unknown>,
 ): number | undefined {
-  const direct = firstUsageCostUsd(data);
-  if (direct !== undefined) return direct;
-  return firstUsageCostUsd(tokenUsageSource(data));
+  const source = tokenUsageSource(data);
+  if (data.usdKnown === false || source.usdKnown === false) return undefined;
+  return firstUsageCostUsd(data) ?? firstUsageCostUsd(source);
 }
 
 /** Sum an optional counter across two calls, staying `undefined` only when
@@ -376,6 +385,9 @@ export function addTokenUsage(
   return {
     inputTokens: current.inputTokens + next.inputTokens,
     outputTokens: current.outputTokens + next.outputTokens,
+    ...(current.tokensKnown === false || next.tokensKnown === false
+      ? { tokensKnown: false }
+      : {}),
     ...(cacheReadTokens !== undefined ? { cacheReadTokens } : {}),
     ...(cacheWriteTokens !== undefined ? { cacheWriteTokens } : {}),
   };
@@ -396,6 +408,7 @@ export function promptTokens(usage: TokenUsageCounts): number {
  *  producer reported no cache information, so an unmetered path cannot be read
  *  as a 0% hit rate. */
 export function cacheHitRate(usage: TokenUsageCounts): number | undefined {
+  if (usage.tokensKnown === false) return undefined;
   if (usage.cacheReadTokens === undefined && usage.cacheWriteTokens === undefined) {
     return undefined;
   }

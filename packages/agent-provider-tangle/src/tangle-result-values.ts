@@ -28,7 +28,7 @@ export function tokenUsageFromData(data: Record<string, unknown>): TokenUsage | 
   // The enclosing event or result has its own content bound.
   // Apply metadata limits only to fields used to compute usage.
   assertBoundedJson(Object.fromEntries(
-    ["usage", "tokenUsage", "costUsd", "totalCostUsd"]
+    ["usage", "tokenUsage", "costUsd", "totalCostUsd", "tokensKnown", "usdKnown"]
       .filter((field) => Object.hasOwn(data, field))
       .map((field) => [field, data[field]]),
   ), "Tangle usage fields");
@@ -85,6 +85,7 @@ export function tokenUsageFromData(data: Record<string, unknown>): TokenUsage | 
     usageRecord,
     [
       "cacheCreationInputTokens",
+      "cacheWriteTokens",
       "cacheWriteInputTokens",
       "cacheCreationTokens",
       "cache_creation_input_tokens",
@@ -110,14 +111,25 @@ export function tokenUsageFromData(data: Record<string, unknown>): TokenUsage | 
     "result cost",
     false,
   );
-  const cost = nestedCost ?? topLevelCost;
-  // `TokenUsage` cannot express "not reported", so a usage record is only
-  // emitted when both counts were actually measured. Emitting a cost beside
-  // two zeroes published an unmeasured total as a measured one.
+  const cost = data.usdKnown === false || usageRecord.usdKnown === false
+    ? undefined
+    : nestedCost ?? topLevelCost;
+  // No observation is different from an observed lower bound.
   if (inputTokens === undefined || outputTokens === undefined) return undefined;
+  // Sandbox prompt results split the prompt into disjoint billing classes.
+  // Sidecar tokenUsage already includes both cache classes in inputTokens.
+  const split = usageRecord === data.usage &&
+    usageRecord.cacheReadInputTokens === undefined &&
+    usageRecord.cacheCreationInputTokens === undefined &&
+    (usageRecord.cacheReadTokens !== undefined || usageRecord.cacheWriteTokens !== undefined);
   return {
-    inputTokens,
+    inputTokens: split
+      ? safeSum(inputTokens, cacheReadInputTokens ?? 0, cacheCreationInputTokens ?? 0)
+      : inputTokens,
     outputTokens,
+    ...(data.tokensKnown === false || usageRecord.tokensKnown === false
+      ? { tokensKnown: false }
+      : {}),
     ...(totalTokens !== undefined ? { totalTokens } : {}),
     ...(cacheReadInputTokens !== undefined
       ? { cacheReadInputTokens }
@@ -128,6 +140,14 @@ export function tokenUsageFromData(data: Record<string, unknown>): TokenUsage | 
     ...(reasoningTokens !== undefined ? { reasoningTokens } : {}),
     ...(cost !== undefined ? { cost } : {}),
   };
+}
+
+export function safeSum(...values: number[]): number {
+  const sum = values.reduce((left, right) => left + right, 0);
+  if (!Number.isSafeInteger(sum)) {
+    throw new Error("Tangle token total exceeded the safe integer range");
+  }
+  return sum;
 }
 
 function firstValidatedNumber(

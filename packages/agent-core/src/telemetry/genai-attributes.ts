@@ -20,6 +20,7 @@ import {
   OPERATION_NAME_ATTR,
   OUTPUT_TOKEN_ATTR_KEYS,
 } from "@tangle-network/agent-trace-contract";
+import type { TokenUsageCounts } from "./token-usage.js";
 
 /** Model that served a request — the primary key writers emit. */
 export const GEN_AI_REQUEST_MODEL = ATTR.model;
@@ -59,17 +60,9 @@ export const GEN_AI_INPUT_TOKEN_KEYS: readonly string[] = INPUT_TOKEN_ATTR_KEYS;
 export const GEN_AI_OUTPUT_TOKEN_KEYS: readonly string[] = OUTPUT_TOKEN_ATTR_KEYS;
 
 /** A model/token usage record to lower into the GenAI attribute bag. */
-export interface GenAiUsage {
+export interface GenAiUsage extends Partial<TokenUsageCounts> {
   /** Model slug; omitted from the attribute bag when absent or empty. */
   model?: string;
-  /** Prompt tokens; omitted unless a finite, non-negative number. */
-  inputTokens?: number;
-  /** Completion tokens; omitted unless a finite, non-negative number. */
-  outputTokens?: number;
-  /** Prompt tokens served from cache; omitted unless finite and non-negative. */
-  cacheReadTokens?: number;
-  /** Prompt tokens written into cache; omitted unless finite and non-negative. */
-  cacheWriteTokens?: number;
 }
 
 function isNonNegativeFinite(n: number | undefined): n is number {
@@ -90,6 +83,7 @@ export function genAiUsageAttributes(
   if (typeof usage.model === "string" && usage.model.length > 0) {
     attrs[GEN_AI_REQUEST_MODEL] = usage.model;
   }
+  if (usage.tokensKnown === false) return attrs;
   if (isNonNegativeFinite(usage.inputTokens)) {
     attrs[GEN_AI_USAGE_INPUT_TOKENS] = usage.inputTokens;
   }
