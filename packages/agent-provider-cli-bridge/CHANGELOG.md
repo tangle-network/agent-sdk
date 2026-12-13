@@ -1,5 +1,11 @@
 # @tangle-network/agent-provider-cli-bridge
 
+## 2.0.31
+
+### Patch Changes
+
+- 57990bc: Wait for the Bridge to commit a streamed error on the same run. Return confirmed provider rate limits as capacity failures with any supplied reset time, preserving the observed usage.
+
 ## 2.0.30
 
 ### Patch Changes
