@@ -404,23 +404,13 @@ export async function collectCliBridgeTurnResult(
   let servedModel: string | undefined;
   let systemFingerprint: string | undefined;
   let streamError: unknown;
-  let failure: AgentTurnResult["failure"];
+  let failedStatus: AgentEnvironmentEvent["data"] | undefined;
   try {
     for await (const event of source) {
       if (eventCount < MAX_CLI_BRIDGE_RESULT_EVENTS) events.push(event);
       else events[eventCount % MAX_CLI_BRIDGE_RESULT_EVENTS] = event;
       eventCount += 1;
-      if (event.type === "status" && event.data.status === "failed") {
-        const { statusCode, errorCode, resetAt } = event.data;
-        if (statusCode === 429 || errorCode === "upstream_unavailable") {
-          failure = {
-            kind: "capacity",
-            code: errorCode === "upstream_unavailable" || errorCode === "provider_quota_exhausted"
-              ? errorCode : "provider_rate_limit",
-            ...(typeof resetAt === "string" ? { resetAt } : {}),
-          };
-        }
-      }
+      if (event.type === "status" && event.data.status === "failed") failedStatus = event.data;
       const finalText = event.data.finalText;
       if (typeof finalText === "string") {
         text = finalText;
@@ -461,7 +451,9 @@ export async function collectCliBridgeTurnResult(
     streamError = error;
   }
 
-  const snapshot = await getCliBridgeRun(options, transport, run, undefined, signal);
+  // The stream can report a provider failure before the same run's terminal commit.
+  // Surface events immediately and use the Bridge's bounded wait on the result read.
+  const snapshot = await getCliBridgeRun(options, transport, run, failedStatus ? 30_000 : undefined, signal);
   if (!snapshot) {
     if (streamError) throw streamError;
     throw new Error(`cli-bridge lost run "${run.id}" before reading its result`);
@@ -471,6 +463,18 @@ export async function collectCliBridgeTurnResult(
     throw new Error(`cli-bridge run "${run.id}" has no terminal result`);
   }
   const success = snapshot.status === "done" && streamError === undefined;
+  let failure: AgentTurnResult["failure"];
+  if (snapshot.status === "error" && failedStatus) {
+    const { statusCode, errorCode, resetAt } = failedStatus;
+    if (statusCode === 429 || errorCode === "upstream_unavailable") {
+      failure = {
+        kind: "capacity",
+        code: errorCode === "upstream_unavailable" || errorCode === "provider_quota_exhausted"
+          ? errorCode : "provider_rate_limit",
+        ...(typeof resetAt === "string" ? { resetAt } : {}),
+      };
+    }
+  }
   const resultEvents = eventCount <= MAX_CLI_BRIDGE_RESULT_EVENTS
     ? events
     : [
@@ -480,7 +484,7 @@ export async function collectCliBridgeTurnResult(
   return AgentTurnResultSchema.parse({
     text,
     success,
-    ...(snapshot.status === "error" && failure ? { failure } : {}),
+    ...(failure ? { failure } : {}),
     ...(!success
       ? {
           error: streamError instanceof Error

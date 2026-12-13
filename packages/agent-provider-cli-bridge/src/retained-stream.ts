@@ -144,14 +144,6 @@ export async function* streamCliBridgeTurn(
       const code = typeof error.type === "string" && error.type ? error.type : undefined;
       const status = typeof error.status === "number" && Number.isInteger(error.status) &&
         error.status >= 400 && error.status <= 599 ? error.status : undefined;
-      // A failure frame can reach both readers before the durable status commits.
-      // Join the same execution, as for successful and canonical terminal frames.
-      if (!cancelled) {
-        const snapshot = await terminalRunSnapshot(runId, readAuthoritativeRun);
-        if (snapshot.status !== "error") {
-          throw new Error(`cli-bridge error frame contradicts retained run status ${snapshot.status}`);
-        }
-      }
       const resetAt = typeof error.resetAt === "string" && Number.isFinite(Date.parse(error.resetAt))
         ? new Date(error.resetAt).toISOString() : undefined;
       // The subscription remedy comes from the Bridge's structured fields, never its message text.
