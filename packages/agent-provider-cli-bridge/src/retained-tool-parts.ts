@@ -54,6 +54,7 @@ export function createRetainedToolParts(sessionID: string, messageID: string) {
         const attributes = {
           ...(input === undefined ? { argsCaptured: false } : {}),
           ...(output === undefined ? { outputCaptured: false } : {}),
+          ...(result.exitCode === undefined ? {} : { exitCode: result.exitCode }),
         };
         const shared = {
           input: input ?? {},

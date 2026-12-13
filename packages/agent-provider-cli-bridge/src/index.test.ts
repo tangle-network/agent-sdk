@@ -1430,7 +1430,8 @@ describe("createCliBridgeProvider", () => {
       { tool_calls: [{ index: 0, function: { arguments: '"README.md"}' } }] },
       { tool_calls: [{ index: 0, id: "shell", function: { name: "Bash", arguments: '{"command":"false"}' } }] },
       { tool_results: [result, result] },
-      { tool_results: [{ id: "shell", name: "Bash", status: "error", error: "exit 1" }] },
+      { tool_results: [{ id: "shell", name: "Bash", status: "error", error: "exit 1", exit_code: 1 }] },
+      { tool_results: [{ id: "silent", name: "Bash", status: "completed", output: "", exit_code: 0 }] },
       { tool_results: [{ id: "before-resume", name: "read_file", status: "completed" }] },
     ];
     const provider = createCliBridgeProvider({
@@ -1454,7 +1455,8 @@ describe("createCliBridgeProvider", () => {
       ["read", { status: "running", input: { path: "README.md" } }],
       ["shell", { status: "running", input: { command: "false" } }],
       ["read", { status: "completed", input: { path: "README.md" }, output: "exact contents" }],
-      ["shell", { status: "error", input: { command: "false" }, error: "exit 1", metadata: { outputCaptured: false } }],
+      ["shell", { status: "error", input: { command: "false" }, error: "exit 1", metadata: { outputCaptured: false, exitCode: 1 } }],
+      ["silent", { status: "completed", input: {}, output: "", metadata: { argsCaptured: false, exitCode: 0 } }],
       ["before-resume", { status: "completed", input: {}, output: null, metadata: { argsCaptured: false, outputCaptured: false } }],
     ]);
   });

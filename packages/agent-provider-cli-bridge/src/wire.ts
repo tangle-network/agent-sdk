@@ -384,18 +384,20 @@ export function toolResultsFromDelta(value: unknown): Array<{
   status: "completed" | "error";
   output?: string;
   error?: string;
+  exitCode?: number;
 }> {
   const results = providerUsageFromOpenAi(value)?.tool_results;
   if (!Array.isArray(results)) return [];
   return results.flatMap((entry) => {
     const result = providerUsageFromOpenAi(entry);
     if (!result) return [];
-    const { id, name, status, output, error } = result;
+    const { id, name, status, output, error, exit_code: exitCode } = result;
     if (typeof id !== "string" || !id || typeof name !== "string" || !name ||
       (status !== "completed" && status !== "error")) return [];
     return [{ id, name, status,
       ...(typeof output === "string" ? { output } : {}),
       ...(typeof error === "string" ? { error } : {}),
+      ...(typeof exitCode === "number" && Number.isSafeInteger(exitCode) ? { exitCode } : {}),
     }];
   });
 }
