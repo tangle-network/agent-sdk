@@ -427,7 +427,17 @@ export function usageFromOpenAi(value: unknown): TokenUsage | undefined {
     if (count !== undefined) usage[key] = count;
   }
   const cost = finiteNonNegativeNumber(record.cost);
-  if (cost !== undefined) usage.cost = cost;
+  if (cost !== undefined) {
+    usage.cost = cost;
+  } else {
+    // The Bridge sends a price it worked out from token rates beside `cost_known: false`. It is
+    // carried under its own name and status, and never becomes `cost`: nobody was billed it.
+    const estimate = record.cost_known === true ? undefined : finiteNonNegativeNumber(record.estimated_cost);
+    if (estimate !== undefined) {
+      usage.estimatedCost = estimate;
+      usage.costStatus = "estimated";
+    }
+  }
   return usage;
 }
 

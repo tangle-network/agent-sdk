@@ -3,6 +3,7 @@ import {
   CONTRACT_MAX_ARRAY_LENGTH,
   type StreamEvent,
   type TokenUsage,
+  tokenUsageCostStatus,
 } from "@tangle-network/agent-interface";
 import type {
   AgentEnvironmentEvent,
@@ -549,10 +550,20 @@ export function addTokenUsage(
   if (!next) return current;
   if (!current) return { ...next };
   const sum = Object.fromEntries(Object.entries(next).flatMap(([key, count]) => {
-    if (key === "tokensKnown" || typeof count !== "number") return [];
-    const prior = current[key as Exclude<keyof TokenUsage, "tokensKnown">];
+    if (key === "tokensKnown" || key === "cost" || key === "estimatedCost" || typeof count !== "number") return [];
+    const prior = current[key as Exclude<keyof TokenUsage, "tokensKnown" | "costStatus">];
     return prior === undefined ? [] : [[key, prior + count]];
   })) as unknown as TokenUsage;
+  // Billed amounts add up to a billed amount. One estimate among the parts makes the total an
+  // estimate, and a part with neither leaves the total unknown: no amount and no status.
+  const statuses = [tokenUsageCostStatus(current), tokenUsageCostStatus(next)];
+  const amount = (current.cost ?? current.estimatedCost ?? 0) + (next.cost ?? next.estimatedCost ?? 0);
+  if (statuses.every((status) => status === "known")) {
+    sum.cost = amount;
+  } else if (!statuses.includes("unknown")) {
+    sum.estimatedCost = amount;
+    sum.costStatus = "estimated";
+  }
   // A sum with an unmeasured part is not a measurement.
   return current.tokensKnown === false || next.tokensKnown === false
     ? { ...sum, tokensKnown: false }
@@ -593,6 +604,10 @@ function foldProviderUsage(
     if (current.cost_known === true && next.cost_known === true && typeof cost === "number" && typeof delta === "number") {
       folded.cost = cost + delta;
     } else { delete folded.cost; folded.cost_known = false; }
+    // An estimate adds up the same way, and a part without one leaves the total without one.
+    const estimate = current.estimated_cost, deltaEstimate = next.estimated_cost;
+    if (typeof estimate === "number" && typeof deltaEstimate === "number") folded.estimated_cost = estimate + deltaEstimate;
+    else delete folded.estimated_cost;
   }
   return folded;
 }

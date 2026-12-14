@@ -451,6 +451,23 @@ export interface AgentEnvironmentCapabilities {
     continue: boolean;
     list: boolean;
     messages: boolean;
+    /**
+     * The runner lists the commands a session accepts (its slash commands), and the provider can
+     * read that list. False says the runner has no list. Absent means the provider does not say;
+     * a caller then asks for the list and takes an empty answer as "no list".
+     */
+    commands?: boolean;
+  };
+  /**
+   * How the runner takes the parts of a turn's input. Absent means the provider does not say, so
+   * a caller cannot assume an attached image is seen as an image.
+   */
+  turnInput?: {
+    /**
+     * An image part reaches the runner as its own image input. False means the runner is told of
+     * the image some other way, such as a path named in the prompt, and may never look at it.
+     */
+    image: boolean;
   };
   /** Present only when retained-run identity and cancellation are complete. */
   retainedControl?: {
@@ -606,7 +623,9 @@ export const AgentEnvironmentCapabilitiesSchema = z
       continue: z.boolean(),
       list: z.boolean(),
       messages: z.boolean(),
+      commands: z.boolean().optional(),
     }),
+    turnInput: z.strictObject({ image: z.boolean() }).optional(),
     retainedControl: z
       .strictObject({
         exactRunIdentity: z.boolean(),

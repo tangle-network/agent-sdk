@@ -19,6 +19,16 @@ export interface CliBridgeControls {
   readonly interactionKinds: readonly string[];
   /** Part types `AgentTurnInput.parts` carries to the Bridge unchanged. */
   readonly inputParts: readonly ("text" | "file" | "image")[];
+  /**
+   * Whether an image part reaches the runner as its own image input, as the Bridge states it.
+   * Absent when the Bridge does not say.
+   */
+  readonly nativeImageInput?: boolean;
+  /**
+   * Whether the runner lists its commands, as the Bridge states it. Absent when the Bridge does
+   * not say: `provider.runnerCommands` then answers `[]` for a runner without a list.
+   */
+  readonly runnerCommands?: boolean;
   /** `session.continueNative` and `session.contextBoundary` exist. */
   readonly nativeContinuation: boolean;
   /** The runner's own terminal session, when the route offers one. */
@@ -44,6 +54,10 @@ export function cliBridgeControls(capabilities: AgentEnvironmentCapabilities): C
       ? Object.freeze([...(capabilities.interactions?.kinds ?? [])])
       : Object.freeze([]),
     inputParts: INPUT_PARTS,
+    ...(capabilities.turnInput === undefined ? {} : { nativeImageInput: capabilities.turnInput.image }),
+    ...(capabilities.sessions.commands === undefined
+      ? {}
+      : { runnerCommands: capabilities.sessions.commands }),
     nativeContinuation: supportsCliBridgeNativeContinuation(capabilities),
     terminal: capabilities.interactiveAgent,
   };
