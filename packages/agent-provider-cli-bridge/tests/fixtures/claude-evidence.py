@@ -16,8 +16,81 @@ def send(value):
 def flag(name):
     return sys.argv[sys.argv.index(name) + 1] if name in sys.argv[:-1] else None
 
+def retained_session():
+    """One process for every turn of a session, as the Bridge's retained Claude launch expects.
+
+    A user line while no turn runs starts a turn; one that arrives during a turn is a steer.
+    Each turn names this process, so a reader can tell one retained process from one per turn.
+    """
+    import uuid
+    process = uuid.uuid4().hex
+    session = flag("--session-id") or flag("--resume") or "evidence-retained"
+    turn = None
+    turns = 0
+    pending = None
+
+    def say(identity, text):
+        send({"type": "assistant", "uuid": str(uuid.uuid4()),
+              "message": {"id": identity, "model": "provider-observed", "content": [{"type": "text", "text": text}]}})
+
+    def finish(text):
+        send({"type": "result", "subtype": "success", "session_id": session, "result": text, "is_error": False,
+              "usage": {"input_tokens": 3, "output_tokens": 5}})
+
+    def ask(file):
+        send({"type": "control_request", "request_id": "retained-permission-" + str(turns),
+              "request": {"subtype": "can_use_tool", "tool_name": "Write",
+                          "input": {"file_path": os.path.join(os.getcwd(), file), "content": "written"}}})
+        return {"id": "retained-permission-" + str(turns), "file": file}
+
+    for line in sys.stdin:
+        message = json.loads(line)
+        kind = message.get("type")
+        if kind == "user":
+            content = message["message"]["content"]
+            text = "\n".join(block.get("text", "") for block in content if block.get("type") == "text")
+            send({"type": "command_lifecycle", "command_uuid": message["uuid"], "state": "queued"})
+            send({"type": "command_lifecycle", "command_uuid": message["uuid"], "state": "started"})
+            send({**message, "isReplay": True})
+            if turn is None:
+                turns += 1
+                turn = text
+                send({"type": "system", "subtype": "init", "session_id": session, "model": "init-configured"})
+                say("retained-process-" + str(turns), "retained-process:" + process + " turn:" + str(turns))
+                if "await-steer" in text:
+                    # The turn stays open until the caller steers it.
+                    say("retained-working-" + str(turns), "retained-working")
+                else:
+                    received = [block.get("type") + ":" + block.get("text", "") for block in content]
+                    say("retained-received-" + str(turns), "retained-received:" + json.dumps(received))
+                    finish("retained-received")
+                    turn = None
+            else:
+                say("retained-steered-" + str(turns), "retained-steered:" + text)
+                pending = ask(re.search(r"write (\S+)", turn).group(1))
+        elif kind == "control_response" and pending and message["response"].get("request_id") == pending["id"]:
+            send({"type": "control_response", "response": {"request_id": pending["id"]}})
+            response = message["response"]
+            allowed = response.get("subtype") == "success" and (response.get("response") or {}).get("behavior") == "allow"
+            outcome = "retained-refused"
+            if allowed:
+                try:
+                    with open(os.path.join(os.getcwd(), pending["file"]), "w", encoding="utf-8") as file:
+                        file.write("written")
+                    outcome = "retained-wrote:" + pending["file"]
+                except OSError as error:
+                    outcome = "retained-write-failed:" + str(error)
+            say("retained-outcome-" + str(turns), outcome)
+            finish(outcome)
+            turn = None
+            pending = None
+    raise SystemExit(0)
+
 # Retained Claude receives a single JSONL user command and keeps stdin open.
 schema_arg = flag("--json-schema")
+# Without an authored schema the retained launch is told apart by its receipt flag.
+if schema_arg is None and "--replay-user-messages" in sys.argv:
+    retained_session()
 native_command = None if schema_arg is None else json.loads(sys.stdin.readline())
 prompt = " ".join(sys.argv[1:]) + "\n" + (
     sys.stdin.read() if native_command is None else json.dumps(native_command)
