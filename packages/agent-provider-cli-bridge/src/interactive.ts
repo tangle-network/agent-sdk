@@ -621,6 +621,7 @@ function attachedTerminal(args: AttachedTerminalArgs): AgentInteractiveTerminalS
 }
 
 /** The `data` of a `{ success, data }` answer, or the Bridge's refusal as an error. */
+export { envelopeData as interactiveEnvelopeData };
 function envelopeData(status: number, text: string, action: string): unknown {
   const body = safeJson(text);
   if (status >= 200 && status < 300 && body?.success === true && "data" in body) {

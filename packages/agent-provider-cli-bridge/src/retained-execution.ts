@@ -48,7 +48,7 @@ import {
 import { modelRequestCount, providerUsageFromOpenAi, responseIdentityFromOpenAi, usageFromOpenAi } from "./wire.js";
 import { lookupCliBridgeContext } from "./context-transfer.js";
 
-const MAX_CLI_BRIDGE_RESULT_EVENTS = 1_024;
+export const MAX_CLI_BRIDGE_RESULT_EVENTS = 1_024;
 
 export async function* streamTrackedCliBridgeTurn(
   options: CliBridgeProviderOptions,

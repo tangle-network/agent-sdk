@@ -145,9 +145,7 @@ actualBridge("actual cli-bridge native response evidence", () => {
 
 actualBridge("actual OpenCode incremental usage coverage", () => {
   it.each(["partial-deltas", "complete-deltas"])("retains %s across ring eviction and cumulative HTTP result", async scenario => {
-    // The fixture's 1,024-event stream took 5.4 s on a quiet gate host and 12.7 s on a loaded one,
-    // so the harness default of 10 s for the runner decided the outcome by host load.
-    const bridge = await startActualBridge("opencode", { CLI_TIMEOUT_MS: "40000" });
+    const bridge = await startActualBridge("opencode");
     try {
       const provider = createCliBridgeProvider({ baseUrl: bridge.baseUrl, defaultModel: "opencode/fixture-provider/requested" });
       const environment = await provider.create({
