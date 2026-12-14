@@ -414,7 +414,9 @@ describe("cli-bridge native retained sessions", () => {
       download: false,
       cwdBases: { repository: false, host: true },
     });
-    expect(capabilities.interactions?.kinds).toEqual(["permission"]);
+    // Interaction kinds, answer fields and scopes are published as the Bridge advertised them.
+    expect(capabilities.interactions?.kinds).toEqual(["permission", "question"]);
+    expect(capabilities.interactions?.answerFieldTypes).toEqual(["select", "text"]);
     expect(capabilities.observation?.modelUsage).toBe(true);
 
     const environment = await provider.create({
@@ -571,7 +573,8 @@ describe("cli-bridge native retained sessions", () => {
         },
       }),
     });
-    expect((await provider.capabilities()).interactions).toBeUndefined();
+    // The declared document proves the native session, so it holds for every runner on it.
+    expect((await provider.capabilities()).interactions?.responseIdempotency).toBe(true);
     const pi = await provider.create({
       idempotencyKey: "pi-environment",
       profile: { name: "pi", harness: "pi" },
@@ -586,8 +589,9 @@ describe("cli-bridge native retained sessions", () => {
       idempotencyKey: "codex-environment",
       profile: { name: "codex", harness: "codex" },
     });
-    expect(codex.capabilities?.interactions).toBeUndefined();
-    expect(codex.respondToInteraction).toBeUndefined();
+    expect(codex.capabilities?.interactions?.responseIdempotency).toBe(true);
+    expect(codex.respondToInteraction).toBeTypeOf("function");
+    expect(codex.session!("codex-session").steerRun).toBeTypeOf("function");
   });
 
   it("uses native session turns and forwards exact interaction posture, including empty maps", async () => {

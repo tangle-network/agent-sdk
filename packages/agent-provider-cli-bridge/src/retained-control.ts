@@ -330,7 +330,7 @@ function clearCancellation(
   if (run.cancellation === cancellation) run.cancellation = undefined;
 }
 
-function waitForOperation<T>(operation: Promise<T>, signal?: AbortSignal): Promise<T> {
+export function waitForOperation<T>(operation: Promise<T>, signal?: AbortSignal): Promise<T> {
   if (!signal) return operation;
   if (signal.aborted) {
     void operation.catch(() => {});

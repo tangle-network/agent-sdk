@@ -13,6 +13,8 @@ import type {
 import type {
   AgentRunCancellationAcknowledgement,
   AgentRunControlRef,
+  AgentRunSteerAcknowledgement,
+  AgentRunSteerRequest,
   TokenUsage,
   ContextTransferRequest,
   ContextTransferReceipt,
@@ -50,8 +52,10 @@ import {
   supportsCliBridgeNativeContinuation,
   supportsCliBridgeNativeAdmissionControl,
   supportsCliBridgeNativeInteractions,
+  supportsCliBridgeNativeSession,
   type CliBridgeNativeSessionCache,
 } from "./retained-native.js";
+import { steerCliBridgeRun, type CliBridgeSteerReceipts } from "./retained-steer.js";
 import {
   assertRunMatchesControlRef,
   exactControlRefForSession,
@@ -85,7 +89,6 @@ export interface CreateCliBridgeEnvironmentArgs {
    * action the document did not carry.
    */
   readonly capabilities: AgentEnvironmentCapabilities;
-  readonly selectedBackend?: string;
   readonly selectedModel?: string;
   /** Called once this environment is retired, so the provider forgets its create request. */
   readonly onDestroyed?: () => void;
@@ -114,12 +117,13 @@ export function createCliBridgeEnvironment(
   const runs = new Map<string, CliBridgeRun>();
   const sessions = new Map<string, CliBridgeSessionState>();
   const nativeSessions: CliBridgeNativeSessionCache = new Map();
+  const steerReceipts: CliBridgeSteerReceipts = new Map();
   const readers = new Set<AbortController>();
   const usageLog = createExecutionUsageLog();
-  const useNativeInteractions = supportsCliBridgeNativeInteractions(
-    args.capabilities,
-    args.selectedBackend,
-  );
+  // The document selects the transport for every runner: a route that proves a native session
+  // runs each turn in that one retained process, and any other route runs one-shot.
+  const useNativeSession = supportsCliBridgeNativeSession(args.capabilities);
+  const useNativeInteractions = supportsCliBridgeNativeInteractions(args.capabilities);
   const requiresNativeOutput = environmentInput.providerOptions?.outputSchema !== undefined;
   if (
     requiresNativeOutput &&
@@ -128,7 +132,7 @@ export function createCliBridgeEnvironment(
   ) {
     throw new Error("CLI Bridge outputSchema requires exact native retained JSON-schema support");
   }
-  const useNativeRetainedTransport = useNativeInteractions || requiresNativeOutput;
+  const useNativeRetainedTransport = useNativeSession || requiresNativeOutput;
   const respondToInteraction = useNativeInteractions
     ? cliBridgeInteractionResponder({
         options,
@@ -253,6 +257,7 @@ export function createCliBridgeEnvironment(
         capabilities: args.capabilities,
         interactionsEnabled: respondToInteraction !== undefined,
         useNativeRetainedTransport,
+        steerReceipts: useNativeSession ? steerReceipts : undefined,
         selectedModel: args.selectedModel,
         acceptedContextTransfer: args.acceptedContextTransfer,
       });
@@ -349,6 +354,8 @@ interface CreateCliBridgeSessionArgs {
   readonly capabilities: AgentEnvironmentCapabilities;
   readonly interactionsEnabled: boolean;
   readonly useNativeRetainedTransport: boolean;
+  /** Present exactly when the route proves a native session, which is what steering reaches. */
+  readonly steerReceipts: CliBridgeSteerReceipts | undefined;
   readonly selectedModel?: string;
 }
 
@@ -398,6 +405,7 @@ function createCliBridgeSession(args: CreateCliBridgeSessionArgs): AgentSession 
         environmentId: args.environmentId,
       })
     : undefined;
+  const steerReceipts = args.steerReceipts;
 
   return {
     id: args.id,
@@ -551,6 +559,23 @@ function createCliBridgeSession(args: CreateCliBridgeSessionArgs): AgentSession 
               args.usageLog.record(result.controlRef.executionId, result.result.usage);
             }
             return result;
+          },
+        }
+      : {}),
+    ...(steerReceipts
+      ? {
+          async steerRun(
+            request: AgentRunSteerRequest,
+            steerOptions?: { signal?: AbortSignal },
+          ): Promise<AgentRunSteerAcknowledgement> {
+            return steerCliBridgeRun(
+              args.options,
+              args.transport,
+              requireCurrentRun(),
+              request,
+              steerReceipts,
+              steerOptions?.signal,
+            );
           },
         }
       : {}),
