@@ -131,13 +131,11 @@ interface RunningBridge {
 export async function startActualBridge(
   harness: "pi" | "claude" | "opencode" = "pi",
   bridgeEnv: Readonly<Record<string, string>> = {},
-  /** Another installed cli-bridge checkout, for a test that needs routes the default one lacks. */
-  bridgeRoot: string | undefined = BRIDGE_ROOT,
 ): Promise<RunningBridge> {
-  if (!bridgeRoot) {
+  if (!BRIDGE_ROOT) {
     throw new Error("CLI_BRIDGE_INTEGRATION_ROOT must name an installed cli-bridge source checkout");
   }
-  const bridgeTsx = join(bridgeRoot, "node_modules", ".bin", "tsx");
+  const bridgeTsx = join(BRIDGE_ROOT, "node_modules", ".bin", "tsx");
   const fixtureRoot = mkdtempSync(join(homedir(), ".cache", "agent-sdk-cli-bridge-"));
   const dataDir = join(fixtureRoot, "data");
   const agentDir = join(fixtureRoot, "pi-agent");
@@ -173,7 +171,7 @@ export async function startActualBridge(
   );
   const port = await freePort();
   const spawnBridge = (): ReturnType<typeof spawn> => spawn(bridgeTsx, ["src/server.ts"], {
-    cwd: bridgeRoot,
+    cwd: BRIDGE_ROOT,
     env: {
       ...process.env,
       BRIDGE_HOST: "127.0.0.1",

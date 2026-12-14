@@ -31,8 +31,7 @@ import {
 } from "@tangle-network/agent-provider-cli-bridge";
 import { startActualBridge } from "./actual-bridge.js";
 
-const INTERACTIVE_ROOT = process.env.CLI_BRIDGE_INTERACTIVE_ROOT?.trim();
-const terminalBridge = INTERACTIVE_ROOT ? describe : describe.skip;
+const terminalBridge = process.env.CLI_BRIDGE_INTEGRATION_ROOT?.trim() ? describe : describe.skip;
 
 const MODEL = "claude-code/requested-model";
 const NINE_FLAGS = {
@@ -206,11 +205,11 @@ terminalBridge("the Bridge's terminal sessions as interactiveAgent", () => {
     writeFileSync(program, terminalProgram, { encoding: "utf8", mode: 0o700 });
     const configDir = join(fixtureDir, "claude-config");
     mkdirSync(configDir, { mode: 0o700 });
-    bridge = await startActualBridge(
-      "claude",
-      { BRIDGE_JAIL_MODE: "off", CLAUDE_BIN: program, CLAUDE_CONFIG_DIR: configDir },
-      INTERACTIVE_ROOT,
-    );
+    bridge = await startActualBridge("claude", {
+      BRIDGE_JAIL_MODE: "off",
+      CLAUDE_BIN: program,
+      CLAUDE_CONFIG_DIR: configDir,
+    });
     options = { baseUrl: bridge.baseUrl, defaultModel: MODEL, interactiveAgent: true };
     const provider = createCliBridgeProvider(options);
     // The route's document and the terminal document are read together.
