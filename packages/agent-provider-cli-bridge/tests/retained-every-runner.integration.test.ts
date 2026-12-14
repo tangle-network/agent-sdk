@@ -11,6 +11,7 @@ import {
 import { describe, expect, it } from "vitest";
 import {
   cliBridgeControls,
+  closeExactCliBridgeSession,
   createCliBridgeProvider,
   defaultCliBridgeCapabilities,
 } from "@tangle-network/agent-provider-cli-bridge";
@@ -58,14 +59,15 @@ actualBridge("a retained native session for a runner other than Pi", () => {
     const bridge = await startActualBridge("claude", LOCAL_BRIDGE);
     const posts: string[] = [];
     try {
-      const provider = createCliBridgeProvider({
+      const options = {
         baseUrl: bridge.baseUrl,
         defaultModel: MODEL,
-        fetch: async (input, init) => {
+        fetch: (async (input, init) => {
           if (init?.method === "POST") posts.push(new URL(String(input)).pathname);
           return fetch(input, init);
-        },
-      });
+        }) as typeof fetch,
+      };
+      const provider = createCliBridgeProvider(options);
       const capabilities = await provider.capabilities();
       expect(capabilities.interactions?.kinds, bridge.logs()).toContain("permission");
       const controls = cliBridgeControls(capabilities);
@@ -181,9 +183,25 @@ actualBridge("a retained native session for a runner other than Pi", () => {
       const received = secondText.find((text) => text.startsWith("retained-received:"));
       expect(received, JSON.stringify(secondText)).toMatch(/image:|retained-input\.png/u);
 
+      // The session holds that process until it is closed. Closing ends it, and the session
+      // then takes no further turn.
+      const exited = join(bridge.projectDir, `retained-exit-${process}`);
+      expect(existsSync(exited)).toBe(false);
+      await closeExactCliBridgeSession(options, second.controlRef);
+      expect(readFileSync(exited, "utf8"), bridge.logs()).toBe("2");
+      await closeExactCliBridgeSession(options, second.controlRef);
+      await expect(environment.dispatch!({
+        prompt: "evidence-case:retained after close",
+        sessionId,
+        turnId: "sdk-retained-every-runner-turn-3",
+        executionId: "sdk-retained-every-runner-run-3",
+      })).rejects.toThrow(/closed/u);
+
       expect(posts).not.toContain("/v1/chat/completions");
       expect(posts.filter((pathname) => pathname === "/v1/sessions")).toHaveLength(1);
-      expect(posts.filter((pathname) => pathname === `/v1/sessions/${sessionId}/turns`)).toHaveLength(2);
+      // Two turns that ran and the one a closed session refused.
+      expect(posts.filter((pathname) => pathname === `/v1/sessions/${sessionId}/turns`)).toHaveLength(3);
+      expect(posts.filter((pathname) => pathname === `/v1/sessions/${sessionId}/close`)).toHaveLength(1);
       // Two for the repeated operation, one for the late steer, none for the interrupt.
       expect(posts.filter((pathname) => pathname === `/v1/sessions/${sessionId}/steer`)).toHaveLength(3);
       expect(existsSync(imagePath)).toBe(true);

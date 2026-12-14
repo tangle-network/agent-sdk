@@ -84,6 +84,12 @@ def retained_session():
             finish(outcome)
             turn = None
             pending = None
+    # The Bridge closed stdin: the session is over, and this process says so before it exits.
+    try:
+        with open(os.path.join(os.getcwd(), "retained-exit-" + process), "w", encoding="utf-8") as file:
+            file.write(str(turns))
+    except OSError:
+        pass
     raise SystemExit(0)
 
 # Retained Claude receives a single JSONL user command and keeps stdin open.
