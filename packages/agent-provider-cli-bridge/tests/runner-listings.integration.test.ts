@@ -70,6 +70,8 @@ actualBridge("the runner's own lists through a real Bridge", () => {
           return fetch(input, init);
         }) as typeof fetch,
       });
+      // Reading the capability document is what tells create that this route has a native session.
+      await provider.capabilities();
       const environment = await provider.create({
         idempotencyKey: "sdk-runner-listings-commands-environment",
         profile: { name: "runner-listings-commands", harness: "claude-code" },
