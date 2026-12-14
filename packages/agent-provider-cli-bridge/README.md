@@ -245,6 +245,28 @@ A native session changes three things for a consumer that ran one process per tu
 A consumer that needs one process per turn on such a route passes `capabilities: defaultCliBridgeCapabilities(harness)`, which declares no native session.
 Create asks the Bridge only for a route `provider.capabilities()` has read, a Pi route, or an `outputSchema` route, so call `provider.capabilities()` first.
 
+### The runner's commands and its own sessions
+
+Two lists come from the runner itself, through the Bridge:
+
+```ts
+// The slash commands the session's runner offers: its built-ins and the user's and project's own.
+const commands = await provider.runnerCommands({ sessionId })
+// [{ name: 'review-pr', description: 'Review a pull request', argumentHint: '<number>', source: 'user' }, ...]
+
+// The sessions the runner started itself in one working directory, newest first.
+const sessions = await provider.nativeSessions({ cwd: '/path/to/project' })
+// [{ id, cwd, updatedAt, title }]
+```
+
+- A turn whose text starts with `/name` runs a listed command, with the rest of the line as its arguments. `name` carries no slash.
+- `runnerCommands` needs a session the Bridge holds, so call it after the session's first dispatch. The Bridge asks a short-lived runner process that takes no turn and calls no model, and keeps the answer for 30 seconds.
+- `runnerCommands` answers `[]` for a runner that does not list its commands (the Bridge's 501) and for a Bridge that predates the list. Every other refusal throws.
+- `nativeSessions` asks the runner of `model`, or of the provider's `defaultModel`. To continue one of the sessions, create the environment with `providerOptions: { nativeSessionId: id }` and the same working directory.
+- Only a Bridge its user started with their own configuration (`BRIDGE_HOST_CONFIGURATION=user`) lists the runner's sessions: they are that user's conversations. Any other Bridge refuses.
+- A refusal is a `CliBridgeListingError` with the Bridge's `code` and HTTP `status`: `not_found_error` (404) for a session the Bridge does not hold, `invalid_state` (409) for a closed one, `capability_denied` (403 or 501) for a Bridge or runner that does not offer the list, `invalid_request_error` (400) for a relative `cwd` or a model no runner serves.
+- Both wait at most `cancelWaitMs` and end with the caller's `signal`.
+
 ## Terminal sessions
 
 A Bridge can run the runner's own terminal UI in a pseudo-terminal it keeps (`/v1/interactive`).

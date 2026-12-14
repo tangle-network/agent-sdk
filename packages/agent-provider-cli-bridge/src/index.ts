@@ -52,6 +52,14 @@ import {
   cliBridgeEnvironmentId,
   optionalCliBridgeEnvironmentRoute,
 } from "./environment-identity.js";
+import {
+  listCliBridgeNativeSessions,
+  listCliBridgeRunnerCommands,
+  type CliBridgeNativeSessionEntry,
+  type CliBridgeNativeSessionsInput,
+  type CliBridgeRunnerCommand,
+  type CliBridgeRunnerCommandsInput,
+} from "./runner-listings.js";
 import { resolveBridgeModel } from "./wire.js";
 
 export type { CliBridgeProviderOptions } from "./provider-options.js";
@@ -62,10 +70,27 @@ export { cliBridgeControls, type CliBridgeControls } from "./controls.js";
 export { safeEndpointFromBaseUrl } from "./observation.js";
 export { closeExactCliBridgeSession } from "./retained-control.js";
 export { CliBridgeInteractiveError } from "./interactive.js";
+export {
+  CliBridgeListingError,
+  type CliBridgeNativeSessionEntry,
+  type CliBridgeNativeSessionsInput,
+  type CliBridgeRunnerCommand,
+  type CliBridgeRunnerCommandsInput,
+} from "./runner-listings.js";
 
 export interface CliBridgeProvider extends AgentEnvironmentProvider {
   /** Recover the server-issued digest for one pre-dispatch retained admission. */
   lookupRun(input: CliBridgeRunLookupInput): Promise<AgentExactRunControlRef | null>;
+  /**
+   * The commands the runner of one retained session offers. A turn whose text starts with
+   * `/name` runs one. Empty when that runner does not list its commands.
+   */
+  runnerCommands(input: CliBridgeRunnerCommandsInput): Promise<CliBridgeRunnerCommand[]>;
+  /**
+   * The sessions a runner started itself under one working directory, newest first. A create
+   * with `providerOptions.nativeSessionId` continues one.
+   */
+  nativeSessions(input: CliBridgeNativeSessionsInput): Promise<CliBridgeNativeSessionEntry[]>;
 }
 
 export function createCliBridgeProvider(
@@ -235,6 +260,8 @@ export function createCliBridgeProvider(
     name,
     contextTransfer: createCliBridgeContextTransfer(options),
     lookupRun: (input) => lookupExactCliBridgeRun(options, name, input),
+    runnerCommands: (input) => listCliBridgeRunnerCommands(options, input),
+    nativeSessions: (input) => listCliBridgeNativeSessions(options, input),
     capabilities: () => {
       if (options.defaultModel !== undefined) {
         remotelyVerifiedRoutes.add(options.defaultModel);
