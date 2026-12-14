@@ -184,6 +184,7 @@ export function createCliBridgeTerminalObserver(
     async result(resultOptions): Promise<AgentTurnResult> {
       const kept: AgentEnvironmentEvent[] = [];
       let count = 0;
+      let firstEventId: string | undefined;
       let usage: TokenUsage | undefined;
       let modelRequests = 0;
       let lastMessage: string | undefined;
@@ -191,6 +192,7 @@ export function createCliBridgeTerminalObserver(
       let ending: { status: string; detail?: string } | undefined;
       // Reads from the oldest event the Bridge retains and returns when the runner has exited.
       for await (const event of events({ signal: resultOptions?.signal })) {
+        firstEventId ??= event.id;
         if (count < MAX_CLI_BRIDGE_RESULT_EVENTS) kept.push(event);
         else kept[count % MAX_CLI_BRIDGE_RESULT_EVENTS] = event;
         count += 1;
@@ -238,6 +240,9 @@ export function createCliBridgeTerminalObserver(
           detail: ending?.detail,
           modelRequests,
           events: count,
+          // "1" when the sums cover the whole run. A later id means the Bridge had already dropped
+          // the run's earlier events, so `usage` and `modelRequests` cover only what it still held.
+          ...(firstEventId === undefined ? {} : { firstEventId }),
         },
         events: count <= MAX_CLI_BRIDGE_RESULT_EVENTS
           ? kept

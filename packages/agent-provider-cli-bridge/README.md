@@ -323,6 +323,7 @@ const result = await observed.result() // once the runner has exited: its last t
 - `status` events are per turn: `completed` with detail `waiting-for-input` means the runner sits at its own prompt. The last one carries how the process ended (`exited`, `exited:<code>` or `stopped`).
 - A prompt typed in the terminal arrives as a `raw` event whose inner event is `{ type: "user-message", text }`. Each model call arrives as a `raw` usage event, which sets `usage` and `usageMode: "delta"` on the event.
 - `result()` returns when the runner has exited. It carries `sessionId`, `metadata.runId`, `metadata.executionId` and `metadata.requestDigest` equal to the run reference, and `success` only when the runner exited with code 0.
+- `result().usage` sums the events the Bridge still holds, and it keeps the newest 20,000 of a session. `metadata.firstEventId` is `"1"` when the sum covers the whole run; a later id means earlier events were already dropped and the sum is partial.
 - This session observes only. `prompt()` and `cancel()` refuse: a terminal takes prompts and stops through `environment.interactive(ref)` under a control claim.
 - The same call works on an environment rebuilt with `provider.get(id)`. It needs `interactiveAgent: true`, like the terminal itself.
 
