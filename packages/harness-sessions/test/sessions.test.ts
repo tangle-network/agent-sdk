@@ -187,6 +187,27 @@ describe('Claude Code', () => {
     expect(toChatMessages(s, { system: false }).map((m) => m.role)).toEqual(['user', 'assistant', 'user', 'user', 'tool', 'assistant'])
   })
 
+  it('reads a turn as ended when Claude Code writes its prompt snapshot after the answer', async () => {
+    // Records shaped as Claude Code 2.1.346 writes a first turn the model answers in one call: the answer
+    // (`end_turn`), then the prompt snapshot with the tool inventory, then the turn's duration. The snapshot
+    // is context Claude Code recorded, not a message anyone waits on, so the session has ended.
+    const file = fixture('claude-code', 'snapshot-after-answer.jsonl')
+    const s = await both(claudeCodeReader, claudeCodeRefForFile(file))
+    expect(s.modelCalls.map((c) => c.stopReason)).toEqual(['end_turn'])
+    expect(s.messages.map((m) => [m.role, m.actor, m.source])).toEqual([
+      ['user', 'human', undefined],
+      ['system', 'injected', 'prompt_snapshot'],
+      ['assistant', 'agent', undefined],
+      ['system', 'injected', 'prompt_snapshot'],
+    ])
+    expect(s.ending.status).toBe('completed')
+    // The next prompt reopens it: only context the harness recorded is passed over.
+    const rows = readFileSync(file, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
+    const next = { ...rows[0], uuid: '00000000-0000-4000-8000-000000000106', timestamp: '2026-12-14T08:04:10.000Z', message: { role: 'user', content: 'And a second word.' } }
+    const reopened = readSessionInput('claude-code', { text: [...rows, next].map((row) => JSON.stringify(row)).join('\n') + '\n' })
+    expect(reopened.ending.status).toBe('open')
+  })
+
   it('leaves a turn killed during its tool call open with the call pending', async () => {
     const s = await both(claudeCodeReader, claudeCodeRefForFile(fixture('claude-code', 'killed.jsonl')))
     expect(s.modelCalls).toHaveLength(1)
