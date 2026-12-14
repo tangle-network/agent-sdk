@@ -1,0 +1,84 @@
+import type { AgentExactRunControlRef } from "@tangle-network/agent-interface";
+import type { CreateAgentEnvironmentInput } from "@tangle-network/agent-interface/environment-provider";
+import { runSessionReplayConformance } from "@tangle-network/agent-provider-testkit";
+import { describe, expect, it } from "vitest";
+import {
+  closeExactCliBridgeSession,
+  createCliBridgeProvider,
+} from "@tangle-network/agent-provider-cli-bridge";
+import { startActualBridge } from "./actual-bridge.js";
+
+const actualBridge = process.env.CLI_BRIDGE_INTEGRATION_ROOT?.trim() ? describe : describe.skip;
+
+const MODEL = "claude-code/requested-model";
+const LOCAL_BRIDGE = { BRIDGE_JAIL_MODE: "off" };
+
+actualBridge("testkit conformance on a Claude Code native session", () => {
+  // The suite is the testkit's own: a detached turn keeps one durable control reference, a
+  // competing run cannot read it, every event has a stable id, and both the same client and a
+  // provider rebuilt from nothing replay the same events after a cursor.
+  it("meets session replay conformance with the turn in the retained session", async () => {
+    const bridge = await startActualBridge("claude", LOCAL_BRIDGE);
+    const posts: string[] = [];
+    try {
+      const options = {
+        baseUrl: bridge.baseUrl,
+        defaultModel: MODEL,
+        fetch: (async (input, init) => {
+          if (init?.method === "POST") posts.push(new URL(String(input)).pathname);
+          return fetch(input, init);
+        }) as typeof fetch,
+      };
+      // The same key and input name the same environment, so the rebuilt provider below reads
+      // the run through an environment of the same identity.
+      const createInput: Partial<CreateAgentEnvironmentInput> = {
+        idempotencyKey: "sdk-retained-conformance-environment",
+        profile: { name: "retained-conformance", harness: "claude-code" },
+        workspace: { cwd: { base: "host", path: bridge.projectDir } },
+      };
+      const sessionId = "sdk-retained-conformance-session";
+      let controlRef: AgentExactRunControlRef | undefined;
+
+      const report = await runSessionReplayConformance({
+        name: "cli-bridge-claude-native",
+        createProvider: () => createCliBridgeProvider(options),
+        createInput,
+        turn: {
+          prompt: "evidence-case:retained conformance turn",
+          sessionId,
+          turnId: "sdk-retained-conformance-turn",
+          executionId: "sdk-retained-conformance-run",
+        },
+        reconnect: async (reference) => {
+          controlRef = reference.controlRef as AgentExactRunControlRef;
+          const provider = createCliBridgeProvider(options);
+          await provider.capabilities();
+          const environment = await provider.create({
+            name: "cli-bridge-claude-native-environment",
+            ...createInput,
+          } as CreateAgentEnvironmentInput);
+          return environment.session!(reference.id, { controlRef });
+        },
+      });
+
+      expect(report.checked, bridge.logs()).toEqual([
+        "detach-control-reference",
+        "competing-run-isolation",
+        "stable-event-ids",
+        "same-client-replay",
+        "reconnected-replay",
+      ]);
+      expect(report.sessionId).toBe(sessionId);
+      // The turn the suite judged ran in the runner's retained process, not one process per turn.
+      expect(posts).not.toContain("/v1/chat/completions");
+      expect(posts.filter((path) => path === "/v1/sessions")).toHaveLength(1);
+      expect(posts.filter((path) => path === `/v1/sessions/${sessionId}/turns`)).toHaveLength(1);
+
+      // The suite's cleanup destroys the environment, which leaves the session open on purpose.
+      await closeExactCliBridgeSession(options, controlRef!);
+      expect(posts.filter((path) => path === `/v1/sessions/${sessionId}/close`)).toHaveLength(1);
+    } finally {
+      await bridge.stop();
+    }
+  });
+});
