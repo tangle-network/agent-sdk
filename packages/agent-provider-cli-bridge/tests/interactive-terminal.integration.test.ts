@@ -143,9 +143,29 @@ terminalBridge("the Bridge's terminal sessions as interactiveAgent", () => {
   let fixtureDir: string;
   let options: Parameters<typeof createCliBridgeProvider>[0];
   let environment: AgentEnvironment;
-  const starts = (): number => {
+  /** Sessions the Bridge holds. It records one when it starts a runner, before the answer. */
+  const bridgeSessions = async (): Promise<number> => {
+    const listing = await (await fetch(`${bridge.baseUrl}/v1/interactive`)).json() as {
+      data: { sessions: unknown[] };
+    };
+    return listing.data.sessions.length;
+  };
+  /** Runner processes that really started: each writes one line when it comes up. */
+  const processCount = (): number => {
     const log = join(fixtureDir, "terminal-starts.log");
     return existsSync(log) ? readFileSync(log, "utf8").split("\n").filter(Boolean).length : 0;
+  };
+  /**
+   * The line lands a moment after the Bridge answered the start (later on a loaded host), so the
+   * count is awaited, then held for a moment to catch a second process.
+   */
+  const processesStarted = async (expected: number): Promise<void> => {
+    const deadline = Date.now() + 15_000;
+    while (processCount() < expected && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(processCount()).toBe(expected);
   };
   const createInput = (key: string): CreateAgentEnvironmentInput => ({
     idempotencyKey: key,
@@ -233,6 +253,7 @@ terminalBridge("the Bridge's terminal sessions as interactiveAgent", () => {
   });
 
   it("meets the testkit's interactive session conformance on a real pseudo-terminal", async () => {
+    const ran = processCount();
     const request = startRequest(environment, "conformance");
     const report = await runInteractiveSessionConformance({
       name: "cli-bridge-terminal",
@@ -240,7 +261,7 @@ terminalBridge("the Bridge's terminal sessions as interactiveAgent", () => {
       changedRequest: { ...request, initialPrompt: "Run a different task." },
       start: (value) => environment.startInteractive!(value),
       interactive: (ref) => environment.interactive!(ref),
-      startCount: starts,
+      startCount: bridgeSessions,
       initialControlGeneration: 1,
     });
     expect(report.checked).toEqual([
@@ -264,11 +285,12 @@ terminalBridge("the Bridge's terminal sessions as interactiveAgent", () => {
       "start-replay-exited",
     ]);
     // One runner process for the whole suite: every replay reached the same one.
-    expect(starts()).toBe(1);
+    await processesStarted(ran + 1);
   }, 60_000);
 
   it("carries terminal bytes both ways, survives a detach and reattaches from a rebuilt provider", async () => {
-    const before = starts();
+    const ran = processCount();
+    const before = await bridgeSessions();
     const ref = await environment.startInteractive!(startRequest(environment, "io"));
     const session = environment.interactive!(ref);
     expect(await session.status()).toMatchObject({ state: "running" });
@@ -344,10 +366,12 @@ terminalBridge("the Bridge's terminal sessions as interactiveAgent", () => {
     expect(second.events.at(-1)).toMatchObject({ type: "exit" });
     expect(reattached.ref.isRunning).toBe(false);
     expect(await again.status()).toMatchObject({ state: "exited", reason: "stopped" });
-    expect(starts()).toBe(before + 1);
+    expect(await bridgeSessions()).toBe(before + 1);
+    await processesStarted(ran + 1);
   }, 60_000);
 
   it("ends this client's reading on destroy and leaves the runner to the Bridge", async () => {
+    const ran = processCount();
     const provider = createCliBridgeProvider(options);
     const disposable = await provider.create(createInput("sdk-terminal-disposable"));
     const request = startRequest(disposable, "destroy");
@@ -373,6 +397,7 @@ terminalBridge("the Bridge's terminal sessions as interactiveAgent", () => {
       effect: "stopped",
     });
     expect(await session.status()).toMatchObject({ state: "exited", reason: "stopped" });
+    await processesStarted(ran + 1);
 
     // Sessions live in the Bridge's memory, so a restarted Bridge knows none of them.
     await bridge.restart();
