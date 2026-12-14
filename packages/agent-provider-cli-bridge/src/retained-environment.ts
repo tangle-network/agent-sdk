@@ -64,6 +64,7 @@ import {
   type CliBridgeRun,
   type CliBridgeSessionState,
 } from "./retained-run-state.js";
+import { createCliBridgeInteractiveAgentRegistry } from "./interactive.js";
 import { createCliBridgeTransport } from "./transport.js";
 import type { CliBridgeTransport } from "./transport.js";
 
@@ -143,6 +144,19 @@ export function createCliBridgeEnvironment(
     : undefined;
   let destroyed = false;
   let closePromise: Promise<void> | undefined;
+  // Terminal sessions exist exactly where the document carries `interactiveAgent`. A rebuilt
+  // environment offers them too: a start request carries its own profile and replays exactly.
+  const interactive = args.capabilities.interactiveAgent === undefined
+    ? undefined
+    : createCliBridgeInteractiveAgentRegistry({
+        options,
+        transport,
+        providerName,
+        environmentId,
+        capability: args.capabilities.interactiveAgent,
+        readers,
+        isDestroyed: () => destroyed,
+      });
   const stream = async function* (
     turn: AgentTurnInput,
   ): AsyncIterable<AgentEnvironmentEvent> {
@@ -263,6 +277,12 @@ export function createCliBridgeEnvironment(
       });
     },
     ...(respondToInteraction ? { respondToInteraction } : {}),
+    ...(interactive
+      ? {
+          startInteractive: interactive.start,
+          interactive: interactive.get,
+        }
+      : {}),
     ...(args.capabilities.observation
       ? {
           async observe(observeOptions): Promise<AgentEnvironmentObservation> {

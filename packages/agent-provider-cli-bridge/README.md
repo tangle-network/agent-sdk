@@ -210,7 +210,7 @@ const controls = cliBridgeControls(await provider.capabilities())
 | `interactionKinds` | The interaction kinds the Bridge advertises for the route, unchanged. Empty means none reach the caller. |
 | `inputParts` | The part types `AgentTurnInput.parts` carries to the Bridge unchanged. |
 | `nativeContinuation` | `session.continueNative` and `session.contextBoundary` exist. |
-| `terminal` | The route's `interactiveAgent` flags, when it offers the runner's own terminal. |
+| `terminal` | The `interactiveAgent` flags, when the Bridge offers the runner's own terminal; see [Terminal sessions](#terminal-sessions). |
 
 Each flag is true exactly when its method exists on the environment.
 
@@ -244,6 +244,45 @@ A native session changes three things for a consumer that ran one process per tu
 
 A consumer that needs one process per turn on such a route passes `capabilities: defaultCliBridgeCapabilities(harness)`, which declares no native session.
 Create asks the Bridge only for a route `provider.capabilities()` has read, a Pi route, or an `outputSchema` route, so call `provider.capabilities()` first.
+
+## Terminal sessions
+
+A Bridge can run the runner's own terminal UI in a pseudo-terminal it keeps (`/v1/interactive`).
+The provider offers it when asked:
+
+```ts
+const provider = createCliBridgeProvider({ baseUrl, bearerToken, defaultModel: 'claude-code/sonnet', interactiveAgent: true })
+const terminal = cliBridgeControls(await provider.capabilities()).terminal // the nine flags, or undefined
+```
+
+With `interactiveAgent: true` the provider reads `GET /v1/interactive` beside each capability document.
+It publishes `capabilities.interactiveAgent`, and puts `startInteractive` and `interactive(ref)` on the environment, when the Bridge serves the terminal routes and the environment's runner is installed there.
+Without the option no request goes to that path and no terminal is offered.
+
+```ts
+const profile = { name: 'terminal', harness: 'claude-code' as const }
+const input = { profile, requestedProfileDigest: canonicalAgentProfileDigest(profile), cwd: '/path/to/project', cols: 120, rows: 36 }
+const run = agentInteractiveSessionRunRef(
+  { provider: environment.provider, environmentId: environment.id, sessionId: 'terminal-1', executionId: 'terminal-1-run' },
+  input,
+)
+const ref = await environment.startInteractive({ run, ...input })
+const session = environment.interactive(ref)
+
+// The Bridge holds generation 1 from launch. A coordinator claims the next one, then attaches.
+const claim = await session.claimControl(claimRequest) // expectedGeneration: 1
+const attached = await session.attach({ control: claim.control })
+for await (const frame of attached.events()) { /* ready, output, resize, exit, error */ }
+```
+
+- The same start request returns the same reference, while the runner runs and after it exits. The runner starts with the Bridge user's own home, login and settings; a profile that asks for more than a harness and a model is refused.
+- A terminal lives in the Bridge until its runner exits or `session.stop(command)` ends it. `detach()`, `close()` and `environment.destroy()` end only this client's reading.
+- `events({ since })` replays from a cursor and then follows live output. It ends after an `exit` or `error` frame. A stream that ends any other way while the runner runs throws `stream_interrupted`.
+- The Bridge forgets a connection when its last stream closes. To read again, call `session.attach` again and pass `since: attached.cursors.latest + 1`.
+- A client that restarted needs the environment id, the reference and its control claim: `(await provider.get(environmentId)).interactive(ref)`.
+- Every write (attach, input, resize, prompt, stop) carries the current control claim. A stale or expired claim is refused; claim the next generation.
+- A refusal is a `CliBridgeInteractiveError` whose `code` is the Bridge's: `unknown_session`, `unknown_connection`, `stale_control`, `control_expired`, `ref_mismatch`, `session_running`, `session_limit`, `not_running`, `cursor_evicted`, `runner_missing`, `unsupported_start`.
+- Sessions live in the Bridge's memory. After a Bridge restart `status()` answers `unknown` with `retryable: false`.
 
 ## Environment observation
 
