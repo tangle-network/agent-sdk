@@ -192,6 +192,53 @@ actualBridge("a retained native session for a runner other than Pi", () => {
     }
   }, 60_000);
 
+  // The Bridge binds a session id to the API that first used it. A consumer that adopts this
+  // release with sessions already open meets that fence on their next turn.
+  it("names the cause when a session that already has one-shot turns is sent to the native route", async () => {
+    const bridge = await startActualBridge("claude", LOCAL_BRIDGE);
+    try {
+      const sessionId = "sdk-retained-every-runner-adopted-session";
+      const input = {
+        idempotencyKey: "sdk-retained-every-runner-adopted-environment",
+        profile: { name: "adopted", harness: "claude-code" as const },
+        workspace: { cwd: { base: "host" as const, path: bridge.projectDir } },
+      };
+      const earlier = await createCliBridgeProvider({
+        baseUrl: bridge.baseUrl,
+        defaultModel: MODEL,
+        capabilities: defaultCliBridgeCapabilities("claude-code"),
+      }).create(input);
+      const oneShot = await earlier.session!(sessionId).prompt({
+        prompt: "evidence-case:unique",
+        turnId: "sdk-retained-every-runner-adopted-turn-1",
+        executionId: "sdk-retained-every-runner-adopted-run-1",
+      });
+      expect(oneShot.success, bridge.logs()).toBe(true);
+
+      const provider = createCliBridgeProvider({ baseUrl: bridge.baseUrl, defaultModel: MODEL });
+      expect(cliBridgeControls(await provider.capabilities()).retainedSession).toBe(true);
+      const environment = await provider.create(input);
+      await expect(environment.dispatch!({
+        prompt: "evidence-case:retained continue",
+        sessionId,
+        turnId: "sdk-retained-every-runner-adopted-turn-2",
+        executionId: "sdk-retained-every-runner-adopted-run-2",
+        interactions: { permission: true },
+      })).rejects.toThrow(/cannot start a native session: .*owned by the legacy session API/u);
+      // The refusal leaves the environment usable: a new session id runs on the native route.
+      const { session } = sessionOf(environment, await environment.dispatch!({
+        prompt: "evidence-case:retained continue",
+        sessionId: `${sessionId}-native`,
+        turnId: "sdk-retained-every-runner-adopted-turn-3",
+        executionId: "sdk-retained-every-runner-adopted-run-3",
+        interactions: { permission: true },
+      }));
+      expect((await session.result()).success, bridge.logs()).toBe(true);
+    } finally {
+      await bridge.stop();
+    }
+  }, 45_000);
+
   it("keeps a route one-shot when the caller declares a document with no native session", async () => {
     const bridge = await startActualBridge("claude", LOCAL_BRIDGE);
     const posts: string[] = [];

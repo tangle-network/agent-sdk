@@ -600,11 +600,11 @@ async function recoverConflictingNativeSession(
   signal: AbortSignal | undefined,
   conflictResponse: CliBridgeResponse,
 ): Promise<CliBridgeNativeSession> {
-  await readBoundedCliBridgeResponse(
+  const conflict = safeJson(await readBoundedCliBridgeResponse(
     conflictResponse,
     MAX_CLI_BRIDGE_CONTROL_RESPONSE_BYTES,
     signal,
-  );
+  ))?.error;
   const response = await transport.fetch(
     `${trimSlash(options.baseUrl)}/v1/sessions/${encodeURIComponent(sessionId)}`,
     {
@@ -614,13 +614,26 @@ async function recoverConflictingNativeSession(
     },
   );
   if (!response.ok) {
+    const recovery = await readBoundedCliBridgeResponse(
+      response,
+      MAX_CLI_BRIDGE_CONTROL_RESPONSE_BYTES,
+      signal,
+    );
+    // The Bridge binds a session id to the API that first used it. An id whose earlier turns
+    // ran one process per turn is no native session, so there is nothing to recover: the
+    // caller continues that conversation under a new session id.
+    const reason = conflict !== null && typeof conflict === "object"
+      ? conflict as { type?: unknown; message?: unknown }
+      : undefined;
+    if (reason?.type === "session_identity_conflict" && typeof reason.message === "string") {
+      throw new CliBridgeRequestRejectedError(
+        409,
+        `session ${JSON.stringify(sessionId)} cannot start a native session: ${reason.message}`,
+      );
+    }
     throw new CliBridgeRequestRejectedError(
       response.status,
-      `session ${JSON.stringify(sessionId)} could not be recovered: ${await readBoundedCliBridgeResponse(
-        response,
-        MAX_CLI_BRIDGE_CONTROL_RESPONSE_BYTES,
-        signal,
-      )}`,
+      `session ${JSON.stringify(sessionId)} could not be recovered: ${recovery}`,
     );
   }
   return parseNativeSessionView(
