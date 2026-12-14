@@ -616,14 +616,18 @@ function validateAxisCoverage(
         path: request.path,
       });
     }
-    if (coverage.result.disposition === "unsupported" && (!allowPartial || request.axis === "proxySecrets")) {
+    // Partial materialization never drops proxy-secret custody or runs a privilege as another user.
+    const neverPartial = request.axis === "proxySecrets" || request.axis === "privilege";
+    if (coverage.result.disposition === "unsupported" && (!allowPartial || neverPartial)) {
       issues.push({
         code: "strict-unsupported",
         message:
           `${request.axis} at ${request.path} is unsupported but the authored ` +
           (request.axis === "proxySecrets"
             ? "proxy-secret custody cannot be omitted by partial materialization"
-            : "profile did not explicitly set resources.failOnError=false"),
+            : request.axis === "privilege"
+              ? "privilege cannot run as another user by partial materialization"
+              : "profile did not explicitly set resources.failOnError=false"),
         axis: request.axis,
         path: request.path,
       });

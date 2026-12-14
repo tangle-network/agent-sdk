@@ -121,6 +121,17 @@ To migrate a string cwd, wrap it in the base that owns its path.
 Use the repository base for Tangle and other portable workspace providers.
 Use the host base for CLI Bridge native process paths.
 
+## Sandbox privilege
+
+`AgentProfile.privilege` names who the profile's sandbox runs commands as:
+`user` (uid 1000, with no way to become root), `rootless` (root inside the
+sandbox's own user namespace) or `root` (real root in the guest). An unset
+privilege uses the account's default, then `user`. A provider that cannot run
+the named privilege refuses it before create; it never runs the profile as
+another user. The field is a materialization axis at `/privilege`, so an
+execution preparation receipt must cover it, and partial materialization
+cannot mark it unsupported and continue.
+
 ## Durable runs, interactions, and context
 
 An environment may expose `retainFileOutput` and advertise `workspace.retainFileOutput`.

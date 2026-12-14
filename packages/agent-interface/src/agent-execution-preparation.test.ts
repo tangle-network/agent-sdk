@@ -221,6 +221,22 @@ describe("profile materialization leaves", () => {
     }
   });
 
+  it("refuses a privilege the backend cannot run, even under partial materialization", () => {
+    const profile: AgentProfile = { ...workerProfile, privilege: "rootless" };
+    expect(refusalCodes(() => buildReceipt({
+      authoredProfile: profile,
+      axisResults: coverage(profile).filter((result) => result.axis !== "privilege"),
+    }))).toContain("missing-coverage");
+    for (const requested of [profile, { ...profile, resources: { failOnError: false } }]) {
+      expect(refusalCodes(() => buildReceipt({
+        authoredProfile: requested,
+        axisResults: coverage(requested).map((result) => result.axis === "privilege"
+          ? { ...result, disposition: "unsupported", reason: "docker runs only user" } : result),
+      }))).toContain("strict-unsupported");
+    }
+    expect(refusalCodes(() => buildReceipt({ authoredProfile: profile }))).toEqual([]);
+  });
+
   it.each([
     "maxVisibleOutputTokens",
     "maxReasoningTokens",

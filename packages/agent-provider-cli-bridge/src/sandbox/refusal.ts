@@ -18,6 +18,7 @@ const REFUSED_PROFILE_AXES: ReadonlyArray<{ path: string; present: (profile: Age
   { path: "profile.seats", present: (p) => p.seats !== undefined, reason: "an ordered subscription chain is not implemented; this provider runs one Router-routed model" },
   { path: "profile.connections", present: (p) => (p.connections?.length ?? 0) > 0, reason: "connections must be resolved to MCP servers before create" },
   { path: "profile.proxySecrets", present: (p) => p.proxySecrets !== undefined, reason: "proxy-held credentials are not supported" },
+  { path: "profile.privilege", present: (p) => p.privilege !== undefined && p.privilege !== "user", reason: "the box runs every command as its uid 1000 user; rootless and root are not implemented" },
   { path: "profile.resources.knowledge", present: (p) => Array.isArray(Reflect.get(p.resources ?? {}, "knowledge")) && (Reflect.get(p.resources ?? {}, "knowledge") as unknown[]).length > 0, reason: "knowledge must be resolved by the runtime before materialization" },
   { path: "profile.model.maxVisibleOutputTokens", present: (p) => p.model?.maxVisibleOutputTokens !== undefined, reason: "no workspace control enforces an output token cap" },
   { path: "profile.model.maxReasoningTokens", present: (p) => p.model?.maxReasoningTokens !== undefined, reason: "no workspace control enforces a reasoning token cap" },
