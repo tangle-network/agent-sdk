@@ -58,9 +58,9 @@ While the environment is not destroyed, `provider.get(environmentId)` on the pro
 The rebuilt environment carries the create `metadata` and adds a turn through the same three calls, so dispatching a turn identity the Bridge already holds reattaches to that run.
 
 On any other provider instance, and after the environment is destroyed, `provider.get(environmentId)` reconstructs the environment from its identifier alone, and only `session.continueNative(request, { turn })` can add a turn.
-It requires the `nativeContinuation` capability, which the provider publishes only for the Pi harness today, and only when the running Bridge proves the same contract.
+It requires the `nativeContinuation` capability, which the provider publishes for every route whose running Bridge proves that contract.
 The reconstructed environment deliberately refuses every other way to start work: `environment.stream()`, `environment.dispatch()` and `session.prompt()` throw "a reconstructed cli-bridge environment cannot start a turn through" followed by the name of the call.
-A reconstructed environment for any other harness therefore controls its existing runs (status, cursor replay, result, cancellation, and interaction responses) but adds no turn.
+A reconstructed environment on a route without it therefore controls its existing runs (status, cursor replay, result, cancellation, and interaction responses) but adds no turn.
 
 When the exact deployed route confirms `contextTransfer.attach`, `provider.get(environmentId, { contextTransfer: request })` instead attaches the accepted transfer's first turn. The request must carry its exact profile. The adapter looks up the canonical operation, requires an available matching receipt for that environment, and returns it as `environment.contextTransferReceipt`. The resulting `dispatch`, `stream` and `session.prompt` accept only that request and its destination identities. They do not allocate another environment or replace a missing one. Changed context or profile fails before dispatch; a missing or uncertain receipt refuses attachment. Destroying this reconstructed handle closes its readers without canceling the accepted destination's runs.
 
@@ -138,12 +138,12 @@ Replay and result reads fail loudly after cli-bridge's configured replay retenti
 Stopping a `session.events()` reader detaches only that replay observer.
 Stopping a direct `environment.stream()` reader or destroying the environment cancels its active bridge runs and waits for terminal confirmation.
 Destroying an environment does not close a native Bridge session that has reached a terminal result.
-For a one-shot Pi session, call `closeExactCliBridgeSession(options, controlRef)` after reading the result.
+A native session keeps its runner process, and the Bridge executor slot that process holds, until it is closed: call `closeExactCliBridgeSession(options, controlRef)` once the session's last run has ended.
 The provider verifies the exact run and session before it closes the session.
 Repeat cleanup of the same closed session succeeds without sending another close request.
 Keep the `controlRef` from durable admission so a process restart can perform the same cleanup.
 
-Pi retained sessions also expose typed permission interactions and native continuation.
+A route with a native session also exposes typed interactions, steering and native continuation; see [Native sessions](#native-sessions).
 The provider stores the selected harness, exact model route, and canonical create digest inside its opaque environment identifier.
 This identifier lets `provider.get()` reconstruct profile-selected routes after process death without a cache or repeated configuration.
 The create digest prevents an altered profile or workspace from reusing the previous retained identity.
@@ -155,7 +155,7 @@ An unknown caller-owned identifier returns `null`.
 `provider.get()` queries the route of each environment it restores, except that an environment rebuilt by the provider that created it keeps the document create resolved from the Bridge.
 The provider shares concurrent discovery requests and refreshes every later query.
 It enables retained control only when the running Bridge proves the complete contract.
-It enables native interactions only when the running Bridge proves the Pi contract.
+It enables a native session, and the interactions the Bridge advertises for it, only when the running Bridge proves the whole retained contract with `nativeContinuation` for that route; no runner name is read.
 Every native turn stays on the model route used for that discovery; another model requires another environment.
 An explicit capability document remains available for a caller that already performed the same discovery.
 That capability selects cli-bridge's native `/v1/sessions` and `/turns` transport; it never sends an interactive turn to `/v1/chat/completions`.
@@ -171,7 +171,6 @@ When a turn supplies `interactions`, the provider carries its exact map, includi
 Every requested key must be advertised by the selected environment, including keys set to `false`; an unsupported key fails before transport use.
 One-shot requests keep this posture as a top-level `interactions` field rather than moving it into `metadata`.
 The cli-bridge turn schema must accept that top-level field and include it in its request digest.
-Other runners stay disabled until cli-bridge proves the same replay and response behavior for them.
 
 To run the real cross-repository contract, point the test at an installed cli-bridge source checkout:
 
@@ -190,6 +189,61 @@ CI runs this test in a separate job against a pinned Bridge checkout, rebuilds i
 
 Response headers and streamed bodies have no transport timeout by default.
 For unattended runs, set `headersTimeoutMs`, `bodyTimeoutMs`, or an `AbortSignal` so an unresponsive bridge cannot wait forever.
+
+## Native sessions
+
+The capability document selects the transport.
+A route whose running Bridge reports the whole retained contract with `nativeContinuation` runs every turn in the runner's one retained process (`POST /v1/sessions`, then `/v1/sessions/:id/turns`).
+Any other route starts one process per turn through `/v1/chat/completions`.
+Claude Code, Codex, Pi and any runner the Bridge later gives a native session take the same path.
+
+```ts
+import { cliBridgeControls } from '@tangle-network/agent-provider-cli-bridge'
+
+const controls = cliBridgeControls(await provider.capabilities())
+```
+
+| Field | Meaning |
+|---|---|
+| `retainedSession` | Every turn runs in the runner's one retained process, so what an earlier turn started is still there. |
+| `steer` | `environment.session(id).steerRun` exists and reaches the running turn. |
+| `interactionKinds` | The interaction kinds the Bridge advertises for the route, unchanged. Empty means none reach the caller. |
+| `inputParts` | The part types `AgentTurnInput.parts` carries to the Bridge unchanged. |
+| `nativeContinuation` | `session.continueNative` and `session.contextBoundary` exist. |
+| `terminal` | The route's `interactiveAgent` flags, when it offers the runner's own terminal. |
+
+Each flag is true exactly when its method exists on the environment.
+
+```ts
+const session = environment.session(controlRef.sessionId, { controlRef })
+const acknowledgement = await session.steerRun({
+  operationId: 'steer-1', // stable per user action; retry a thrown transport failure with the same id
+  run: controlRef,        // the exact reference of the running turn
+  message: 'use the staging database instead',
+  interrupt: false,
+})
+```
+
+| Status | Meaning |
+|---|---|
+| `queued` | The native session accepted the text. The run's later output shows its use. |
+| `replayed` | This handle already received `queued` for the same operation; the runner read the text once. |
+| `not_live` | The run ended, was cancelled, or is not live in this Bridge. |
+| `conflict` | The reference is not the run the Bridge admitted, or the operation id was used for other text. |
+| `unknown` | The Bridge could not prove the effect. Do not resend the text under a new operation id. |
+| `unsupported` | `interrupt: true`, which the Bridge does not offer: cancel the run, then send a new turn. |
+
+`steerRun` waits at most `cancelWaitMs` for the Bridge and throws when no acknowledgement arrives, which decides nothing about the operation.
+
+A native session changes three things for a consumer that ran one process per turn:
+
+- The runner asks before it uses a tool. `interactionPolicy` names who answers. With the default `interactive`, each prompt reaches the caller as an `interaction` event and the turn waits for `respondToInteraction`; a turn whose `interactions` map leaves a kind out or sets it false has that kind denied. A consumer that never answers sets `interactionPolicy: 'unattended-allow'`.
+- The session keeps one runner process and one Bridge executor slot until `closeExactCliBridgeSession` closes it. `environment.destroy()` cancels active runs and leaves the session for a later `provider.get()`.
+- A session id whose earlier turns ran one process per turn cannot become a native session: the Bridge binds an id to the API that first used it, and the next turn is refused with that reason. Continue such a conversation under a new session id.
+- An input the native session cannot carry (sandbox execution, `workspace.repoUrl`, `gitRef`, `image` or `environment`, `resources`, `secrets`, a turn `timeoutMs`) is refused at dispatch instead of running one-shot.
+
+A consumer that needs one process per turn on such a route passes `capabilities: defaultCliBridgeCapabilities(harness)`, which declares no native session.
+Create asks the Bridge only for a route `provider.capabilities()` has read, a Pi route, or an `outputSchema` route, so call `provider.capabilities()` first.
 
 ## Environment observation
 

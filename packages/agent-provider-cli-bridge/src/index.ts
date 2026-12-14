@@ -57,6 +57,7 @@ export type { CliBridgeProviderOptions } from "./provider-options.js";
 export type { CliBridgeExecution } from "./provider-options.js";
 export { MAX_CLI_BRIDGE_TIMEOUT_MS } from "./provider-options.js";
 export type { CliBridgeRunLookupInput } from "./retained-control.js";
+export { cliBridgeControls, type CliBridgeControls } from "./controls.js";
 export { safeEndpointFromBaseUrl } from "./observation.js";
 export { closeExactCliBridgeSession } from "./retained-control.js";
 
@@ -101,17 +102,14 @@ export function createCliBridgeProvider(
     );
     const declared = options.capabilities === undefined
       ? adapter
-      : narrowCliBridgeCapabilities(adapter, options.capabilities, selectedBackend);
+      : narrowCliBridgeCapabilities(adapter, options.capabilities);
     const narrowed = declared.observation === undefined
       ? declared
       : {
           ...declared,
           observation: narrowedCliBridgeObservation(declared.observation, options),
         };
-    if (
-      allowNativeInteractions &&
-      supportsCliBridgeNativeInteractions(narrowed, selectedBackend)
-    ) {
+    if (allowNativeInteractions && supportsCliBridgeNativeInteractions(narrowed)) {
       return narrowed;
     }
     const { interactions: _interactions, ...withoutInteractions } = narrowed;
@@ -128,7 +126,7 @@ export function createCliBridgeProvider(
     if (model === undefined) return withoutRemoteRetainedCapabilities(local);
     if (!discoverRemote) return withoutRemoteRetainedCapabilities(local);
     return discoverCapabilities(model).then((reported) => {
-      return narrowCliBridgeCapabilities(local, reported, selectedBackend, {
+      return narrowCliBridgeCapabilities(local, reported, {
         preserveAdapterObservation: true,
       });
     });
@@ -180,7 +178,10 @@ export function createCliBridgeProvider(
     );
     assertRequestedEnvironmentId(environmentId);
     const { signal: _signal, ...recordedInput } = environmentInput;
-    // Structured output must discover native retained support on its exact route before create.
+    // The reported document selects the route, so this decides only when create asks for it.
+    // A Pi create has always asked. Any other runner is asked once `provider.capabilities()`
+    // has read its route, and structured output must discover native retained support on its
+    // exact route before create.
     const discoverRoute = selectedBackend === "pi" ||
       schema !== undefined ||
       (model !== undefined && remotelyVerifiedRoutes.has(model));
@@ -200,7 +201,6 @@ export function createCliBridgeProvider(
       cancelRunsOnDestroy: true,
       creation: "created",
       capabilities,
-      selectedBackend,
       selectedModel: model,
       onDestroyed: forgetCreated(environmentId, record),
     });
@@ -257,7 +257,7 @@ export function createCliBridgeProvider(
         return createCliBridgeEnvironment({
           options: attachedOptions, providerName: name, environmentId: id, environmentInput,
           allowDispatch: true, cancelRunsOnDestroy: false, capabilities,
-          selectedBackend: backend, selectedModel: model,
+          selectedModel: model,
           acceptedContextTransfer: accepted,
           contextTransferReceipt: deepFreeze(ContextTransferReceiptSchema.parse(transfer)),
         });
@@ -267,8 +267,12 @@ export function createCliBridgeProvider(
         // A document create published without asking the Bridge cannot state retained control,
         // and a caller that reads this environment's document would take that for a refusal.
         // The route is asked here instead, as it is for an environment rebuilt from its id.
+        // Its turns ran one-shot, so the rebuild keeps that transport: a turn identity the
+        // Bridge already holds must reattach to its run, not open a native session beside it.
         const capabilities = record.capabilities ??
-          await resolveCapabilities(record.selectedBackend, record.selectedModel, true, true);
+          withoutNativeSession(
+            await resolveCapabilities(record.selectedBackend, record.selectedModel, true, true),
+          );
         // The environment can be destroyed while the Bridge answers. It then has no create
         // record and is rebuilt from its id below.
         if (created.get(id) === record) {
@@ -278,7 +282,6 @@ export function createCliBridgeProvider(
             environmentId: id,
             environmentInput: record.environmentInput,
             capabilities,
-            selectedBackend: record.selectedBackend,
             selectedModel: record.selectedModel,
             allowDispatch: true,
             // The same destroy contract as the environment `create` returned: runs this handle
@@ -318,7 +321,6 @@ export function createCliBridgeProvider(
           true,
           true,
         ),
-        selectedBackend: backend,
         selectedModel: model,
       });
     },
@@ -348,6 +350,18 @@ function withoutRemoteRetainedCapabilities(
     ...local
   } = capabilities;
   return local;
+}
+
+/** The document of an environment whose turns run one-shot on a route that also offers native sessions. */
+function withoutNativeSession(
+  capabilities: AgentEnvironmentCapabilities,
+): AgentEnvironmentCapabilities {
+  const {
+    nativeContinuation: _nativeContinuation,
+    interactions: _interactions,
+    ...oneShot
+  } = capabilities;
+  return oneShot;
 }
 
 function selectedBackendFromInput(

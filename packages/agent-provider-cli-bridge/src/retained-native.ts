@@ -61,17 +61,19 @@ export type CliBridgeNativeSessionCache = Map<
 
 const MAX_NATIVE_CONTINUATION_RESPONSE_BYTES = 1_048_576;
 
-/** Interactions are valid only for the native retained Pi contract. */
-export function supportsCliBridgeNativeInteractions(
+/**
+ * The route keeps one native runner process per session and proves the whole retained contract.
+ *
+ * The document decides and no runner name is read: the Bridge publishes `nativeContinuation`
+ * only for a backend that starts a native session, and a one-shot backend's document carries
+ * retained run control without it.
+ */
+export function supportsCliBridgeNativeSession(
   capabilities: AgentEnvironmentCapabilities,
-  selectedBackend?: string,
 ): boolean {
-  const interactions = capabilities.interactions;
   const retainedControl = capabilities.retainedControl;
   return Boolean(
-    selectedBackend === "pi" &&
-      piInteractionCapabilitiesMatch(interactions) &&
-      capabilities.streaming.live &&
+    capabilities.streaming.live &&
       capabilities.streaming.replay &&
       capabilities.streaming.detach &&
       capabilities.streaming.turnIdempotency &&
@@ -79,7 +81,24 @@ export function supportsCliBridgeNativeInteractions(
       retainedControl?.exactRunIdentity &&
       retainedControl.resultIdentity &&
       retainedControl.eventIdentity &&
-      retainedControl.cancellationIdempotency,
+      retainedControl.cancellationIdempotency &&
+      supportsCliBridgeNativeContinuation(capabilities),
+  );
+}
+
+/**
+ * Interactions travel only on a native session whose prompts replay and whose answers are
+ * idempotent, the two guarantees the Bridge itself requires of a backend that asks anything.
+ */
+export function supportsCliBridgeNativeInteractions(
+  capabilities: AgentEnvironmentCapabilities,
+): boolean {
+  const interactions = capabilities.interactions;
+  return Boolean(
+    interactions !== undefined &&
+      interactions.replay === true &&
+      interactions.responseIdempotency === true &&
+      supportsCliBridgeNativeSession(capabilities),
   );
 }
 
@@ -150,21 +169,6 @@ export function assertCliBridgeTurnModel(
       `cli-bridge environment model is ${JSON.stringify(selectedModel)}; create another environment for ${JSON.stringify(requestedModel)}`,
     );
   }
-}
-
-function piInteractionCapabilitiesMatch(
-  interactions: AgentEnvironmentCapabilities["interactions"],
-): boolean {
-  return Boolean(
-    interactions &&
-      interactions.kinds.includes("permission") &&
-      interactions.answerFieldTypes.includes("select") &&
-      interactions.responseScopes.includes("interaction") &&
-      interactions.secretAnswers === false &&
-      interactions.concurrentRequests === false &&
-      interactions.replay === true &&
-      interactions.responseIdempotency === true,
-  );
 }
 
 /** Read the Bridge-owned exact boundary for the current retained run. */
@@ -596,11 +600,11 @@ async function recoverConflictingNativeSession(
   signal: AbortSignal | undefined,
   conflictResponse: CliBridgeResponse,
 ): Promise<CliBridgeNativeSession> {
-  await readBoundedCliBridgeResponse(
+  const conflict = safeJson(await readBoundedCliBridgeResponse(
     conflictResponse,
     MAX_CLI_BRIDGE_CONTROL_RESPONSE_BYTES,
     signal,
-  );
+  ))?.error;
   const response = await transport.fetch(
     `${trimSlash(options.baseUrl)}/v1/sessions/${encodeURIComponent(sessionId)}`,
     {
@@ -610,13 +614,26 @@ async function recoverConflictingNativeSession(
     },
   );
   if (!response.ok) {
+    const recovery = await readBoundedCliBridgeResponse(
+      response,
+      MAX_CLI_BRIDGE_CONTROL_RESPONSE_BYTES,
+      signal,
+    );
+    // The Bridge binds a session id to the API that first used it. An id whose earlier turns
+    // ran one process per turn is no native session, so there is nothing to recover: the
+    // caller continues that conversation under a new session id.
+    const reason = conflict !== null && typeof conflict === "object"
+      ? conflict as { type?: unknown; message?: unknown }
+      : undefined;
+    if (reason?.type === "session_identity_conflict" && typeof reason.message === "string") {
+      throw new CliBridgeRequestRejectedError(
+        409,
+        `session ${JSON.stringify(sessionId)} cannot start a native session: ${reason.message}`,
+      );
+    }
     throw new CliBridgeRequestRejectedError(
       response.status,
-      `session ${JSON.stringify(sessionId)} could not be recovered: ${await readBoundedCliBridgeResponse(
-        response,
-        MAX_CLI_BRIDGE_CONTROL_RESPONSE_BYTES,
-        signal,
-      )}`,
+      `session ${JSON.stringify(sessionId)} could not be recovered: ${recovery}`,
     );
   }
   return parseNativeSessionView(

@@ -95,11 +95,14 @@ export function cachedCliBridgeCapabilityDiscovery(
  *
  * Bridge owns backend truth. This provider owns its HTTP adapter and local
  * observation surfaces. A remote capability cannot create a provider method.
+ *
+ * The native session operations (same-session continuation, interactions, steering) are one
+ * HTTP adapter for every runner, so the reported document alone decides them. The adapter
+ * document still bounds every flag whose method this provider may lack.
  */
 export function narrowCliBridgeCapabilities(
   adapter: AgentEnvironmentCapabilities,
   reported: AgentEnvironmentCapabilities,
-  selectedBackend?: string,
   options: { preserveAdapterObservation?: boolean } = {},
 ): AgentEnvironmentCapabilities {
   const streaming = {
@@ -110,13 +113,11 @@ export function narrowCliBridgeCapabilities(
       adapter.streaming.turnIdempotency && reported.streaming.turnIdempotency,
   };
   const nativeContinuation =
-    supportsCliBridgeNativeContinuation(adapter) &&
-    supportsCliBridgeNativeContinuation(reported)
+    adapter.sessions.continue && supportsCliBridgeNativeContinuation(reported)
       ? {
           atomicBoundary: true,
           requestIdempotency: true,
-          ...(adapter.nativeContinuation?.admissionControl === true &&
-          reported.nativeContinuation?.admissionControl === true
+          ...(reported.nativeContinuation?.admissionControl === true
             ? { admissionControl: true }
             : {}),
         }
@@ -154,10 +155,13 @@ export function narrowCliBridgeCapabilities(
             ? { toolChoiceNone: true as const } : {}),
         }
       : undefined;
+  // The kinds, answer fields and scopes are the Bridge's: the responder forwards any canonical
+  // response command, so a kind the Bridge starts to advertise needs no change here.
   const interactions =
-    supportsCliBridgeNativeInteractions(adapter, selectedBackend) &&
-    supportsCliBridgeNativeInteractions(reported, selectedBackend)
-      ? adapter.interactions
+    retainedControl !== undefined &&
+    nativeContinuation !== undefined &&
+    supportsCliBridgeNativeInteractions(reported)
+      ? reported.interactions
       : undefined;
   const observation = options.preserveAdapterObservation
     ? adapter.observation
