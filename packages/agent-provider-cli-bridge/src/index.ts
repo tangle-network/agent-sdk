@@ -46,6 +46,7 @@ import {
   assertCliBridgeProviderOptions,
   type CliBridgeProviderOptions,
 } from "./provider-options.js";
+import { cachedCliBridgeInteractiveAgentDiscovery } from "./interactive.js";
 import { narrowedCliBridgeObservation } from "./observation.js";
 import {
   cliBridgeEnvironmentId,
@@ -60,6 +61,7 @@ export type { CliBridgeRunLookupInput } from "./retained-control.js";
 export { cliBridgeControls, type CliBridgeControls } from "./controls.js";
 export { safeEndpointFromBaseUrl } from "./observation.js";
 export { closeExactCliBridgeSession } from "./retained-control.js";
+export { CliBridgeInteractiveError } from "./interactive.js";
 
 export interface CliBridgeProvider extends AgentEnvironmentProvider {
   /** Recover the server-issued digest for one pre-dispatch retained admission. */
@@ -88,6 +90,7 @@ export function createCliBridgeProvider(
   };
   const configuredBackend = selectedBackendFromRoute(options.defaultModel);
   const discoverCapabilities = cachedCliBridgeCapabilityDiscovery(options);
+  const discoverInteractiveAgent = cachedCliBridgeInteractiveAgentDiscovery(options);
   const remotelyVerifiedRoutes = new Set<string>();
   // The observation surfaces are declared as intent and narrowed to the
   // sources this bridge can put a value on, so the environment offers the
@@ -115,7 +118,7 @@ export function createCliBridgeProvider(
     const { interactions: _interactions, ...withoutInteractions } = narrowed;
     return withoutInteractions;
   };
-  const resolveCapabilities = (
+  const resolveRouteCapabilities = (
     selectedBackend?: string,
     model?: string,
     allowNativeInteractions = false,
@@ -130,6 +133,27 @@ export function createCliBridgeProvider(
         preserveAdapterObservation: true,
       });
     });
+  };
+  // The terminal belongs to the Bridge and the runner's binary, not to a model route, so it is
+  // asked for beside every document this provider resolves, and only when the caller opted in.
+  const resolveCapabilities = (
+    selectedBackend?: string,
+    model?: string,
+    allowNativeInteractions = false,
+    discoverRemote = false,
+  ): AgentEnvironmentCapabilities | Promise<AgentEnvironmentCapabilities> => {
+    const document = resolveRouteCapabilities(
+      selectedBackend,
+      model,
+      allowNativeInteractions,
+      discoverRemote,
+    );
+    const harness = harnessTypeSchema.safeParse(selectedBackend);
+    if (options.interactiveAgent !== true || !harness.success) return document;
+    return Promise.all([document, discoverInteractiveAgent(harness.data)]).then(
+      ([capabilities, interactiveAgent]) =>
+        interactiveAgent === undefined ? capabilities : { ...capabilities, interactiveAgent },
+    );
   };
   const createEnvironment = async (
     input: CreateAgentEnvironmentInput,

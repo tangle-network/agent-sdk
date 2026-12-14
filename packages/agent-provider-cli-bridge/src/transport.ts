@@ -10,7 +10,8 @@ export interface CliBridgeTransport {
 }
 
 export interface CliBridgeRequest {
-  method: "GET" | "POST";
+  /** `DELETE` is the Bridge's stop of a terminal session; every other write is a `POST`. */
+  method: "GET" | "POST" | "DELETE";
   headers: Record<string, string>;
   body?: string;
   signal?: AbortSignal;

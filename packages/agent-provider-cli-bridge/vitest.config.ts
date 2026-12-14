@@ -11,6 +11,9 @@ const requires: Record<string, string> = {
   "tests/retained-conformance.integration.test.ts": "CLI_BRIDGE_INTEGRATION_ROOT",
   "tests/retained-every-runner.integration.test.ts": "CLI_BRIDGE_INTEGRATION_ROOT",
   "tests/retained-replacement.integration.test.ts": "CLI_BRIDGE_INTEGRATION_ROOT",
+  // Starts a Bridge from a built cli-bridge checkout that serves the terminal routes
+  // (`/v1/interactive`, drewstone/cli-bridge#505).
+  "tests/interactive-terminal.integration.test.ts": "CLI_BRIDGE_INTERACTIVE_ROOT",
   // Boots the sandbox box image on a Docker daemon.
   "tests/sandbox-checkpoint-live.integration.test.ts": "CLI_BRIDGE_BOX_IMAGE",
   // Boots the same image and runs live model turns, which also need TANGLE_API_KEY.

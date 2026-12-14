@@ -61,6 +61,15 @@ export interface CliBridgeProviderOptions {
    * that never answers interactions (graph runs, lanes, boxes) should set `unattended-allow`.
    */
   interactionPolicy?: "interactive" | "unattended-allow" | "unattended-deny";
+  /**
+   * Offer the Bridge's terminal sessions: the runner's own terminal UI in a pseudo-terminal the
+   * Bridge keeps. When true, the provider also reads `GET /v1/interactive` wherever it resolves
+   * a capability document, and publishes `interactiveAgent` (with `startInteractive` and
+   * `interactive` on the environment) when the Bridge serves the terminal routes and the
+   * environment's runner is installed there. Default false: no request to that path is made,
+   * since a Bridge without the routes, or a caller's `fetch`, may refuse a path it does not know.
+   */
+  interactiveAgent?: boolean;
   fetch?: typeof fetch;
   name?: string;
   capabilities?: AgentEnvironmentCapabilities;
