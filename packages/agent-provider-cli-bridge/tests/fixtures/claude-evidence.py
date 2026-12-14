@@ -68,6 +68,16 @@ def retained_session():
             else:
                 say("retained-steered-" + str(turns), "retained-steered:" + text)
                 pending = ask(re.search(r"write (\S+)", turn).group(1))
+        elif kind == "control_request" and (message.get("request") or {}).get("subtype") == "initialize":
+            # Claude Code answers with every command it would offer, before any turn and without a model call.
+            send({"type": "control_response", "response": {
+                "subtype": "success", "request_id": message.get("request_id"), "response": {"commands": [
+                    {"name": "review-pr", "description": "Review a pull request (user)", "argumentHint": "<number>",
+                     "descriptionEnding": " (user)"},
+                    {"name": "clear", "description": "Start a new session", "argumentHint": "",
+                     "aliases": ["reset", "new"], "builtin": True},
+                    {"name": "__internal", "description": "kept by the runner", "builtin": True},
+                ]}}})
         elif kind == "control_response" and pending and message["response"].get("request_id") == pending["id"]:
             send({"type": "control_response", "response": {"request_id": pending["id"]}})
             response = message["response"]
