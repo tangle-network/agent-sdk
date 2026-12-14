@@ -182,7 +182,10 @@ export async function startActualBridge(
       BRIDGE_DATA_DIR: dataDir,
       BRIDGE_JAIL_MODE: "fs-jail",
       BRIDGE_TRACE: "off",
-      CLI_TIMEOUT_MS: "10000",
+      // No case here waits for the runner's timeout. A stand-in that writes a ring's worth of events
+      // (1,100 messages) took 5.4 s on a quiet gate host and 12.9 s on a loaded one, so a 10 s limit
+      // decided those cases by host load. Each test's own limit still bounds a runner that hangs.
+      CLI_TIMEOUT_MS: "40000",
       PI_TIMEOUT_MS: "10000",
       PI_BIN: fakePiPath,
       PI_CODING_AGENT_DIR: agentDir,
