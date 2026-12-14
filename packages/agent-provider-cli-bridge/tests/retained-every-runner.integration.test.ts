@@ -2,6 +2,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   interactionResponseCommandDigest,
+  tokenUsageCostStatus,
   type AgentEnvironment,
   type AgentEnvironmentEvent,
   type AgentExactRunControlRef,
@@ -205,6 +206,66 @@ actualBridge("a retained native session for a runner other than Pi", () => {
       // Two for the repeated operation, one for the late steer, none for the interrupt.
       expect(posts.filter((pathname) => pathname === `/v1/sessions/${sessionId}/steer`)).toHaveLength(3);
       expect(existsSync(imagePath)).toBe(true);
+    } finally {
+      await bridge.stop();
+    }
+  }, 60_000);
+
+  // Claude Code prices its own process from token rates and reports the running total with each
+  // result. The Bridge sends each result's share as an estimate beside `cost_known: false`. A
+  // subscription seat is not billed per token, so the amount must reach a caller as an estimate
+  // and never as `usage.cost`; a result with no price leaves the cost unknown.
+  it("carries the runner's own price for a turn as an estimate, never as a cost", async () => {
+    const bridge = await startActualBridge("claude", LOCAL_BRIDGE);
+    try {
+      const provider = createCliBridgeProvider({ baseUrl: bridge.baseUrl, defaultModel: MODEL });
+      await provider.capabilities();
+      const environment = await provider.create({
+        idempotencyKey: "sdk-retained-cost-environment",
+        profile: { name: "retained-cost", harness: "claude-code" },
+        workspace: { cwd: { base: "host", path: bridge.projectDir } },
+      });
+      const sessionId = "sdk-retained-cost-session";
+      const turn = async (number: number, prompt: string) => {
+        const run = sessionOf(environment, await environment.dispatch!({
+          prompt,
+          sessionId,
+          turnId: `sdk-retained-cost-turn-${number}`,
+          executionId: `sdk-retained-cost-run-${number}`,
+          interactions: { permission: true },
+        }));
+        const usages: NonNullable<AgentEnvironmentEvent["usage"]>[] = [];
+        for await (const event of run.session.events({ since: "0" })) {
+          if (event.usage !== undefined) usages.push(event.usage);
+        }
+        const result = await run.session.result();
+        expect(result.success, bridge.logs()).toBe(true);
+        return { usages, result, controlRef: run.controlRef };
+      };
+
+      // Two priced turns in one process: each event carries that turn's share, not the running total.
+      for (const number of [1, 2]) {
+        const priced = await turn(number, `evidence-case:retained report-price ${number}`);
+        expect(priced.usages, bridge.logs()).toHaveLength(1);
+        expect(priced.usages[0]).toMatchObject({ inputTokens: 3, outputTokens: 5, costStatus: "estimated" });
+        expect(priced.usages[0]!.estimatedCost).toBeCloseTo(0.0125, 10);
+        expect(priced.usages[0]).not.toHaveProperty("cost");
+        expect(tokenUsageCostStatus(priced.result.usage)).toBe("estimated");
+        expect(priced.result.usage?.estimatedCost).toBeCloseTo(0.0125, 10);
+        expect(priced.result.usage).not.toHaveProperty("cost");
+      }
+
+      // A result with tokens and no price: nothing is invented.
+      const unpriced = await turn(3, "evidence-case:retained no price here");
+      expect(unpriced.usages).toHaveLength(1);
+      expect(unpriced.usages[0]).toMatchObject({ inputTokens: 3, outputTokens: 5 });
+      expect(tokenUsageCostStatus(unpriced.usages[0])).toBe("unknown");
+      expect(unpriced.usages[0]).not.toHaveProperty("estimatedCost");
+      expect(unpriced.usages[0]).not.toHaveProperty("cost");
+      expect(tokenUsageCostStatus(unpriced.result.usage)).toBe("unknown");
+      expect(unpriced.result.usage).not.toHaveProperty("estimatedCost");
+
+      await closeExactCliBridgeSession({ baseUrl: bridge.baseUrl, defaultModel: MODEL }, unpriced.controlRef);
     } finally {
       await bridge.stop();
     }
