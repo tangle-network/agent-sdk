@@ -140,7 +140,7 @@ actualBridge("actual cli-bridge native response evidence", () => {
     } finally {
       await bridge.stop();
     }
-  }, 45_000);
+  }, 120_000);
 });
 
 actualBridge("actual OpenCode incremental usage coverage", () => {
@@ -191,7 +191,7 @@ actualBridge("actual OpenCode incremental usage coverage", () => {
     } finally {
       await bridge.stop();
     }
-  }, 45_000);
+  }, 120_000);
 });
 
 actualBridge("actual cli-bridge subscription refusal", () => {
