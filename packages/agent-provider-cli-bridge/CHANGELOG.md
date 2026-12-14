@@ -1,8 +1,8 @@
 # @tangle-network/agent-provider-cli-bridge
 
-## 2.1.0
+## 2.0.34
 
-### Minor Changes
+### Patch Changes
 
 - 7346679: Select the Bridge's retained native session by capability for every runner, and add steering.
   
