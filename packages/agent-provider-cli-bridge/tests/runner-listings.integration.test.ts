@@ -9,6 +9,7 @@ import {
 import { describe, expect, it } from "vitest";
 import {
   CliBridgeListingError,
+  cliBridgeControls,
   createCliBridgeProvider,
 } from "@tangle-network/agent-provider-cli-bridge";
 import { startActualBridge } from "./actual-bridge.js";
@@ -56,6 +57,52 @@ function claudeSession(file: string, id: string, cwd: string, day: number, promp
 }
 
 actualBridge("the runner's own lists through a real Bridge", () => {
+  // Before this, the capability document had no key for two facts a client draws from: whether the
+  // runner lists its commands and whether it takes an image as an image. The Bridge under test
+  // may not publish them yet, so the caller's `fetch` adds them to the real Bridge's own document,
+  // as a Bridge that publishes them sends it. Everything else in the document is the Bridge's.
+  it("reads from the Bridge's document whether the runner lists commands and takes images", async () => {
+    const bridge = await startActualBridge("claude", LOCAL_BRIDGE);
+    try {
+      const stating = (commands: boolean, image: boolean) =>
+        (async (input, init) => {
+          const response = await fetch(input, init);
+          if (new URL(String(input)).pathname !== "/v1/capabilities" || !response.ok) return response;
+          const document = await response.json() as { sessions: Record<string, boolean> };
+          return Response.json({
+            ...document,
+            sessions: { ...document.sessions, commands },
+            turnInput: { image },
+          });
+        }) as typeof fetch;
+
+      const yes = await createCliBridgeProvider({
+        baseUrl: bridge.baseUrl, defaultModel: CLAUDE, fetch: stating(true, true),
+      }).capabilities();
+      expect(yes.sessions, bridge.logs()).toMatchObject({ continue: true, commands: true });
+      expect(yes.turnInput).toEqual({ image: true });
+      expect(cliBridgeControls(yes)).toMatchObject({
+        retainedSession: true, runnerCommands: true, nativeImageInput: true,
+      });
+
+      // A stated "no" stays a no: it is neither dropped nor read as unknown.
+      const no = await createCliBridgeProvider({
+        baseUrl: bridge.baseUrl, defaultModel: CLAUDE, fetch: stating(false, false),
+      }).capabilities();
+      expect(no.sessions.commands).toBe(false);
+      expect(no.turnInput).toEqual({ image: false });
+      expect(cliBridgeControls(no)).toMatchObject({ runnerCommands: false, nativeImageInput: false });
+
+      // The Bridge's own document, untouched: the controls say exactly what it says, and nothing more.
+      const own = await createCliBridgeProvider({ baseUrl: bridge.baseUrl, defaultModel: CLAUDE }).capabilities();
+      const controls = cliBridgeControls(own);
+      expect(controls.runnerCommands).toBe(own.sessions.commands);
+      expect(controls.nativeImageInput).toBe(own.turnInput?.image);
+    } finally {
+      await bridge.stop();
+    }
+  }, 60_000);
+
   // Before this, a consumer could not show the runner's slash commands: the Bridge lists them
   // per session, and the provider had no way to ask.
   it("lists the commands a retained Claude Code session's runner offers", async () => {

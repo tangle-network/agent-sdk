@@ -28,14 +28,24 @@ def retained_session():
     turn = None
     turns = 0
     pending = None
+    priced = 0.0
 
     def say(identity, text):
         send({"type": "assistant", "uuid": str(uuid.uuid4()),
               "message": {"id": identity, "model": "provider-observed", "content": [{"type": "text", "text": text}]}})
 
-    def finish(text):
-        send({"type": "result", "subtype": "success", "session_id": session, "result": text, "is_error": False,
-              "usage": {"input_tokens": 3, "output_tokens": 5}})
+    def finish(text, price=None, counters=False):
+        usage = {"input_tokens": 3, "output_tokens": 5}
+        # Claude Code reports its cache counters with every result, and the Bridge counts a turn's
+        # prompt tokens only when all three are present.
+        if counters:
+            usage.update({"cache_read_input_tokens": 0, "cache_creation_input_tokens": 0})
+        result = {"type": "result", "subtype": "success", "session_id": session, "result": text, "is_error": False,
+                  "usage": usage}
+        # Claude Code prices its own process from token rates: a result reports the running total.
+        if price is not None:
+            result["total_cost_usd"] = price
+        send(result)
 
     def ask(file):
         send({"type": "control_request", "request_id": "retained-permission-" + str(turns),
@@ -63,7 +73,12 @@ def retained_session():
                 else:
                     received = [block.get("type") + ":" + block.get("text", "") for block in content]
                     say("retained-received-" + str(turns), "retained-received:" + json.dumps(received))
-                    finish("retained-received")
+                    counters = "full-usage" in text
+                    if "report-price" in text:
+                        priced += 0.0125
+                        finish("retained-received", priced, counters)
+                    else:
+                        finish("retained-received", counters=counters)
                     turn = None
             else:
                 say("retained-steered-" + str(turns), "retained-steered:" + text)
