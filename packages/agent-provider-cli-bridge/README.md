@@ -245,6 +245,28 @@ A native session changes three things for a consumer that ran one process per tu
 A consumer that needs one process per turn on such a route passes `capabilities: defaultCliBridgeCapabilities(harness)`, which declares no native session.
 Create asks the Bridge only for a route `provider.capabilities()` has read, a Pi route, or an `outputSchema` route, so call `provider.capabilities()` first.
 
+### The runner's commands and its own sessions
+
+Two lists come from the runner itself, through the Bridge:
+
+```ts
+// The slash commands the session's runner offers: its built-ins and the user's and project's own.
+const commands = await provider.runnerCommands({ sessionId })
+// [{ name: 'review-pr', description: 'Review a pull request', argumentHint: '<number>', source: 'user' }, ...]
+
+// The sessions the runner started itself in one working directory, newest first.
+const sessions = await provider.nativeSessions({ cwd: '/path/to/project' })
+// [{ id, cwd, updatedAt, title }]
+```
+
+- A turn whose text starts with `/name` runs a listed command, with the rest of the line as its arguments. `name` carries no slash.
+- `runnerCommands` needs a session the Bridge holds, so call it after the session's first dispatch. The Bridge asks a short-lived runner process that takes no turn and calls no model, and keeps the answer for 30 seconds.
+- `runnerCommands` answers `[]` for a runner that does not list its commands (the Bridge's 501) and for a Bridge that predates the list. Every other refusal throws.
+- `nativeSessions` asks the runner of `model`, or of the provider's `defaultModel`. To continue one of the sessions, create the environment with `providerOptions: { nativeSessionId: id }` and the same working directory.
+- Only a Bridge its user started with their own configuration (`BRIDGE_HOST_CONFIGURATION=user`) lists the runner's sessions: they are that user's conversations. Any other Bridge refuses.
+- A refusal is a `CliBridgeListingError` with the Bridge's `code` and HTTP `status`: `not_found_error` (404) for a session the Bridge does not hold, `invalid_state` (409) for a closed one, `capability_denied` (403 or 501) for a Bridge or runner that does not offer the list, `invalid_request_error` (400) for a relative `cwd` or a model no runner serves.
+- Both wait at most `cancelWaitMs` and end with the caller's `signal`.
+
 ## Terminal sessions
 
 A Bridge can run the runner's own terminal UI in a pseudo-terminal it keeps (`/v1/interactive`).
@@ -301,6 +323,7 @@ const result = await observed.result() // once the runner has exited: its last t
 - `status` events are per turn: `completed` with detail `waiting-for-input` means the runner sits at its own prompt. The last one carries how the process ended (`exited`, `exited:<code>` or `stopped`).
 - A prompt typed in the terminal arrives as a `raw` event whose inner event is `{ type: "user-message", text }`. Each model call arrives as a `raw` usage event, which sets `usage` and `usageMode: "delta"` on the event.
 - `result()` returns when the runner has exited. It carries `sessionId`, `metadata.runId`, `metadata.executionId` and `metadata.requestDigest` equal to the run reference, and `success` only when the runner exited with code 0.
+- `result().usage` sums the events the Bridge still holds, and it keeps the newest 20,000 of a session. `metadata.firstEventId` is `"1"` when the sum covers the whole run; a later id means earlier events were already dropped and the sum is partial.
 - This session observes only. `prompt()` and `cancel()` refuse: a terminal takes prompts and stops through `environment.interactive(ref)` under a control claim.
 - The same call works on an environment rebuilt with `provider.get(id)`. It needs `interactiveAgent: true`, like the terminal itself.
 

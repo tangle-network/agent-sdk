@@ -515,6 +515,8 @@ terminalBridge("the Bridge's terminal sessions as interactiveAgent", () => {
         status: "cancelled",
         detail: "stopped",
         modelRequests: 2,
+        // The sums start at the run's first event, so they cover all of it.
+        firstEventId: "1",
       },
     });
     expect(result.events?.map((event) => event.id)).toEqual(live.events.map((event) => event.id));
