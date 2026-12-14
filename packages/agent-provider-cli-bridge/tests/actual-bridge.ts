@@ -131,6 +131,9 @@ interface RunningBridge {
 export async function startActualBridge(
   harness: "pi" | "claude" | "opencode" = "pi",
   bridgeEnv: Readonly<Record<string, string>> = {},
+  // What the Claude Code stand-in answers to `--version`. The Bridge offers some capabilities only
+  // for a version it has proven (history import for one), so a case that needs one names it here.
+  standIn: { readonly claudeVersion?: string } = {},
 ): Promise<RunningBridge> {
   if (!BRIDGE_ROOT) {
     throw new Error("CLI_BRIDGE_INTEGRATION_ROOT must name an installed cli-bridge source checkout");
@@ -150,7 +153,16 @@ export async function startActualBridge(
   writeFileSync(join(piMcpAdapterDir, "package.json"), JSON.stringify({ name: "pi-mcp-adapter", version: "0.0.0" }), { mode: 0o600 });
   const fakePiPath = join(projectDir, "fake-pi");
   const fakeClaudePath = join(projectDir, "fake-claude");
-  writeFileSync(fakeClaudePath, readFileSync(new URL("./fixtures/claude-evidence.py", import.meta.url)), { mode: 0o700 });
+  const claudeFixture = readFileSync(new URL("./fixtures/claude-evidence.py", import.meta.url), "utf8");
+  const claudeVersionLine = 'print("claude evidence fixture")';
+  if (!claudeFixture.includes(claudeVersionLine)) throw new Error("the Claude Code stand-in no longer prints its version where this harness replaces it");
+  writeFileSync(
+    fakeClaudePath,
+    standIn.claudeVersion === undefined
+      ? claudeFixture
+      : claudeFixture.replace(claudeVersionLine, `print(${JSON.stringify(standIn.claudeVersion)})`),
+    { mode: 0o700 },
+  );
   const fakeOpencodePath = join(projectDir, "fake-opencode");
   writeFileSync(fakeOpencodePath, readFileSync(new URL("./fixtures/opencode-evidence.py", import.meta.url)), { mode: 0o700 });
   const fakePiTracePath = join(projectDir, "fake-pi.trace");

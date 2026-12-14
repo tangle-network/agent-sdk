@@ -305,9 +305,13 @@ export function createCliBridgeProvider(
           throw new Error("CLI Bridge attachment requires an available exact transfer receipt");
         }
         operation.signal?.throwIfAborted();
+        // The Bridge admits an imported session's turns on its one-shot route only: the import
+        // leaves a session that the retained session API refuses to start (409, "owned by the
+        // legacy session API"). The attached environment therefore runs one-shot, and its document
+        // says so, even when the route offers a native session to a session that was not imported.
         return createCliBridgeEnvironment({
           options: attachedOptions, providerName: name, environmentId: id, environmentInput,
-          allowDispatch: true, cancelRunsOnDestroy: false, capabilities,
+          allowDispatch: true, cancelRunsOnDestroy: false, capabilities: withoutNativeSession(capabilities),
           selectedModel: model,
           acceptedContextTransfer: accepted,
           contextTransferReceipt: deepFreeze(ContextTransferReceiptSchema.parse(transfer)),

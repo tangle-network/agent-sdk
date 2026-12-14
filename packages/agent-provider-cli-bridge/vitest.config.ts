@@ -7,6 +7,7 @@ import { configDefaults, defineConfig } from "vitest/config";
 const requires: Record<string, string> = {
   // Starts the real Bridge server from a built cli-bridge checkout.
   "tests/cli-bridge.integration.test.ts": "CLI_BRIDGE_INTEGRATION_ROOT",
+  "tests/context-transfer.integration.test.ts": "CLI_BRIDGE_INTEGRATION_ROOT",
   "tests/provider-evidence.integration.test.ts": "CLI_BRIDGE_INTEGRATION_ROOT",
   "tests/retained-conformance.integration.test.ts": "CLI_BRIDGE_INTEGRATION_ROOT",
   "tests/retained-every-runner.integration.test.ts": "CLI_BRIDGE_INTEGRATION_ROOT",
