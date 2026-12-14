@@ -185,6 +185,9 @@ export const ModelUsageSchema = z.strictObject({
   cacheCreationInputTokens: z.number().int().nonnegative().optional(),
   reasoningTokens: z.number().int().nonnegative().optional(),
   cost: z.number().finite().nonnegative().optional(),
+  // An observed usage says what its amount is, as a turn's usage does: an estimate stays an estimate.
+  costStatus: z.enum(["known", "estimated", "unknown"]).optional(),
+  estimatedCost: z.number().finite().nonnegative().optional(),
 }) satisfies z.ZodType<TokenUsage>;
 
 /** Provider compute cost charged for one environment. */

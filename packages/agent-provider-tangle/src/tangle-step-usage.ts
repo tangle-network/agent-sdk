@@ -137,7 +137,7 @@ function stepCount(value: unknown, label: string): number | undefined {
 
 /** A count reported by either side is kept; one reported by neither stays absent. */
 function addUsage(left: TokenUsage, right: TokenUsage): TokenUsage {
-  const optional = (key: Exclude<keyof TokenUsage, "inputTokens" | "outputTokens" | "cost" | "tokensKnown">) =>
+  const optional = (key: "totalTokens" | "cacheReadInputTokens" | "cacheCreationInputTokens" | "reasoningTokens") =>
     left[key] === undefined && right[key] === undefined
       ? {}
       : { [key]: safeSum(left[key] ?? 0, right[key] ?? 0) };

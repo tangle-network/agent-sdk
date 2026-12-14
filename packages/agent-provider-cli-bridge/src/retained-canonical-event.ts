@@ -126,6 +126,8 @@ function usageFromNativeEvent(providerEvent: Record<string, unknown> | undefined
     total_tokens: usage.totalTokens, cache_read_input_tokens: usage.cacheReadInputTokens,
     cache_write_input_tokens: usage.cacheCreationInputTokens, reasoning_tokens: usage.reasoningTokens,
     cost: usage.cost,
+    // A retained session names the runner's own price for a result beside the counters.
+    estimated_cost: data?.estimatedCostUsd,
   });
 }
 

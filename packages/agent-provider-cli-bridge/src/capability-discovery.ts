@@ -142,6 +142,11 @@ export function narrowCliBridgeCapabilities(
     // The Bridge can list and inspect sessions, but this adapter exposes neither method.
     list: false,
     messages: false,
+    // `provider.runnerCommands` reads the list the same way for every runner, so the Bridge's
+    // word decides. A Bridge that does not say leaves the key out, and a caller asks the route.
+    ...(typeof reported.sessions.commands === "boolean"
+      ? { commands: reported.sessions.commands }
+      : {}),
   };
   const retainedControl =
     supportsRetainedControl(adapter) &&
@@ -204,6 +209,8 @@ export function narrowCliBridgeCapabilities(
     ...(nativeContinuation === undefined ? {} : { nativeContinuation }),
     ...(contextTransfer === undefined ? {} : { contextTransfer }),
     ...(interactions === undefined ? {} : { interactions }),
+    // Parts travel to the Bridge unchanged, so how the runner takes them is the Bridge's to say.
+    ...(reported.turnInput === undefined ? {} : { turnInput: { image: reported.turnInput.image } }),
     ...(retainedControl !== undefined &&
       adapter.structuredOutput?.jsonSchema === true &&
       reported.structuredOutput?.jsonSchema === true

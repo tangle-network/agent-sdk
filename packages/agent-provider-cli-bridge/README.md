@@ -131,6 +131,7 @@ On the qualified OpenAI wire path, raw Bridge usage is retained in `event.provid
 Events declare this distinction with the existing `usageMode` field.
 Measured usage requires explicit `estimated: false` and valid reported input and output totals; `estimated: true` is an estimate, and absent provenance remains unknown.
 Observed zero is retained. Missing cache classes and cost remain unknown; `cost_scope` applies only to cost.
+`usage.cost` is a billed amount and nothing else. A price the Bridge names as an estimate (a runner's own figure from token rates, `estimated_cost` on the wire or `estimatedCostUsd` in a retained session's usage event) arrives as `usage.estimatedCost` with `usage.costStatus: "estimated"`: nobody was billed it, and a subscription seat is not billed per token. `tokenUsageCostStatus(usage)` from `@tangle-network/agent-interface` answers `known`, `estimated` or `unknown` for any usage. In a sum, one estimated part makes the total an estimate, and a part with neither amount leaves the total unknown. A runner that reports tokens and no price (Codex) stays unknown.
 The numeric `result.usage` compatibility projection alone does not certify complete measured usage.
 Old peers and opaque canonical native envelopes remain readable with uncertified provenance; nested native or application records cannot assert host observation authority.
 When `dispatch()` receives no `sessionId`, it creates one from that turn's stable run id and returns it.
@@ -209,6 +210,8 @@ const controls = cliBridgeControls(await provider.capabilities())
 | `steer` | `environment.session(id).steerRun` exists and reaches the running turn. |
 | `interactionKinds` | The interaction kinds the Bridge advertises for the route, unchanged. Empty means none reach the caller. |
 | `inputParts` | The part types `AgentTurnInput.parts` carries to the Bridge unchanged. |
+| `nativeImageInput` | Whether an image part reaches the runner as its own image input (`turnInput.image` in the document). Absent when the Bridge does not say. |
+| `runnerCommands` | Whether the runner lists its commands (`sessions.commands` in the document). Absent when the Bridge does not say; `provider.runnerCommands` then answers `[]` for a runner without a list. |
 | `nativeContinuation` | `session.continueNative` and `session.contextBoundary` exist. |
 | `terminal` | The `interactiveAgent` flags, when the Bridge offers the runner's own terminal; see [Terminal sessions](#terminal-sessions). |
 
@@ -359,7 +362,7 @@ A vendor whose command call runs to completion, as Daytona's and computesdk's do
 - It creates the sandbox from the box image with a finite lifetime and a run tag, starts the Bridge with a random bearer and the per-run Router key on that process only, waits for the selected backend to report ready, checks the harness CLI against the registry's pin, clones `workspace.repoUrl`, and creates the environment through `createCliBridgeProvider` at the exposed URL.
 - Any failure after the vendor create destroys the sandbox before the error surfaces; a destroy that fails carries the sandbox id as `cleanupHandle`.
 - Turns run through the Bridge. `turn.timeoutMs` cancels the run and ends the stream with a failed `result` that names the timeout, an abort rejects with `AbortError`, and a second turn on a busy environment is refused with `conflict`.
-- Events carry `execution.started` with the declared model and a terminal `result` with the model the harness reported serving. The Bridge's dollar figure is the harness's catalog estimate, so events omit `usage.cost`.
+- Events carry `execution.started` with the declared model and a terminal `result` with the model the harness reported serving. The Bridge's dollar figure is the harness's catalog estimate, so events omit `usage.cost` and carry it as `usage.estimatedCost` with `costStatus: "estimated"`.
 
 The box image is `renderBoxDockerfile()`: Node, CLI Bridge at the commit in `BOX_PINS`, and each harness CLI at the version the harness catalog pins.
 The catalog is `HARNESSES` from `@tangle-network/cli-agent-registry`, which agent-container generates from `infra/nix/agent-clis.json`, the pins the Tangle sandbox image is built from.
