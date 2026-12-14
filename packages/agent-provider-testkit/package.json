@@ -77,6 +77,8 @@
     "dist/live/checks-turns.js",
     "dist/live/checks-control.d.ts",
     "dist/live/checks-control.js",
+    "dist/live/model-route.d.ts",
+    "dist/live/model-route.js",
     "dist/live/run.d.ts",
     "dist/live/run.js",
     "README.md",

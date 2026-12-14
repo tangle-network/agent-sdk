@@ -73,6 +73,24 @@ A missing credential skips the run with `no credential: <NAME>` on every require
 The probes spend real model tokens and create real sandboxes, so they run only when the credential is present.
 Each environment carries a run tag in its metadata. The suite lists the vendor side with that tag after teardown and fails on any survivor, then destroys it.
 Pass `secretValues` (for example the Router key the adapter was given) so SEC-3 scans events, errors, metadata, workspace files and process command lines for them.
+
+### Model route across harnesses
+
+`runLiveModelRouteConformance()` checks one part of MOD-1 on every harness a deployment runs: a profile whose model id carries `profile.model.provider` as a prefix completes a turn.
+The provider name is the profile's namespace, not the model API's, so a harness that sends the prefixed id is refused by a key that allows only the bare one.
+Run it with such a key. It creates one environment and one short turn per harness, in order, destroys each before the next, and names every environment id in the report.
+
+```ts
+const report = await runLiveModelRouteConformance({
+  name: 'my-provider',
+  credentials: ['MY_VENDOR_API_KEY'],
+  harnesses: ['claude-code', 'codex', 'pi', 'opencode'],
+  modelProvider: 'tangle-router',
+  model: 'fireworks/glm-5p3',
+  createProvider: () => createMyProvider(),
+})
+console.log(formatLiveModelRouteReport(report))
+```
 Keyed create is refused by the probes unless the provider claims `create.durableIdempotency`.
 Pass `nativeAuth` to probe a turn that carries native CLI auth, the shape a Discovery root runs: `{ credentials, createProvider?, createInput?, turn? }` describes the exact create input and turn, and `credentials` names what the fixture needs.
 The probe fails MOD-4 if that turn dies on a sidecar's refusal to prepare its profile (`Concurrent public profile materialization is disabled`), which a provider must treat as "launch without preparation".
