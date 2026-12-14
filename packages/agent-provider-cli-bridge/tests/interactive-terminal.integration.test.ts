@@ -21,6 +21,8 @@ import {
 } from "@tangle-network/agent-interface";
 import type {
   AgentEnvironment,
+  AgentEnvironmentEvent,
+  AgentSession,
   CreateAgentEnvironmentInput,
 } from "@tangle-network/agent-interface/environment-provider";
 import { runInteractiveSessionConformance } from "@tangle-network/agent-provider-testkit";
@@ -30,6 +32,45 @@ import {
   createCliBridgeProvider,
 } from "@tangle-network/agent-provider-cli-bridge";
 import { startActualBridge } from "./actual-bridge.js";
+
+/** Read one observer stream into memory until it ends, as a client beside the terminal would. */
+function observe(session: AgentSession, options: { since?: string; executionId?: string } = {}) {
+  const events: AgentEnvironmentEvent[] = [];
+  const state: { ended: boolean; failure?: unknown } = { ended: false };
+  const finished = (async () => {
+    try {
+      for await (const event of session.events(options)) events.push(event);
+    } catch (error) {
+      state.failure = error;
+    } finally {
+      state.ended = true;
+    }
+  })();
+  const texts = (): string[] =>
+    events.flatMap((event) =>
+      event.normalized?.type === "message.part.updated" && event.normalized.part.type === "text"
+        ? [event.normalized.part.text]
+        : [],
+    );
+  const statuses = (): string[] =>
+    events.flatMap((event) =>
+      event.normalized?.type === "status"
+        ? [`${event.normalized.status}${event.normalized.detail ? `:${event.normalized.detail}` : ""}`]
+        : [],
+    );
+  const until = async (seen: () => boolean, label: string): Promise<void> => {
+    const deadline = Date.now() + 20_000;
+    while (!seen()) {
+      if (state.ended || Date.now() > deadline) {
+        throw new Error(
+          `${label} was not observed (ended=${state.ended}, failure=${String(state.failure)}): ${JSON.stringify(events.map((event) => event.normalized))}`,
+        );
+      }
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+  };
+  return { events, state, finished, texts, statuses, until };
+}
 
 const terminalBridge = process.env.CLI_BRIDGE_INTEGRATION_ROOT?.trim() ? describe : describe.skip;
 
@@ -60,6 +101,21 @@ if (!process.stdin.isTTY || !process.stdout.isTTY) {
   process.exit(run.status === null ? 1 : run.status);
 }
 fs.appendFileSync(path.join(here, "terminal-starts.log"), JSON.stringify({ pid: process.pid, args }) + "\n");
+// Claude Code's own record of the session. The Bridge's observer reads it beside the terminal.
+const crypto = require("node:crypto");
+const sessionAt = args.indexOf("--session-id");
+const sessionId = sessionAt < 0 ? undefined : args[sessionAt + 1];
+const cwd = process.cwd();
+const recordFile = sessionId && process.env.CLAUDE_CONFIG_DIR
+  ? path.join(process.env.CLAUDE_CONFIG_DIR, "projects", cwd.replace(/[^a-zA-Z0-9]/g, "-"), sessionId + ".jsonl")
+  : undefined;
+if (recordFile) fs.mkdirSync(path.dirname(recordFile), { recursive: true });
+const record = (type, message) => {
+  if (!recordFile) return;
+  const entry = { type, uuid: crypto.randomUUID(), timestamp: new Date().toISOString(), cwd, sessionId, message };
+  fs.appendFileSync(recordFile, JSON.stringify(entry) + "\n");
+};
+let turn = 0;
 const say = (text) => process.stdout.write(text + "\r\n");
 say("fixture ready " + process.stdout.columns + "x" + process.stdout.rows);
 process.stdout.on("resize", () => say("size " + process.stdout.columns + "x" + process.stdout.rows));
@@ -72,6 +128,12 @@ process.stdin.on("data", (chunk) => {
     const done = line;
     line = "";
     if (done === "quit") process.exit(0);
+    turn += 1;
+    record("user", { role: "user", content: done });
+    record("assistant", {
+      id: "msg_" + turn, role: "assistant", model: "fixture-model", stop_reason: "end_turn",
+      content: [{ type: "text", text: "echo: " + done }], usage: { input_tokens: 23, output_tokens: 13 },
+    });
     say("echo: " + done);
   }
 });
@@ -356,17 +418,106 @@ terminalBridge("the Bridge's terminal sessions as interactiveAgent", () => {
       if (event.type === "output") expect(event.seq).toBeGreaterThan(lastSeq);
     }
 
-    // Stop ends the runner: the open stream reads its exit and then ends.
-    expect(await again.stop(stopCommand(ref, control, "io-stop"))).toMatchObject({
-      status: "accepted",
-      effect: "stopped",
-    });
+    // Stop ends the runner: the open stream reads its exit and then ends. A runner that takes its
+    // time to leave is answered `stop_requested`, and the exit frame still follows.
+    const stopped = await again.stop(stopCommand(ref, control, "io-stop"));
+    expect(stopped.status).toBe("accepted");
+    expect(["stopped", "stop_requested"]).toContain(stopped.effect);
     await second.finished;
     expect(second.state.failure).toBeUndefined();
     expect(second.events.at(-1)).toMatchObject({ type: "exit" });
     expect(reattached.ref.isRunning).toBe(false);
     expect(await again.status()).toMatchObject({ state: "exited", reason: "stopped" });
     expect(await bridgeSessions()).toBe(before + 1);
+    await processesStarted(ran + 1);
+  }, 60_000);
+
+  it("serves a terminal run's observer events and result through its run reference", async () => {
+    const ran = processCount();
+    const ref = await environment.startInteractive!(startRequest(environment, "observer"));
+    const session = environment.interactive!(ref);
+    const control = await takeControl(session, "observer");
+    const terminal = await session.attach({ control });
+    const screen = read(terminal);
+    await screen.until(() => screen.text().includes("fixture ready"), "the runner's first line");
+
+    // What a coordinator reads beside the terminal: the run's own session, by its run reference.
+    const observed = environment.session!(ref.run.sessionId, { controlRef: ref.run });
+    expect(observed.controlRef).toEqual(ref.run);
+    expect(await observed.status()).toBe("running");
+    const live = observe(observed, { executionId: ref.run.executionId });
+
+    expect(
+      await session.sendPrompt!(promptCommand(ref, control, "observer-prompt", "first question")),
+    ).toMatchObject({ status: "accepted" });
+    await live.until(() => live.texts().includes("echo: first question"), "the first answer");
+    await terminal.input({ data: "second question\r" });
+    await live.until(() => live.texts().includes("echo: second question"), "the second answer");
+    await live.until(
+      () => live.statuses().at(-1) === "completed:waiting-for-input" && live.events.filter((event) => event.usage).length === 2,
+      "the turn to settle with both usage records",
+    );
+
+    // Each event's id is its cursor: in order, and bound to this run and no other.
+    expect(live.events.map((event) => event.id)).toEqual(live.events.map((_, index) => String(index + 1)));
+    for (const event of live.events) {
+      expect(event.data).toMatchObject({
+        runId: ref.run.runId,
+        sessionId: ref.run.sessionId,
+        executionId: ref.run.executionId,
+      });
+    }
+    // Both prompts are on the stream, whichever way they reached the terminal.
+    expect(
+      live.events.flatMap((event) => {
+        const raw = event.normalized?.type === "raw" ? (event.normalized.event as { type?: string; text?: string }) : undefined;
+        return raw?.type === "user-message" ? [raw.text] : [];
+      }),
+    ).toEqual(["first question", "second question"]);
+    expect(live.events.flatMap((event) => (event.usage ? [[event.usage.inputTokens, event.usage.outputTokens, event.usageMode]] : []))).toEqual([
+      [23, 13, "delta"],
+      [23, 13, "delta"],
+    ]);
+
+    // A client that restarted reads on from the last event it holds, and nothing twice.
+    const rebuilt = await createCliBridgeProvider(options).get!(environment.id);
+    const again = rebuilt!.session!(ref.run.sessionId, { controlRef: ref.run });
+    const cursor = live.events[1]!.id!;
+    const tail = observe(again, { since: cursor });
+    await tail.until(() => tail.events.at(-1)?.id === live.events.at(-1)?.id, "the events after the cursor");
+    expect(tail.events.map((event) => event.id)).toEqual(live.events.slice(2).map((event) => event.id));
+
+    // It observes only: prompts and stops go through the terminal's own control.
+    await expect(observed.events({ executionId: "another-execution" })[Symbol.asyncIterator]().next()).rejects.toThrow(/has no execution/u);
+    await expect(observed.prompt({ prompt: "not through here" })).rejects.toThrow(/sendPrompt/u);
+    await expect(observed.cancel()).rejects.toThrow(/interactive\(ref\)\.stop/u);
+
+    // The streams stay open while the runner lives and end when it exits.
+    expect(live.state.ended).toBe(false);
+    expect(await session.stop(stopCommand(ref, control, "observer-stop"))).toMatchObject({ status: "accepted" });
+    await Promise.all([live.finished, tail.finished, screen.finished]);
+    expect(live.state.failure).toBeUndefined();
+    expect(tail.state.failure).toBeUndefined();
+    expect(live.statuses().at(-1)).toBe("cancelled:stopped");
+    expect(await observed.status()).toBe("cancelled");
+
+    // The result once the process has exited: what it said last and what the run used in all.
+    const result = await observed.result();
+    expect(result).toMatchObject({
+      success: false,
+      text: "echo: second question",
+      sessionId: ref.run.sessionId,
+      usage: { inputTokens: 46, outputTokens: 26 },
+      metadata: {
+        runId: ref.run.runId,
+        executionId: ref.run.executionId,
+        requestDigest: ref.run.requestDigest,
+        status: "cancelled",
+        detail: "stopped",
+        modelRequests: 2,
+      },
+    });
+    expect(result.events?.map((event) => event.id)).toEqual(live.events.map((event) => event.id));
     await processesStarted(ran + 1);
   }, 60_000);
 
@@ -392,10 +543,11 @@ terminalBridge("the Bridge's terminal sessions as interactiveAgent", () => {
     const rebuilt = await createCliBridgeProvider(options).get!(disposable.id);
     const session = rebuilt!.interactive!(ref);
     expect(await session.status()).toMatchObject({ state: "running" });
-    expect(await session.stop(stopCommand(ref, control, "destroy-stop"))).toMatchObject({
-      status: "accepted",
-      effect: "stopped",
-    });
+    const stopped = await session.stop(stopCommand(ref, control, "destroy-stop"));
+    expect(stopped.status).toBe("accepted");
+    expect(["stopped", "stop_requested"]).toContain(stopped.effect);
+    // On `stop_requested` the runner is still leaving, and its status follows.
+    await expect.poll(async () => (await session.status()).state, { timeout: 35_000 }).toBe("exited");
     expect(await session.status()).toMatchObject({ state: "exited", reason: "stopped" });
     await processesStarted(ran + 1);
 
