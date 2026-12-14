@@ -136,7 +136,9 @@ export class SessionBuilder {
     if (!message.inherited) {
       if (message.role === 'assistant' && message.actor === 'agent') this.replies += 1
       if (message.role === 'user' && (message.actor === 'human' || message.actor === 'subagent-spawn')) this.inputsSinceLastCall += 1
-      this.lastRole = message.role
+      // Context a harness records (a prompt snapshot, a reminder) is not a turn of the conversation.
+      // Claude Code writes its prompt snapshot after a turn's answer; the turn has still ended.
+      if (!(message.role === 'system' && message.actor === 'injected')) this.lastRole = message.role
     }
     if (this.full) {
       this.messages.push(message)
