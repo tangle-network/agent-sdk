@@ -18,6 +18,7 @@ const agentProfileDiffPropertyAxes = [
   "harness",
   "seats",
   "workspace",
+  "privilege",
   "proxySecrets",
   "permissions",
   "tools",
@@ -74,6 +75,7 @@ export interface AgentProfileDiffRemoval {
   harness?: true;
   seats?: true;
   workspace?: true;
+  privilege?: true;
   proxySecrets?: true;
   permissions?: AgentProfileRemoveList;
   tools?: AgentProfileRemoveList;
@@ -447,6 +449,7 @@ function applyRemoval(profile: AgentProfile, remove?: AgentProfileDiffRemoval): 
   if (remove.harness !== undefined) delete next.harness;
   if (remove.seats !== undefined) delete next.seats;
   if (remove.workspace !== undefined) delete next.workspace;
+  if (remove.privilege !== undefined) delete next.privilege;
   if (remove.proxySecrets !== undefined) delete next.proxySecrets;
   if (remove.permissions !== undefined) {
     setOrDelete(

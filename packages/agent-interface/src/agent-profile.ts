@@ -493,11 +493,26 @@ export interface AgentWorkspaceSelection {
 }
 
 /**
+ * Who a profile's sandbox runs commands as: `user` is uid 1000 with no way to
+ * become root, `rootless` is root inside the sandbox's own user namespace, and
+ * `root` is real root in the guest.
+ */
+export const AGENT_PROFILE_PRIVILEGES = Object.freeze(["user", "rootless", "root"] as const);
+
+export type AgentProfilePrivilege = (typeof AGENT_PROFILE_PRIVILEGES)[number];
+
+/**
  * Public provider-neutral agent profile contract.
  */
 export interface AgentProfile {
   /** Requested durable workspace in the target sandbox; the launcher verifies execution authority. */
   workspace?: AgentWorkspaceSelection;
+  /**
+   * Who the profile's sandbox runs commands as. Unset uses the account's
+   * default, then `user`. A value the platform cannot run is refused with a
+   * `PRIVILEGE_*` code, never run as `user` instead.
+   */
+  privilege?: AgentProfilePrivilege;
   /** Runtime-owned retained regular-file output for this profile only. */
   outputFile?: AgentFileOutputPolicy;
   /** Native structured output for this profile only, bound to its retained terminal result. */

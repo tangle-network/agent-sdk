@@ -31,6 +31,7 @@ export const AGENT_PROFILE_MATERIALIZATION_AXES = [
   "harness",
   "seats",
   "workspace",
+  "privilege",
   "proxySecrets",
   "permissions",
   "tools",
@@ -77,6 +78,7 @@ const profileProperties = [
   "harness",
   "seats",
   "workspace",
+  "privilege",
   "proxySecrets",
   "permissions",
   "tools",
@@ -151,6 +153,7 @@ const AXIS_DESCRIPTORS = [
   { axis: "harness", rootPath: "/harness", value: (profile) => profile.harness },
   { axis: "seats", rootPath: "/seats", value: (profile) => profile.seats },
   { axis: "workspace", rootPath: "/workspace", value: (profile) => profile.workspace },
+  { axis: "privilege", rootPath: "/privilege", value: (profile) => profile.privilege },
   { axis: "proxySecrets", rootPath: "/proxySecrets", value: (profile) => profile.proxySecrets },
   {
     axis: "permissions",

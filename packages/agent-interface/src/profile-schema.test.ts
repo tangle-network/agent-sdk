@@ -4,6 +4,7 @@ import { profileMaterializationRequests } from "./agent-profile-materialization.
 import { applyAgentProfileDiff } from "./profile-diff.js";
 import { z } from "zod";
 import {
+  AGENT_PROFILE_PRIVILEGES,
   REASONING_EFFORTS,
   type AgentProfile,
   type AgentProfileMcpServer,
@@ -684,6 +685,32 @@ describe("named workspace selection", () => {
     }
     for (const workspace of [{}, { name: "alice", rootPath: "/workspace" }, { name: "alice", storageId: "id" }]) {
       expect(agentProfileSchema.safeParse({ workspace }).success).toBe(false);
+    }
+  });
+});
+
+describe("profile privilege", () => {
+  it("admits each sandbox privilege and requests a materialization receipt for it", () => {
+    const authored: AgentProfile = { name: "builder", privilege: "rootless" };
+    expect(agentProfileSchema.parse(authored)).toEqual(authored);
+    expect(agentCandidateProfileSchema.parse(authored)).toEqual(authored);
+    expect(profileMaterializationRequests(authored)).toContainEqual({ axis: "privilege", path: "/privilege" });
+    expect(profileMaterializationRequests({ name: "builder" }).some((row) => row.axis === "privilege")).toBe(false);
+    expect(applyAgentProfileDiff(authored, { kind: "agent-profile-diff", set: { privilege: "user" } }).privilege).toBe("user");
+    expect(applyAgentProfileDiff(authored, { kind: "agent-profile-diff", remove: { privilege: true } })).toEqual({ name: "builder" });
+    for (const privilege of AGENT_PROFILE_PRIVILEGES) {
+      expect(agentProfileSchema.parse({ privilege }).privilege).toBe(privilege);
+    }
+    expect((agentProfileJsonSchema.properties as Record<string, unknown>).privilege).toEqual({
+      type: "string",
+      enum: ["user", "rootless", "root"],
+    });
+  });
+
+  it("refuses a privilege outside the three named values", () => {
+    for (const privilege of ["admin", "Root", "", null, 0]) {
+      expect(agentProfileSchema.safeParse({ privilege }).success, JSON.stringify(privilege)).toBe(false);
+      expect(agentCandidateProfileSchema.safeParse({ privilege }).success).toBe(false);
     }
   });
 });

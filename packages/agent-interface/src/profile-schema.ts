@@ -12,6 +12,7 @@ export {
   agentProfileKnowledgeRefsSchema,
 } from "./profile-knowledge.js";
 import {
+  AGENT_PROFILE_PRIVILEGES,
   REASONING_EFFORTS,
   TRAINED_MODEL_PREFIX,
   trainedModelIdForArtifact,
@@ -398,6 +399,7 @@ export const agentProfileDiffRemovalSchema = z.strictObject({
   harness: z.literal(true).optional(),
   seats: z.literal(true).optional(),
   workspace: z.literal(true).optional(),
+  privilege: z.literal(true).optional(),
   proxySecrets: z.literal(true).optional(),
   permissions: removeListSchema.optional(),
   tools: removeListSchema.optional(),
@@ -526,6 +528,8 @@ export const namedWorkspaceSelectionSchema = z.strictObject({
   name: namedWorkspaceNameSchema,
 }) satisfies z.ZodType<AgentWorkspaceSelection>;
 
+export const agentProfilePrivilegeSchema = z.enum(AGENT_PROFILE_PRIVILEGES);
+
 export const recordedAgentProfileSchema = z
   .strictObject({
     outputFile: AgentFileOutputPolicySchema.optional(),
@@ -539,6 +543,7 @@ export const recordedAgentProfileSchema = z
     harness: recordedHarnessTypeSchema.optional(),
     seats: z.array(agentProfileSeatSchema.extend({ harness: recordedHarnessTypeSchema })).max(CONTRACT_MAX_ARRAY_LENGTH).nonempty().optional(),
     workspace: namedWorkspaceSelectionSchema.optional(),
+    privilege: agentProfilePrivilegeSchema.optional(),
     proxySecrets: ProxySecretsSchema.optional(),
     permissions: ownPropertyRecordSchema(agentProfilePermissionSchema).optional(),
     tools: ownPropertyRecordSchema(z.boolean()).optional(),
