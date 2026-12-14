@@ -65,6 +65,7 @@ import {
   type CliBridgeSessionState,
 } from "./retained-run-state.js";
 import { createCliBridgeInteractiveAgentRegistry } from "./interactive.js";
+import { createCliBridgeTerminalObserver, isCliBridgeTerminalRunRef } from "./interactive-observer.js";
 import { createCliBridgeTransport } from "./transport.js";
 import type { CliBridgeTransport } from "./transport.js";
 
@@ -253,6 +254,20 @@ export function createCliBridgeEnvironment(
     },
     session(id, sessionOptions) {
       sessionOptions?.signal?.throwIfAborted();
+      // A terminal run is observed on the terminal routes; a structured run reference never has its form.
+      if (interactive && isCliBridgeTerminalRunRef(sessionOptions?.controlRef)) {
+        if (destroyed) throw new Error("cli-bridge environment is destroyed");
+        return createCliBridgeTerminalObserver({
+          options,
+          transport,
+          providerName,
+          environmentId,
+          sessionId: id,
+          controlRef: sessionOptions!.controlRef!,
+          readers,
+          isDestroyed: () => destroyed,
+        });
+      }
       return createCliBridgeSession({
         id,
         providerName,

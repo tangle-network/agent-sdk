@@ -283,6 +283,26 @@ for await (const frame of attached.events()) { /* ready, output, resize, exit, e
 - Every write (attach, input, resize, prompt, stop) carries the current control claim. A stale or expired claim is refused; claim the next generation.
 - A refusal is a `CliBridgeInteractiveError` whose `code` is the Bridge's: `unknown_session`, `unknown_connection`, `stale_control`, `control_expired`, `ref_mismatch`, `session_running`, `session_limit`, `not_running`, `cursor_evicted`, `runner_missing`, `unsupported_start`.
 - Sessions live in the Bridge's memory. After a Bridge restart `status()` answers `unknown` with `retryable: false`.
+- `stop` answers with effect `stopped` or `stop_requested`. On `stop_requested` the runner is still leaving: keep reading until the `exit` frame or until `status()` says `exited`, and do not send a second stop to hurry it.
+- A reattach without `since` replays the retained output and the runner repaints. With `since` the stream carries exactly the frames after the cursor; `cursor_evicted` means read again without it.
+
+### What the runner did, beside its terminal
+
+The run reference of a terminal session opens its observer: the runner's own record of the session, as the canonical events of a structured run. Nothing here parses terminal bytes.
+
+```ts
+const observed = environment.session(ref.run.sessionId, { controlRef: ref.run })
+for await (const event of observed.events({ since: lastEventId })) { /* text, reasoning and tool parts, status, usage */ }
+const result = await observed.result() // once the runner has exited: its last text and the usage summed over the run
+```
+
+- Each event's `id` is its cursor: pass the last id you hold as `since` and the stream continues after it.
+- The stream stays open while the runner lives and ends when it exits. If it ends while `status()` still says `running`, read again from your last id.
+- `status` events are per turn: `completed` with detail `waiting-for-input` means the runner sits at its own prompt. The last one carries how the process ended (`exited`, `exited:<code>` or `stopped`).
+- A prompt typed in the terminal arrives as a `raw` event whose inner event is `{ type: "user-message", text }`. Each model call arrives as a `raw` usage event, which sets `usage` and `usageMode: "delta"` on the event.
+- `result()` returns when the runner has exited. It carries `sessionId`, `metadata.runId`, `metadata.executionId` and `metadata.requestDigest` equal to the run reference, and `success` only when the runner exited with code 0.
+- This session observes only. `prompt()` and `cancel()` refuse: a terminal takes prompts and stops through `environment.interactive(ref)` under a control claim.
+- The same call works on an environment rebuilt with `provider.get(id)`. It needs `interactiveAgent: true`, like the terminal itself.
 
 ## Environment observation
 
