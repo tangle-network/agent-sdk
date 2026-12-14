@@ -488,6 +488,54 @@ describeActualBridge("actual cli-bridge native interaction contract", () => {
     }
   }, 30_000);
 
+  it("names the cause the Bridge recorded in a failed run's result", async () => {
+    const bridge = await startActualBridge();
+    try {
+      const provider = createCliBridgeProvider({
+        baseUrl: bridge.baseUrl,
+        defaultModel: "pi/tangle-router/sdk-integration-model",
+      });
+      const environment = await provider.create({
+        idempotencyKey: "sdk-cli-bridge-failed-cause-environment",
+        profile: { name: "failed-cause", harness: "pi" },
+        workspace: { cwd: { base: "host", path: bridge.projectDir } },
+      });
+      const reference = await environment.dispatch!({
+        prompt: "fail-turn: refuse this turn",
+        sessionId: "sdk-cli-bridge-failed-cause-session",
+        turnId: "sdk-cli-bridge-failed-cause-turn",
+        executionId: "sdk-cli-bridge-failed-cause-execution",
+      });
+      const controlRef = reference.controlRef as AgentExactRunControlRef | undefined;
+      if (!controlRef) throw new Error("the actual Bridge did not return an exact run identity");
+      const session = environment.session!(controlRef.sessionId, { controlRef });
+      const events: AgentEnvironmentEvent[] = [];
+      let streamError: unknown;
+      try {
+        for await (const event of session.events({ since: "0" })) events.push(event);
+      } catch (error) {
+        streamError = error;
+      }
+      const result = await session.result();
+      // Printed for the gate's reader: what the Bridge recorded, and what the caller is told.
+      console.log(JSON.stringify({
+        failedCause: {
+          bridgeEvents: events.map((event) => event.normalized),
+          streamError: streamError instanceof Error ? streamError.message : streamError,
+          resultError: result.error,
+          resultStatus: result.metadata?.status,
+        },
+      }));
+      expect(events.map((event) => event.normalized)).toContainEqual(
+        expect.objectContaining({ type: "status", status: "failed", detail: expect.stringContaining("upstream said no") }),
+      );
+      expect(result.success).toBe(false);
+      expect(result.error).toContain("fixture runner refused the turn: upstream said no");
+    } finally {
+      await bridge.stop();
+    }
+  }, 30_000);
+
   it("continues one live Pi session after a provider restart and replays the exact request", async () => {
     const bridge = await startActualBridge();
     const requests: Array<{
