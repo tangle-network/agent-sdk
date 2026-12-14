@@ -21,6 +21,10 @@ const requires: Record<string, string> = {
 
 export default defineConfig({
   test: {
+    // A case under `tests/` starts a real Bridge process and runs a real turn through it. One that
+    // took 3.8 s on a busy gate host timed out at vitest's 5 s default on a busier one, so the
+    // default no longer decides them. A case that needs longer still names its own limit.
+    testTimeout: 30_000,
     exclude: [
       ...configDefaults.exclude,
       ...Object.entries(requires)
