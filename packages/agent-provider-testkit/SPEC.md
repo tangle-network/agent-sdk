@@ -255,6 +255,7 @@ Every probe runs against a real vendor account, a real harness CLI and a real mo
 | P12 Concurrency | Four parallel create, turn, destroy on one provider; a second turn on a busy environment | all settle; zero leaks; the busy-environment turn is refused or serialized |
 | P13 Refusal matrix | Every unsupported create field, turn field, axis and option | refused with a code and the field name, and the vendor account shows zero new sandboxes |
 | P14 Capability document | Base conformance run live with the harness profile (not `{name}`) | schema parses; exposure checks pass for the provider and environment documents |
+| P15 Model route across harnesses | `runLiveModelRouteConformance`: for each harness, one turn on a profile whose model id is `<profile.model.provider>/<id>`, with a key that allows only `<id>` | every harness completes the turn (MOD-1); a harness that sends the prefixed id to the model API is refused by the key |
 
 Each adapter is done when every tier-C requirement is met, the probes above pass live with the run artifact kept, the adapter's mock-only tests are deleted, the vendor account audit is clean, and the PR merged through the local gate.
 
