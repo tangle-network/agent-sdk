@@ -69,6 +69,10 @@ for line in sys.stdin:
         turns += 1
         prompt_message = str(message.get("message") or "")
         record({"kind": "command", "pid": os.getpid(), "type": "prompt", "turn": turns, "message": prompt_message})
+        if "fail-turn" in prompt_message:
+            # A runner that refuses the turn: the Bridge ends the run failed and records this as its cause.
+            send({"id": message.get("id"), "type": "response", "command": "prompt", "success": False, "error": "fixture runner refused the turn: upstream said no"})
+            continue
         send({"id": message.get("id"), "type": "response", "command": "prompt", "success": True})
         send({"type": "session", "id": "actual-bridge-pi-session"})
         send({"type": "agent_start"})

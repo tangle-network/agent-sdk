@@ -385,6 +385,21 @@ function assertCanonicalEventBinding(
   }
 }
 
+/**
+ * Why the Bridge says a run failed: the detail of its terminal `status: failed` event.
+ *
+ * A retained session's failure ends the stream cleanly, with no error frame, so the result was
+ * `cli-bridge run ended error` and the cause stayed in the Bridge's store. On 2026-12-14 a boxed
+ * OpenCode lane failed in 12 s with `socket hang up` there, and its caller could only say that no
+ * cause was recorded.
+ */
+function failedStatusCause(status: AgentEnvironmentEvent["data"] | undefined): string | undefined {
+  const detail = status?.detail ?? status?.error;
+  return typeof detail === "string" && detail.trim().length > 0
+    ? `cli-bridge: ${detail.trim()}`
+    : undefined;
+}
+
 export async function collectCliBridgeTurnResult(
   source: AsyncIterable<AgentEnvironmentEvent>,
   run: CliBridgeRun,
@@ -490,7 +505,7 @@ export async function collectCliBridgeTurnResult(
       ? {
           error: streamError instanceof Error
             ? streamError.message
-            : `cli-bridge run ended ${snapshot.status}`,
+            : failedStatusCause(failedStatus) ?? `cli-bridge run ended ${snapshot.status}`,
         }
       : {}),
     ...(run.sessionId ? { sessionId: run.sessionId } : {}),
