@@ -303,6 +303,14 @@ describe("agentCandidateBundleSchema", () => {
 describe("candidate receipts", () => {
   const sha256 = (bytes: string | Uint8Array): Sha256Digest =>
     `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
+  it("keeps one receipt identity across the streaming boundary", () => {
+    for (const length of [0, 65_530, 65_531, 65_532, 131_072]) {
+      const text = "x".repeat(length) + "🚀";
+      const value = [text, { evidence: "résumé", payload: text }];
+      expect(canonicalCandidateDigest(value)).toBe(sha256(JSON.stringify(value)));
+    }
+  });
+
   const canonicalJson = (value: unknown): string => {
     if (value === null || typeof value !== "object") return JSON.stringify(value);
     if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
