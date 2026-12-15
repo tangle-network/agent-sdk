@@ -1,0 +1,16 @@
+{
+  "id": "01a2796b-42f8-78d2-bf14-8fdb6349555f",
+  "thread_id": "01a2796b-4283-73a2-8451-817b8773ca71",
+  "session_id": "01a2796b-4298-7a83-a2e1-f1445ba73848",
+  "turn_id": "01a2796b-4298-7a83-a2e1-f13422a7bbd2",
+  "created_at": "2026-12-15T11:16:42.360Z",
+  "data": {
+    "type": "tool_result",
+    "tool_call_id": "call_eb114a6b8f404ffe97037ed2",
+    "result": {
+      "exit_code": 0,
+      "stderr": "",
+      "stdout": "EXO-76e723a6a4d0-RESULT"
+    }
+  }
+}

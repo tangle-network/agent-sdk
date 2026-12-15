@@ -1,0 +1,10 @@
+{
+  "id": "01a2796b-4304-7353-b2e8-2fb897e515be",
+  "thread_id": "01a2796b-4283-73a2-8451-817b8773ca71",
+  "session_id": "01a2796b-4298-7a83-a2e1-f1445ba73848",
+  "turn_id": null,
+  "created_at": "2026-12-15T11:16:42.372Z",
+  "data": {
+    "type": "session_ended"
+  }
+}

@@ -16,6 +16,8 @@ export const SESSION_FORMAT_IDS = [
   'openclaw.session-jsonl',
   'grok.acp-session-dir',
   'nanoclaw.session-sqlite',
+  'nanocode.session-jsonl',
+  'exo.thread-dir',
   'sandbox.events',
 ] as const
 
@@ -50,6 +52,8 @@ export const STORES = {
   'prime.session-jsonl': store('prime.session-jsonl', '.prime-provider/prime-agent-dirs', ['**/sessions/*.jsonl']),
   'openclaw.session-jsonl': store('openclaw.session-jsonl', '.openclaw', ['agents/main/agent/openclaw-agent.sqlite', 'agents/main/agent/openclaw-agent.sqlite-wal', 'agents/main/agent/openclaw-agent.sqlite-shm'], 'sqlite-wal'),
   'grok.acp-session-dir': store('grok.acp-session-dir', '.grok/sessions', ['*/{id}/updates.jsonl', '*/{id}/chat_history.jsonl', '*/{id}/summary.json', '*/{id}/signals.json']),
+  'nanocode.session-jsonl': store('nanocode.session-jsonl', '.nanocode', ['sessions/{id}.jsonl']),
+  'exo.thread-dir': store('exo.thread-dir', '.exo', ['exoharness/agents/*/conversations/{id}/events/*.json'], 'json-rewrite'),
   'sandbox.events': store('sandbox.events', 'evidence/live-stream', ['{id}/*.jsonl']),
   'nanoclaw.session-sqlite': store('nanoclaw.session-sqlite', '.nanoclaw/data/v2-sessions', ['*/{id}/outbound.db', '*/{id}/inbound.db'], 'sqlite-wal', false),
 } as const satisfies Record<SessionFormatId, NativeSessionStore>
@@ -85,6 +89,8 @@ export const EVIDENCE = {
   'hermes.state-sqlite': { servedModel: 'session-record', usage: 'session-total', endingError: 'none' },
   'prime.session-jsonl': { servedModel: 'session-record', usage: 'per-response', endingError: 'session-record' },
   'openclaw.session-jsonl': { servedModel: 'session-record', usage: 'per-response', endingError: 'none' },
+  'nanocode.session-jsonl': { servedModel: 'provider-response', usage: 'per-response', endingError: 'session-record' },
+  'exo.thread-dir': { servedModel: 'session-record', usage: 'per-response', endingError: 'session-record' },
   'grok.acp-session-dir': { servedModel: 'session-record', usage: 'session-total', endingError: 'none' },
   'nanoclaw.session-sqlite': { servedModel: 'none', usage: 'per-response', endingError: 'none' },
   'sandbox.events': { servedModel: 'none', usage: 'per-response', endingError: 'none' },

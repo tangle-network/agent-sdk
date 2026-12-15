@@ -1,0 +1,117 @@
+{
+  "events": [
+    {
+      "id": "01a2796b-4440-73d2-b678-22bacce7532d",
+      "thread_id": "01a2796b-4283-73a2-8451-817b8773ca71",
+      "session_id": "01a2796b-4438-7d60-bc60-e0c761e8d53f",
+      "turn_id": "01a2796b-4438-7d60-bc60-e0bac40962cf",
+      "created_at": "2026-12-15T11:16:42.688Z",
+      "data": {
+        "type": "session_started"
+      }
+    },
+    {
+      "id": "01a2796b-4440-73d2-b678-22c538a9db39",
+      "thread_id": "01a2796b-4283-73a2-8451-817b8773ca71",
+      "session_id": "01a2796b-4438-7d60-bc60-e0c761e8d53f",
+      "turn_id": "01a2796b-4438-7d60-bc60-e0bac40962cf",
+      "created_at": "2026-12-15T11:16:42.688Z",
+      "data": {
+        "type": "turn_started"
+      }
+    },
+    {
+      "id": "01a2796b-4440-73d2-b678-22dfe836a178",
+      "thread_id": "01a2796b-4283-73a2-8451-817b8773ca71",
+      "session_id": "01a2796b-4438-7d60-bc60-e0c761e8d53f",
+      "turn_id": "01a2796b-4438-7d60-bc60-e0bac40962cf",
+      "created_at": "2026-12-15T11:16:42.688Z",
+      "data": {
+        "type": "custom",
+        "event_type": "exo.runtime.turn_work",
+        "payload": {
+          "agent_config": {
+            "base_url": "http://127.0.0.1:42501/v1",
+            "braintrust": null,
+            "credential": "local-offline-placeholder",
+            "enable_agent_tool_creation": false,
+            "harness": "basic",
+            "instructions": [
+              {
+                "content": "Check local proof markers.",
+                "role": "system"
+              }
+            ],
+            "max_output_tokens": null,
+            "max_tool_round_trips": null,
+            "model": "tangle/canary-echo",
+            "reasoning_effort": null,
+            "resources": [],
+            "sandbox": {
+              "enable_networking": true,
+              "image": null,
+              "mounts": [],
+              "provider": "smolvm",
+              "scope": "conversation"
+            },
+            "typescript": null
+          },
+          "request": {
+            "input": [
+              {
+                "content": "Reply without a command.",
+                "role": "user"
+              }
+            ],
+            "session_id": null
+          },
+          "streaming": true,
+          "thread_config": {
+            "durable_file_systems": [],
+            "egress_policy": null,
+            "environment": null,
+            "harness": null,
+            "mounts": [
+              {
+                "host_path": "/tmp/exo-evidence-6EOF4U/work",
+                "internal": false,
+                "mode": "rw",
+                "mount_path": "/workspace"
+              }
+            ],
+            "permissions": {
+              "mcp_servers": {},
+              "permission_policy": {
+                "type": "always_allow"
+              },
+              "tool_policies": {}
+            },
+            "resource_mounts": [],
+            "resources": [],
+            "sandbox_image": null,
+            "sandbox_provider": "local_process",
+            "sandbox_scope": null,
+            "shell_program": "/bin/bash"
+          }
+        }
+      }
+    },
+    {
+      "id": "01a2796b-4440-73d2-b678-22e879891670",
+      "thread_id": "01a2796b-4283-73a2-8451-817b8773ca71",
+      "session_id": "01a2796b-4438-7d60-bc60-e0c761e8d53f",
+      "turn_id": "01a2796b-4438-7d60-bc60-e0bac40962cf",
+      "created_at": "2026-12-15T11:16:42.688Z",
+      "data": {
+        "type": "messages",
+        "messages": [
+          {
+            "role": "user",
+            "content": "Reply without a command."
+          }
+        ],
+        "response_id": null
+      }
+    }
+  ]
+}

@@ -1,0 +1,43 @@
+{
+  "events": [
+    {
+      "id": "01a2796b-4452-7d13-9c25-ef32a14c6960",
+      "thread_id": "01a2796b-4283-73a2-8451-817b8773ca71",
+      "session_id": "01a2796b-4438-7d60-bc60-e0c761e8d53f",
+      "turn_id": "01a2796b-4438-7d60-bc60-e0bac40962cf",
+      "created_at": "2026-12-15T11:16:42.706Z",
+      "data": {
+        "type": "messages",
+        "messages": [
+          {
+            "role": "assistant",
+            "content": "No command needed.",
+            "id": null
+          }
+        ],
+        "response_id": "01a2796b-4451-7b92-9803-7374d6e56c7a",
+        "usage": {
+          "model": "traceproof-scripted-model",
+          "prompt_tokens": 1305,
+          "completion_tokens": 135,
+          "prompt_cached_tokens": 100,
+          "completion_reasoning_tokens": 5,
+          "ttft_ms": 12,
+          "duration_ms": 12
+        }
+      }
+    },
+    {
+      "id": "01a2796b-4452-7d13-9c25-ef4a8fd94d0a",
+      "thread_id": "01a2796b-4283-73a2-8451-817b8773ca71",
+      "session_id": "01a2796b-4438-7d60-bc60-e0c761e8d53f",
+      "turn_id": "01a2796b-4438-7d60-bc60-e0bac40962cf",
+      "created_at": "2026-12-15T11:16:42.706Z",
+      "data": {
+        "type": "custom",
+        "event_type": "exo.runtime.turn_completed",
+        "payload": null
+      }
+    }
+  ]
+}
