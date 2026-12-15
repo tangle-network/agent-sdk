@@ -517,6 +517,8 @@ export interface AgentProfile {
   outputFile?: AgentFileOutputPolicy;
   /** Native structured output for this profile only, bound to its retained terminal result. */
   outputSchema?: AgentOutputSchema;
+  /** Runtime projects the last assistant message of a complete retained turn as { content: string }. */
+  outputText?: true;
   name?: string;
   description?: string;
   version?: string;

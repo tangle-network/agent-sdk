@@ -13,6 +13,7 @@ import type { AgentProfile, AgentProfileModelHints } from "./agent-profile.js";
 export const AGENT_PROFILE_MATERIALIZATION_AXES = [
   "outputFile",
   "outputSchema",
+  "outputText",
   "name",
   "description",
   "version",
@@ -73,6 +74,7 @@ type AgentProfileProperty = Exclude<keyof AgentProfile, AgentProfileIdentityProp
 const profileProperties = [
   "outputFile",
   "outputSchema",
+  "outputText",
   "prompt",
   "model",
   "harness",
@@ -122,6 +124,7 @@ const MODEL_AXES = {
 const AXIS_DESCRIPTORS = [
   { axis: "outputFile", rootPath: "/outputFile", value: (profile) => profile.outputFile },
   { axis: "outputSchema", rootPath: "/outputSchema", value: (profile) => profile.outputSchema },
+  { axis: "outputText", rootPath: "/outputText", value: (profile) => profile.outputText },
   { axis: "name", rootPath: "/name", value: (profile) => profile.name },
   {
     axis: "description",
