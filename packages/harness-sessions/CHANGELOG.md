@@ -1,5 +1,11 @@
 # @tangle-network/harness-sessions
 
+## 1.0.24
+
+### Patch Changes
+
+- cc22822: Read native Exo threads and NanoCode journals. Replaying a capture keeps each tool request and its outcome together across resumed turns.
+
 ## 1.0.23
 
 ### Patch Changes

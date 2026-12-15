@@ -1,5 +1,14 @@
 # @tangle-network/agent-provider-tangle
 
+## 5.0.37
+
+### Patch Changes
+
+- f06be72: Forward an explicit model send budget on a subscription environment. A provider can advertise this create capability only when it can verify the authorization against the sandbox's current proxy receipt. A reconnect checks the ledger again.
+- Updated dependencies [4e38bc8]
+- Updated dependencies [f06be72]
+  - @tangle-network/agent-interface@5.10.53
+
 ## 5.0.36
 
 ### Patch Changes

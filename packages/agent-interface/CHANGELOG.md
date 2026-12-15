@@ -1,5 +1,12 @@
 # @tangle-network/agent-interface
 
+## 5.10.53
+
+### Patch Changes
+
+- 4e38bc8: Use the built-in SHA-256 implementation on supported Node versions for small candidate records. Keep the same canonical bytes, portable fallback and streaming path for large records.
+- f06be72: Forward an explicit model send budget on a subscription environment. A provider can advertise this create capability only when it can verify the authorization against the sandbox's current proxy receipt. A reconnect checks the ledger again.
+
 ## 5.10.52
 
 ### Patch Changes

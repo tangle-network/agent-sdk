@@ -1,5 +1,14 @@
 # @tangle-network/agent-provider-cli-bridge
 
+## 2.0.41
+
+### Patch Changes
+
+- 694b40d: Retain the subscription error and sign-in guidance when Bridge refuses a session before its first turn.
+- Updated dependencies [4e38bc8]
+- Updated dependencies [f06be72]
+  - @tangle-network/agent-interface@5.10.53
+
 ## 2.0.40
 
 ### Patch Changes
