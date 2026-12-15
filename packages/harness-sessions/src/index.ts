@@ -35,6 +35,8 @@ export { opencodeReader, opencodeSessionsInStore, readOpenCodeSessionExport } fr
 export { piReader, piRefForFile } from './formats/pi.js'
 export { kimiReader, kimiRefForFile } from './formats/kimi.js'
 export { factoryReader, factoryRefForFile } from './formats/factory.js'
+export { nanocodeReader, nanocodeRefForFile } from './formats/nanocode.js'
+export { exoReader } from './formats/exo.js'
 export { grokReader, grokRefForFile } from './formats/grok.js'
 export { nanoclawReader, nanoclawRefForFile } from './formats/nanoclaw.js'
 export { hermesReader, hermesSessionsInStore } from './formats/hermes.js'

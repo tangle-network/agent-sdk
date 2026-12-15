@@ -1,0 +1,13 @@
+{
+  "id": "01a2796b-435f-7ca2-a83d-3a8915d0674b",
+  "thread_id": "01a2796b-4283-73a2-8451-817b8773ca71",
+  "session_id": null,
+  "turn_id": null,
+  "created_at": "2026-12-15T11:16:42.463Z",
+  "data": {
+    "type": "artifact_written",
+    "artifact_id": "01a2796b-428c-7ab0-8577-ab392ed7058a",
+    "path": "config/executor.json",
+    "version": 2
+  }
+}

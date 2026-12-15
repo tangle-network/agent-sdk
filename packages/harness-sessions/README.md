@@ -28,6 +28,12 @@ npm install @tangle-network/harness-sessions
 | `prime` | `prime.session-jsonl` | `.prime-provider/prime-agent-dirs/**/sessions/*.jsonl` | session record (`provider/model`) | per assistant message |
 | `kimi-code` | `kimi.session-dir` | `.kimi-code/sessions/wd_<hash>/{id}/agents/main/wire.jsonl`; retained `.kimi/sessions/*/{id}/wire.jsonl` and child wires | requested model recorded separately; served identity unknown | per step, excluding mirrored and wrapped child events |
 | `factory-droids` | `factory.session-jsonl` | `.factory/sessions/*/{id}.jsonl` plus settings | configured model in settings (`turn-context`) | session total in settings |
+| `nanocode` | `nanocode.session-jsonl` | `.nanocode/sessions/{id}.jsonl` | reported response model, when present | per response |
+| `exo` | `exo.thread-dir` | `.exo/exoharness/agents/*/conversations/{id}/events/*.json` | response usage record | per response |
+
+NanoCode stores operations as repeated revisions in a JSONL journal. The reader accepts Codex-backed journals via `readerFor('nanocode')` or `readSessionInput('nanocode', { text })`. It records when each step first appears in a saved revision. A completed checkpoint may retain the last response’s usage without its served model. Missing revisions mark the capture as truncated. Counts from a partial journal cover only the observed responses. Standalone replies match requests in the active or retiring operation. A reused call ID from a different turn cannot complete an older request.
+
+Exo groups resumed sessions by thread. The reader reads the event files in a native capture, leaving configuration and artifacts out. To read a fetched page, pass the JSON output of `exo thread events <agent> <thread>` as `readSessionInput('exo', { text })`. Pass an array of decoded events or pages as `{ records }` to combine overlapping pages. Events are ordered by UUID and duplicates are counted once. A mixed thread or conflicting copy of an event is rejected. The requested model on the turn selects the prompt token convention. When a page has positive cache counters and omits the turn configuration, the uncached input count for that response remains unknown.
 
 A HOME can hold several Codex homes, and `codexReader.locate` reads all of them (`codexHomes(home)` lists them):
 

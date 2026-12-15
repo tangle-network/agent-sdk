@@ -1,0 +1,75 @@
+{
+  "events": [
+    {
+      "id": "01a2796b-42e0-7bd1-971a-d88f6f6bae15",
+      "thread_id": "01a2796b-4283-73a2-8451-817b8773ca71",
+      "session_id": "01a2796b-4298-7a83-a2e1-f1445ba73848",
+      "turn_id": "01a2796b-4298-7a83-a2e1-f13422a7bbd2",
+      "created_at": "2026-12-15T11:16:42.336Z",
+      "data": {
+        "type": "custom",
+        "event_type": "exo.basic.tool_round",
+        "payload": {
+          "round": 0
+        }
+      }
+    },
+    {
+      "id": "01a2796b-42e0-7bd1-971a-d897662d7a2a",
+      "thread_id": "01a2796b-4283-73a2-8451-817b8773ca71",
+      "session_id": "01a2796b-4298-7a83-a2e1-f1445ba73848",
+      "turn_id": "01a2796b-4298-7a83-a2e1-f13422a7bbd2",
+      "created_at": "2026-12-15T11:16:42.336Z",
+      "data": {
+        "type": "messages",
+        "messages": [
+          {
+            "role": "assistant",
+            "content": [
+              {
+                "type": "tool_call",
+                "tool_call_id": "call_eb114a6b8f404ffe97037ed2",
+                "tool_name": "shell",
+                "arguments": {
+                  "type": "valid",
+                  "value": {
+                    "command": "printf %s-%s EXO-76e723a6a4d0 RESULT"
+                  }
+                }
+              }
+            ],
+            "id": null
+          }
+        ],
+        "response_id": "01a2796b-42df-73d0-bed1-eabba1128822",
+        "usage": {
+          "model": "traceproof-scripted-model",
+          "prompt_tokens": 1301,
+          "completion_tokens": 131,
+          "prompt_cached_tokens": 100,
+          "completion_reasoning_tokens": 1,
+          "ttft_ms": 46,
+          "duration_ms": 47
+        }
+      }
+    },
+    {
+      "id": "01a2796b-42e0-7bd1-971a-d8a3effb63a5",
+      "thread_id": "01a2796b-4283-73a2-8451-817b8773ca71",
+      "session_id": "01a2796b-4298-7a83-a2e1-f1445ba73848",
+      "turn_id": "01a2796b-4298-7a83-a2e1-f13422a7bbd2",
+      "created_at": "2026-12-15T11:16:42.336Z",
+      "data": {
+        "type": "tool_requested",
+        "tool_call_id": "call_eb114a6b8f404ffe97037ed2",
+        "response_id": "01a2796b-42df-73d0-bed1-eabba1128822",
+        "request": {
+          "function_name": "shell",
+          "arguments": {
+            "command": "printf %s-%s EXO-76e723a6a4d0 RESULT"
+          }
+        }
+      }
+    }
+  ]
+}

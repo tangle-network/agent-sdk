@@ -42,10 +42,14 @@ export class SessionParseError extends Error {
 
 const NEWLINE = 0x0a
 
+// Only formats declaring array envelopes may unwrap a JSON array as a record.
+type Envelope = (items: unknown[]) => Record<string, unknown> | undefined
+type RecordOptions = { strict?: boolean; signal?: AbortSignal; envelope?: Envelope }
+
 export async function* readJsonlRecords(
   path: string,
   stats: SourceStats,
-  options: { strict?: boolean; signal?: AbortSignal } = {},
+  options: RecordOptions = {},
 ): AsyncGenerator<Record<string, unknown>> {
   const hash = createHash('sha256')
   let pending: Buffer[] = []
@@ -58,6 +62,7 @@ export async function* readJsonlRecords(
     let value: unknown
     try {
       value = JSON.parse(text)
+      if (Array.isArray(value)) value = options.envelope?.(value)
     } catch {
       if (!terminated) {
         stats.tornTail = true
@@ -118,7 +123,7 @@ export function newSourceStats(path: string): SourceStats {
   return { path, sha256: '', bytes: 0, unparsed: 0, tornTail: false, line: 0 }
 }
 
-export function fileRecords(path: string, options: { strict?: boolean; signal?: AbortSignal } = {}): RecordSource {
+export function fileRecords(path: string, options: RecordOptions = {}): RecordSource {
   const stats = newSourceStats(path)
   return { stats, records: readJsonlRecords(path, stats, options) }
 }
@@ -129,7 +134,7 @@ export function memoryStats(label: string, text?: string): SourceStats {
   return { path: label, sha256: `sha256:${createHash('sha256').update(bytes).digest('hex')}`, bytes: bytes.length, unparsed: 0, tornTail: false, line: 0 }
 }
 
-export function* textRecordsSync(text: string, stats: SourceStats, options: { strict?: boolean; firstLine?: number } = {}): Generator<Record<string, unknown>> {
+export function* textRecordsSync(text: string, stats: SourceStats, options: RecordOptions & { firstLine?: number } = {}): Generator<Record<string, unknown>> {
   const lines = text.split('\n')
   const first = options.firstLine ?? 1
   for (const [position, raw] of lines.entries()) {
@@ -139,6 +144,7 @@ export function* textRecordsSync(text: string, stats: SourceStats, options: { st
     let value: unknown
     try {
       value = JSON.parse(line)
+      if (Array.isArray(value)) value = options.envelope?.(value)
     } catch {
       if (position === lines.length - 1) {
         stats.tornTail = true
@@ -158,10 +164,14 @@ export function* textRecordsSync(text: string, stats: SourceStats, options: { st
   }
 }
 
-export function* arrayRecordsSync(values: readonly unknown[], stats: SourceStats, firstLine = 1): Generator<Record<string, unknown>> {
-  for (const [position, value] of values.entries()) {
+export function* arrayRecordsSync(
+  values: readonly unknown[], stats: SourceStats, firstLine = 1, options: RecordOptions = {},
+): Generator<Record<string, unknown>> {
+  for (const [position, raw] of values.entries()) {
+    const value = Array.isArray(raw) ? options.envelope?.(raw) : raw
     const index = firstLine - 1 + position
     if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+      if (options.strict) throw new SessionParseError(stats.path, index + 1, 'invalid record')
       noteUnparsed(stats, index + 1)
       continue
     }
