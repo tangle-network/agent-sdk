@@ -1,5 +1,13 @@
 # @tangle-network/agent-core
 
+## 1.0.6
+
+### Patch Changes
+
+- fe74535: Count a streamed tool call once across status updates and replays. The usage extractor reads flat and nested parts, uses each call ID within its session and message, and falls back to the part ID. Updates without either ID keep their per-event count.
+- Updated dependencies [8bc8d56]
+  - @tangle-network/agent-interface@5.10.52
+
 ## 1.0.5
 
 ### Patch Changes

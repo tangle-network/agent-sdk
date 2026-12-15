@@ -1,5 +1,13 @@
 # @tangle-network/harness-sessions
 
+## 1.0.23
+
+### Patch Changes
+
+- be7ec9f: OpenCode session history now marks failed and interrupted shell commands as errors, even when the shell tool reports completion. SQLite, exported sessions and Sandbox events preserve the output and any numeric exit code.
+- Updated dependencies [fe74535]
+  - @tangle-network/agent-core@1.0.6
+
 ## 1.0.22
 
 ### Patch Changes
