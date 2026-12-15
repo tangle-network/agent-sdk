@@ -89,7 +89,8 @@ export const EVIDENCE = {
   'hermes.state-sqlite': { servedModel: 'session-record', usage: 'session-total', endingError: 'none' },
   'prime.session-jsonl': { servedModel: 'session-record', usage: 'per-response', endingError: 'session-record' },
   'openclaw.session-jsonl': { servedModel: 'session-record', usage: 'per-response', endingError: 'none' },
-  'nanocode.session-jsonl': { servedModel: 'provider-response', usage: 'per-response', endingError: 'session-record' },
+  // NanoCode can exit on a provider error without closing the journaled turn.
+  'nanocode.session-jsonl': { servedModel: 'provider-response', usage: 'per-response', endingError: 'none' },
   'exo.thread-dir': { servedModel: 'session-record', usage: 'per-response', endingError: 'session-record' },
   'grok.acp-session-dir': { servedModel: 'session-record', usage: 'session-total', endingError: 'none' },
   'nanoclaw.session-sqlite': { servedModel: 'none', usage: 'per-response', endingError: 'none' },
