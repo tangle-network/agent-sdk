@@ -1,5 +1,12 @@
 # @tangle-network/harness-sessions
 
+## 1.0.25
+
+### Patch Changes
+
+- 9d72e45: Preserve Hermes failed-turn notices as system messages and exclude them from model replies and call totals. A later turn can reopen and complete the same session.
+- 3f1173d: Report that NanoCode may omit provider errors from its journal. An explicit failed operation still supplies error details when present.
+
 ## 1.0.24
 
 ### Patch Changes
