@@ -261,6 +261,7 @@ describe('OpenCode', () => {
     ])
     expect(s.modelCalls.map((c) => c.costUsd)).toEqual([0, 0, 0])
     expect(s.toolCalls.map((t) => [t.name, t.status])).toEqual([['bash', 'completed'], ['bash', 'completed']])
+    expect(s.toolCalls.map((t) => t.result?.exitCode)).toEqual([0, 0])
     expect(s.ending.status).toBe('completed')
   })
 })
