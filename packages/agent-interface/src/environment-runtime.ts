@@ -376,6 +376,8 @@ export interface AgentEnvironment {
   /** Per-create verdict: a same-key replay returns this environment with creation:"replayed".
    * Absent on get() or when the provider cannot prove the create's outcome. */
   readonly creation?: AgentEnvironmentCreation;
+  /** Canonical digest of providerOptions.modelSendBudget, after reading the enforcing ledger. */
+  readonly modelSendBudgetDigest?: string;
   /** Authoritative receipt returned only by a qualified context-transfer attachment. */
   readonly contextTransferReceipt?: ContextTransferReceipt;
   /** Trusted metadata only; dispatch requires an installed receipt, never proxy-installed. */
@@ -557,6 +559,8 @@ export interface AgentEnvironmentCapabilities {
      * authorizes the caller for that account; this flag states only that the field is not dropped.
      */
     billingOwner?: boolean;
+    /** Create preserves a model-send authorization and verifies it before returning an executable environment. */
+    modelSendBudget?: true;
     /** Runtime-owned MCP bindings applied without changing the authored profile. */
     runtimeAttachments?: { mcp: true };
     /**
@@ -697,6 +701,7 @@ export const AgentEnvironmentCapabilitiesSchema = z
           .optional(),
         durableIdempotency: z.boolean().optional(),
         billingOwner: z.boolean().optional(),
+        modelSendBudget: z.literal(true).optional(),
         runtimeAttachments: z.strictObject({ mcp: z.literal(true) }).optional(),
         proxySecrets: ProxySecretCapabilitiesSchema.optional(),
         workspaceCheckpoint: z.boolean().optional(),
@@ -829,6 +834,7 @@ export const AgentEnvironmentCapabilitiesSchema = z
         create.durableIdempotency === undefined &&
         create.egress === undefined &&
         create.billingOwner === undefined &&
+        create.modelSendBudget === undefined &&
         create.runtimeAttachments === undefined &&
         create.workspaceCheckpoint === undefined &&
         create.workspaceSnapshot === undefined &&

@@ -232,6 +232,7 @@ export function narrowTangleCapabilitiesToBackend(
 export interface SandboxCapabilitySupport {
   /** The provider can rebuild an environment by id (`client.get`). */
   reconstruct: boolean;
+  modelSendBudget?: boolean;
   dispatchPrompt: boolean;
   session: boolean;
   read: boolean;
@@ -274,6 +275,7 @@ export function sandboxCapabilitySupport(
   }
   return {
     reconstruct: typeof client.get === "function",
+    modelSendBudget: typeof box.modelSendBudget?.get === "function",
     dispatchPrompt: typeof box.dispatchPrompt === "function",
     session: typeof box.session === "function",
     read: typeof box.read === "function",
@@ -534,6 +536,11 @@ export function narrowedTangleCapabilities(
   if (narrowed.retainedControl) {
     const { previousRun: _unmeasured, ...existing } = narrowed.retainedControl;
     narrowed.retainedControl = deployment.previousRun ? { ...existing, previousRun: true } : existing;
+  }
+  if (narrowed.create?.modelSendBudget && !support.modelSendBudget) {
+    narrowed.create = { ...narrowed.create };
+    delete narrowed.create.modelSendBudget;
+    if (!Object.keys(narrowed.create).length) delete narrowed.create;
   }
   if (!supportsRetainedControl) {
     delete narrowed.retainedControl;
