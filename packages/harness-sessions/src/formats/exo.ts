@@ -47,7 +47,7 @@ function project(builder: SessionBuilder, events: Iterable<Event>): void {
     const at = builder.seen(e.created_at)
     const responseId = str(data.response_id)
     if (data.type === 'turn_started' && tid) {
-      if (turn) builder.gap(`turn ${{turn.id} has no recorded end`)
+      if (turn) builder.gap(`turn ${turn.id} has no recorded end`)
       turn = { id: tid, first: builder.modelCalls.length, completed: false, error: null }
       builder.end({ status: 'open', error: null, at: null })
     } else if (data.type === 'custom' && data.event_type === 'exo.runtime.turn_completed' && turn && turn.id === tid) {
@@ -58,7 +58,7 @@ function project(builder: SessionBuilder, events: Iterable<Event>): void {
       builder.end({ status: 'error', at, error })
     } else if (data.type === 'turn_ended' && tid) {
       if (!turn || turn.id !== tid) {
-        builder.gap(`turn ${{tid} has no recorded start`)
+        builder.gap(`turn ${tid} has no recorded start`)
         continue
       }
       // Ending a session, closing a sandbox or a failed tool does not decide a turn.
@@ -80,7 +80,7 @@ function project(builder: SessionBuilder, events: Iterable<Event>): void {
       for (const [i, message] of data.messages.entries()) {
         if (!isRecord(message) || (message.role !== 'user' && message.role !== 'assistant')) continue
         const assistant = message.role === 'assistant'
-        const messageId = `${{id}:${{i}`
+        const messageId = `${id}:${i}`
         const content = message.content
         const text = typeof content === 'string' ? content
           : Array.isArray(content) ? textOf(content.filter(block => isRecord(block) && block.type === 'text')) : null
@@ -112,7 +112,7 @@ function project(builder: SessionBuilder, events: Iterable<Event>): void {
         const toolCallId = pending.get(key)?.shift() ?? unique(rawId, id)
         const output = data.result
         if (output == null) {
-          builder.gap(`tool result ${{toolCallId} has no recorded output`)
+          builder.gap(`tool result ${toolCallId} has no recorded output`)
           continue
         }
         const row = isRecord(output) ? output : {}
@@ -134,7 +134,7 @@ function thread(ref: SessionRef, mode: BuildMode, strict: boolean, inferId = fal
   const add = (row: unknown, path: string, line: number) => {
     if (!isRecord(row) || typeof row.id !== 'string' || typeof row.thread_id !== 'string' || !isRecord(row.data)) {
       if (strict) throw new SessionParseError(path, line, 'expected an Exo thread event')
-      builder.gap(`${{path}: invalid Exo event ${{line}`)
+      builder.gap(`${path}: invalid Exo event ${line}`)
       return
     }
     threadId ??= row.thread_id
@@ -201,7 +201,7 @@ async function foldFiles(ref: SessionRef, mode: BuildMode, opts: ReadOptions) {
     }))
     for (const { path, bytes } of batch) {
       if (!bytes) {
-        fold.builder.markTruncated(`missing Exo event file ${{path}`)
+        fold.builder.markTruncated(`missing Exo event file ${path}`)
         continue
       }
       const source = { path, bytes: bytes.length, sha256: 'sha256:' + createHash('sha256').update(bytes).digest('hex') }
@@ -210,7 +210,7 @@ async function foldFiles(ref: SessionRef, mode: BuildMode, opts: ReadOptions) {
       catch {
         if (strict) throw new SessionParseError(path, 1, 'malformed Exo event file')
         fold.builder.source({ ...source, unparsed: 1 })
-        fold.builder.markTruncated(`unreadable Exo event file ${{path}`)
+        fold.builder.markTruncated(`unreadable Exo event file ${path}`)
         continue
       }
       fold.builder.source(source)

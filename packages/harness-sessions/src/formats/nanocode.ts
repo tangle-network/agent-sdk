@@ -108,7 +108,7 @@ export function nanocodeFold(ref: SessionRef, mode: BuildMode, stats: SourceStat
 
   function modelStep(op: Operation, index: number, response: Row) {
     if (op.models.has(index)) return
-    const id = `${{op.id}:model-${{index}`
+    const id = `${op.id}:model-${index}`
     op.models.set(index, id)
     builder.modelCall({
       id, at, requestedModel: model, servedModel: str(response.reported_model), provider: null,
@@ -135,11 +135,11 @@ export function nanocodeFold(ref: SessionRef, mode: BuildMode, stats: SourceStat
       ? output.map(part => part.text).join('') : textOf(output)
     const failed = text?.startsWith('Script failed') || success === false
     if (success === undefined && !failed && !text?.startsWith('Script completed')) {
-      builder.gap(`tool ${{id} has no recorded outcome`)
+      builder.gap(`tool ${id} has no recorded outcome`)
       return
     }
     finished.add(id)
-    const messageId = `${{id}:result`
+    const messageId = `${id}:result`
     builder.toolResult(id, { output, text, isError: !!failed, at, messageId })
     builder.message({ id: messageId, at, role: 'tool', actor: 'tool-result', modelCallId: null, parts: [{ type: 'tool-result', toolCallId: id }] })
   }
@@ -147,21 +147,21 @@ export function nanocodeFold(ref: SessionRef, mode: BuildMode, stats: SourceStat
   function toolStep(op: Operation, key: string, step: Row) {
     const call = obj(pool.field(step.input))
     if (typeof call.call_id !== 'string' || typeof call.name !== 'string') {
-      builder.gap(`unreadable tool step ${{op.id}/${{key}`)
+      builder.gap(`unreadable tool step ${op.id}/${key}`)
       return
     }
     let id = op.tools.get(key)
     if (!id) {
       id = call.call_id
       let n = 1
-      while (assigned.has(id)) id = `${{call.call_id}#${{++n}`
+      while (assigned.has(id)) id = `${call.call_id}#${++n}`
       assigned.add(id)
       op.tools.set(key, id)
       const fifo = waiting.get(call.call_id) ?? []
       fifo.push(id)
       waiting.set(call.call_id, fifo)
       const modelCallId = op.models.get(Number(/^tool-(\d+)-/u.exec(key)?.[1])) ?? null
-      const messageId = modelCallId ?? `${{op.id}:${{key}`
+      const messageId = modelCallId ?? `${op.id}:${key}`
       const input = call.kind === 'function' ? argumentsOf(call.input) : { input: { input: call.input }, inputText: null }
       builder.toolCall({ id, name: call.name, ...input, at, messageId })
       const part: Part = { type: 'tool-call', toolCallId: id }
@@ -191,13 +191,16 @@ export function nanocodeFold(ref: SessionRef, mode: BuildMode, stats: SourceStat
       if (typeof count === 'number' && count > 0 && !op.models.has(count) && output.final_record) {
         modelStep(op, count, { usage: context.is_estimate === false ? context.usage : undefined, output_records: [output.final_record] })
       }
-      if (typeof count === 'number' && count > op.models.size) builder.gap(`operation ${{op.id} lacks model steps`)
+      if (typeof count === 'number' && count > op.models.size) builder.gap(`operation ${op.id} lacks model steps`)
       if (typeof output.final_record === 'string' && !consumed.has(output.final_record)) {
         const final = obj(pool.field(output.final_record))
         const text = textOf(final.content)
         if (text && final.role === 'assistant') {
-          builder.message({ id: `${{op.id}:final`, at, role: 'assistant', actor: 'agent', modelCallId: op.models.get(Number(count)) ?? null, parts: [{ type: 'text', text }] })
-        } else builder.gap(`operation ${{op.id} has no readable final record`)
+          builder.message({
+            id: `${op.id}:final`, at, role: 'assistant', actor: 'agent',
+            modelCallId: op.models.get(Number(count)) ?? null, parts: [{ type: 'text', text }],
+          })
+        } else builder.gap(`operation ${op.id} has no readable final record`)
       }
       ending = { status: 'completed', error: null, at }
     } else if (isRecord(status.failed)) {
@@ -220,7 +223,7 @@ export function nanocodeFold(ref: SessionRef, mode: BuildMode, stats: SourceStat
     const meta = state.nanocode_session
     const id = str(meta.session_id)
     if (!id || head.state_id !== id || typeof head.revision !== 'number') {
-      builder.gap(`invalid session revision at line ${{stats.line}`)
+      builder.gap(`invalid session revision at line ${stats.line}`)
       return
     }
     const lineage = obj(meta.lineage)
@@ -234,7 +237,7 @@ export function nanocodeFold(ref: SessionRef, mode: BuildMode, stats: SourceStat
       throw new SessionParseError(stats.path, stats.line, 'NanoCode revision belongs to a different session')
     }
     if (head.revision <= revision) return
-    if (head.revision !== revision + 1) builder.markTruncated(`missing revisions before ${{head.revision}`)
+    if (head.revision !== revision + 1) builder.markTruncated(`missing revisions before ${head.revision}`)
     revision = head.revision
     builder.nativeSessionId = id
     builder.parentNativeSessionId = str(lineage.parent_session_id) ?? ref.parentNativeSessionId
@@ -267,7 +270,7 @@ export function nanocodeFold(ref: SessionRef, mode: BuildMode, stats: SourceStat
         if (isRecord(step) && step.kind === 'tool_call') toolStep(op, name, step)
       }
     }
-    for (const answer of early) if (!reply(answer)) builder.gap(`tool result ${{answer.call_id} has no recorded request`)
+    for (const answer of early) if (!reply(answer)) builder.gap(`tool result ${answer.call_id} has no recorded request`)
     for (const group of [active, ...records.map(record => obj(record.operations))]) {
       for (const [key, operation] of Object.entries(group)) {
         if (!isRecord(operation) || closed.has(key) || !isRecord(operation.status)) continue

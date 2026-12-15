@@ -19,7 +19,7 @@ it('reconstructs the Exo CLI page from overlapping batches, a resumed thread and
   const files = readdirSync(join(root, 'events')).sort().map(file => {
     const path = join('events', file)
     const bytes = readFileSync(join(root, path), 'utf8')
-    const storePath = `.exo/exoharness/agents/${{agent}/conversations/${{thread}/events/${{file}`
+    const storePath = `.exo/exoharness/agents/${agent}/conversations/${thread}/events/${file}`
     return { path, store: '.exo', storePath, sizeBytes: Buffer.byteLength(bytes), sha256: digest(bytes), truncated: false, method: 'atomic-file' as const }
   })
   const events = files.flatMap(({ path }) => {
