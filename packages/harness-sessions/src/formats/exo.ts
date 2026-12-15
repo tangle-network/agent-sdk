@@ -15,14 +15,18 @@ const STORE = STORES[FORMAT]
 type Row = Record<string, unknown>
 type Event = Row & { id: string; data: Row }
 
-function usageOf(row: Row) {
+function usageOf(row: Row, requestedModel: string | null) {
   const prompt = count(row.prompt_tokens)
   const cacheRead = count(row.prompt_cached_tokens)
   const cacheWrite = count(row.prompt_cache_creation_tokens)
-  // Exo's Claude wire excludes both cache counters, Responses includes them.
-  const included = /^claude/iu.test(str(row.model) ?? '') ? 0 : (cacheRead ?? 0) + (cacheWrite ?? 0)
+  // Exo selects the wire by requested model. The response may report a
+  // different name. Without routing evidence, mixed cache counts are ambiguous.
+  const cached = (cacheRead ?? 0) + (cacheWrite ?? 0)
+  const included = requestedModel === null && cached > 0 ? null
+    : /^claude/iu.test(requestedModel ?? '') ? 0 : cached
   return usageOrNull({
-    input: prompt === null ? null : Math.max(0, prompt - included), output: count(row.completion_tokens),
+    input: prompt === null || included === null || included > prompt ? null : prompt - included,
+    output: count(row.completion_tokens),
     reasoning: count(row.completion_reasoning_tokens),
     cacheRead, cacheWrite,
   })
@@ -40,7 +44,7 @@ function project(builder: SessionBuilder, events: Iterable<Event>): void {
     used.add(id)
     return id
   }
-  let turn: { id: string; first: number; completed: boolean; error: SessionEnding['error'] } | undefined
+  let turn: { id: string; first: number; requestedModel: string | null; completed: boolean; error: SessionEnding['error'] } | undefined
   for (const e of events) {
     const { data, id } = e
     const tid = str(e.turn_id)
@@ -48,8 +52,11 @@ function project(builder: SessionBuilder, events: Iterable<Event>): void {
     const responseId = str(data.response_id)
     if (data.type === 'turn_started' && tid) {
       if (turn) builder.gap(`turn ${turn.id} has no recorded end`)
-      turn = { id: tid, first: builder.modelCalls.length, completed: false, error: null }
+      turn = { id: tid, first: builder.modelCalls.length, requestedModel: null, completed: false, error: null }
       builder.end({ status: 'open', error: null, at: null })
+    } else if (data.type === 'custom' && data.event_type === 'exo.runtime.turn_work' && turn && turn.id === tid) {
+      const config = isRecord(data.payload) ? data.payload.agent_config : null
+      turn.requestedModel = isRecord(config) ? str(config.model) || null : null
     } else if (data.type === 'custom' && data.event_type === 'exo.runtime.turn_completed' && turn && turn.id === tid) {
       turn.completed = true
     } else if (data.type === 'error' && typeof data.message === 'string') {
@@ -72,9 +79,10 @@ function project(builder: SessionBuilder, events: Iterable<Event>): void {
       const usage = isRecord(data.usage) ? data.usage : {}
       const callId = responseId ?? id
       if ((responseId || data.usage) && !builder.getModelCall(callId)) {
+        const requestedModel = turn && turn.id === tid ? turn.requestedModel : null
         builder.modelCall({
-          id: callId, at, provider: null, servedModel: str(usage.model) || null, requestedModel: null,
-          usage: usageOf(usage), costUsd: count(usage.cost_usd), stopReason: null, error: null,
+          id: callId, at, provider: null, servedModel: str(usage.model) || null, requestedModel,
+          usage: usageOf(usage, requestedModel), costUsd: count(usage.cost_usd), stopReason: null, error: null,
         })
       }
       for (const [i, message] of data.messages.entries()) {
@@ -116,8 +124,12 @@ function project(builder: SessionBuilder, events: Iterable<Event>): void {
           continue
         }
         const row = isRecord(output) ? output : {}
-        const exitCode = typeof row.exit_code === 'number' ? row.exit_code : undefined
+        const exitCode = typeof row.exit_code === 'number' && Number.isSafeInteger(row.exit_code) ? row.exit_code : undefined
         const isError = (exitCode !== undefined && exitCode !== 0) || row.error != null || row.is_error === true || row.isError === true
+        if (row.exit_code !== undefined && exitCode === undefined) {
+          builder.gap(`tool result ${toolCallId} has an invalid exit code`)
+          if (!isError) continue
+        }
         const text = [str(row.stdout), str(row.stderr)].filter(Boolean).join('\n') || textOf(output) || str(row.error)
         builder.toolResult(toolCallId, { at, output, text, isError, exitCode, messageId: id })
         builder.message({ id, at, role: 'tool', actor: 'tool-result', modelCallId: null, parts: [{ type: 'tool-result', toolCallId }] })

@@ -49,6 +49,11 @@ it('reconstructs the Exo CLI page from overlapping batches, a resumed thread and
   expect(session.turnReceipts?.map(turn => [turn.firstModelCall, turn.endModelCall, turn.ending.status]))
     .toEqual([[0, 2, 'completed'], [2, 4, 'completed'], [4, 5, 'completed']])
   expect(session.usage).toEqual({ input: 5815, output: 665, cacheRead: 700, cacheWrite: null, reasoning: 15 })
+  expect(session.modelCalls.every(c => c.requestedModel === 'tangle/canary-echo' && c.servedModel === 'traceproof-scripted-model')).toBe(true)
+  // Without turn_work, the returned model alone cannot identify the prompt counter convention.
+  const unrouted = readSessionInput('exo', { records: events.filter(e => e.data.event_type !== 'exo.runtime.turn_work') })
+  expect(unrouted.usage).toEqual({ ...session.usage, input: null })
+  expect(unrouted.modelCalls.every(c => c.requestedModel === null && c.usage?.input === null)).toBe(true)
   expect(session.toolCalls.map(tool => [tool.name, tool.status, tool.result?.exitCode, tool.result?.text])).toEqual([
     ['shell', 'completed', 0, 'EXO-76e723a6a4d0-RESULT'],
     ['shell', 'error', 6, 'expected nonzero exit'],
@@ -95,4 +100,14 @@ it('keeps two parallel NanoCode requests through step completion, retirement and
   expect(chat[1]?.tool_calls).toHaveLength(2)
   expect(chat.at(-1)?.content).toBe('Both later markers checked.')
   expect((await harness.summarize(ref)).usage).toEqual(session.usage)
+})
+
+it('does not apply a later NanoCode failure to a parallel command with the same wire id', async () => {
+  const path = join(fixtures, 'nanocode', '01a27985-b77f-7000-b0bd-6d1c7f8e5f9c.jsonl')
+  expect(digest(readFileSync(path, 'utf8'))).toBe('09a61698430a1953f15606cc9d441ba244c0b8dad86f6de5aba4f7806818ccf5')
+  const harness = readerFor('nanocode')
+  const session = await harness.read(harness.refForFile!(path), { corruption: 'strict' })
+  expect(session.integrity.truncated).toBe(true)
+  expect(session.toolCalls.map(call => call.status)).toEqual(['pending', 'pending'])
+  expect(session.integrity.gaps).toContain('tool result call_c502eede011d830a8c8859fd has no unique recorded request')
 })

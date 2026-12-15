@@ -76,6 +76,7 @@ type Operation = {
   first: number
   models: Map<number, string>
   tools: Map<string, string>
+  waiting: Map<string, string[]>
 }
 
 /** Fold append-only revisions as observations. Never append checkpoint history as new text. */
@@ -85,7 +86,6 @@ export function nanocodeFold(ref: SessionRef, mode: BuildMode, stats: SourceStat
   const open = new Map<string, Operation>()
   const closed = new Set<string>()
   const assigned = new Set<string>()
-  const waiting = new Map<string, string[]>()
   const finished = new Set<string>()
   const consumed = new Set<string>()
   let sessionId = inferId ? null : ref.nativeSessionId
@@ -97,7 +97,7 @@ export function nanocodeFold(ref: SessionRef, mode: BuildMode, stats: SourceStat
   function start(id: string, data: Row): Operation {
     const current = open.get(id)
     if (current) return current
-    const op: Operation = { id, first: builder.modelCalls.length, models: new Map(), tools: new Map() }
+    const op: Operation = { id, first: builder.modelCalls.length, models: new Map(), tools: new Map(), waiting: new Map() }
     open.set(id, op)
     builder.end({ status: 'open', error: null, at: null })
     const input = obj(pool.field(data.input))
@@ -157,9 +157,9 @@ export function nanocodeFold(ref: SessionRef, mode: BuildMode, stats: SourceStat
       while (assigned.has(id)) id = `${call.call_id}#${++n}`
       assigned.add(id)
       op.tools.set(key, id)
-      const fifo = waiting.get(call.call_id) ?? []
+      const fifo = op.waiting.get(call.call_id) ?? []
       fifo.push(id)
-      waiting.set(call.call_id, fifo)
+      op.waiting.set(call.call_id, fifo)
       const modelCallId = op.models.get(Number(/^tool-(\d+)-/u.exec(key)?.[1])) ?? null
       const messageId = modelCallId ?? `${op.id}:${key}`
       const input = call.kind === 'function' ? argumentsOf(call.input) : { input: { input: call.input }, inputText: null }
@@ -247,15 +247,28 @@ export function nanocodeFold(ref: SessionRef, mode: BuildMode, stats: SourceStat
     model = str(meta.model)
     const records = written.map(key => obj(pool.field(key)))
     const replies = records.filter(record => record.type === 'custom_tool_call_output' || record.type === 'function_call_output')
+    const active = obj(state.nanocode_durable_state.operations)
+    const groups = [active, ...records.map(record => obj(record.operations))]
+    // A model may reuse a call id on resume. The standalone output lacks
+    // an operation id, but its write carries the active or retiring operation.
+    // Missing retirement revisions must never leave a prior turn in the queue.
+    const scope = new Set(groups.flatMap(group => Object.keys(group)))
     function reply(record: Row): boolean {
-      const tool = waiting.get(String(record.call_id))?.shift()
+      if (typeof record.call_id !== 'string') return false
+      let queue: string[] | undefined
+      for (const key of scope) {
+        const calls = open.get(key)?.waiting.get(record.call_id)
+        if (!calls?.length) continue
+        if (queue) return false
+        queue = calls
+      }
+      const tool = queue?.shift()
       if (!tool) return false
       complete(tool, record.output)
       return true
     }
     // A single write can answer previous calls and open new ones.
     const early = replies.filter(record => !reply(record))
-    const active = obj(state.nanocode_durable_state.operations)
     for (const [key, data] of Object.entries(active)) {
       if (!isRecord(data) || closed.has(key)) continue
       const op = start(key, data)
@@ -270,8 +283,8 @@ export function nanocodeFold(ref: SessionRef, mode: BuildMode, stats: SourceStat
         if (isRecord(step) && step.kind === 'tool_call') toolStep(op, name, step)
       }
     }
-    for (const answer of early) if (!reply(answer)) builder.gap(`tool result ${answer.call_id} has no recorded request`)
-    for (const group of [active, ...records.map(record => obj(record.operations))]) {
+    for (const answer of early) if (!reply(answer)) builder.gap(`tool result ${answer.call_id} has no unique recorded request`)
+    for (const group of groups) {
       for (const [key, operation] of Object.entries(group)) {
         if (!isRecord(operation) || closed.has(key) || !isRecord(operation.status)) continue
         finishOperation(start(key, operation), operation)

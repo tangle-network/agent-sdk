@@ -14,3 +14,7 @@ nanocode exec --harness codex -m tangle/canary-echo -C "$work" -r "$id" 'Report 
 ```
 
 The CLI printed the id on stderr. The first response in each turn requested one, two and one `exec` scripts respectively. The second turn used `printf` to assemble unpredictable strings ending in `-2-RESULT` and `-3-RESULT`. The peer checked actual execution by looking for those assembled strings in the next request. It then sent `Both later markers checked.` with no tools. Response numbers 3 and 4 had 1103 and 1104 prompt tokens including 100 and 200 cached, and 133 and 134 output tokens including 3 and 4 reasoning tokens. These counters are scripted. The final turn threw a controlled error. Tool ids, event times and marker prefixes vary between runs.
+
+## Reused ids across a missing operation boundary
+
+`01a27985-b77f-7000-b0bd-6d1c7f8e5f9c.jsonl` retains only lines 21 and 40 of a second run of the commands above. The full 41-line journal had SHA-256 `5f3452726cd5a3301106724dbedeca746c133c566860ccb47912af4ae9614aa0`. The peer reused the first parallel script's `call_id` on the final turn. Line 21 has two open requests in one operation. Line 40 has the controlled error from a different operation whose requests are absent from this selection. Reporting that error against the earlier request contradicts the original run, in which both parallel scripts succeeded.
