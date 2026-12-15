@@ -33,6 +33,8 @@ npm install @tangle-network/harness-sessions
 
 NanoCode stores operations as repeated revisions in a JSONL journal. The reader accepts Codex-backed journals via `readerFor('nanocode')` or `readSessionInput('nanocode', { text })`. It records when each step first appears in a saved revision. A completed checkpoint may retain the last response’s usage without its served model. Missing revisions mark the capture as truncated. Counts from a partial journal cover only the observed responses. Standalone replies match requests in the active or retiring operation. A reused call ID from a different turn cannot complete an older request.
 
+NanoCode may exit with code 1 after a provider failure and leave the recorded turn open. Use the process outcome to determine whether the run failed. The reader preserves any explicit failed operation it finds, but the journal alone cannot reliably tell you why the process ended.
+
 Exo groups resumed sessions by thread. The reader reads the event files in a native capture, leaving configuration and artifacts out. To read a fetched page, pass the JSON output of `exo thread events <agent> <thread>` as `readSessionInput('exo', { text })`. Pass an array of decoded events or pages as `{ records }` to combine overlapping pages. Events are ordered by UUID and duplicates are counted once. A mixed thread or conflicting copy of an event is rejected. The requested model on the turn selects the prompt token convention. When a page has positive cache counters and omits the turn configuration, the uncached input count for that response remains unknown.
 
 A HOME can hold several Codex homes, and `codexReader.locate` reads all of them (`codexHomes(home)` lists them):
