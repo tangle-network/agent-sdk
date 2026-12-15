@@ -617,11 +617,9 @@ export function createTangleProvider(
             operation?.signal?.throwIfAborted();
             if (!box || boundedIdentifier(box.id, "Tangle environment id") !== id) return null;
             const outputSchemaDigest = retainedOutputSchemaDigest(box.metadata?.[AUTHORED_OUTPUT_METADATA_KEY]);
-            if (options.requireNativeSessionCapture || outputSchemaDigest !== undefined) {
-              // Native capture admits only the backend the live container reports, so a
-              // suspended sandbox must run again before anything can reconnect to it. A stopped
-              // sandbox has no container and so no capture proof; the proof is required of the
-              // container the resume produced.
+            // The new live container must prove capture, output support and any retained budget.
+            if (options.requireNativeSessionCapture || outputSchemaDigest !== undefined ||
+                box.metadata?.[MODEL_SEND_BUDGET_METADATA_KEY] !== undefined) {
               await resumeForReconnect(box, options.client, readyTimeoutMs, operation?.signal);
               if (options.requireNativeSessionCapture) requireNativeCaptureProof(box);
             }
