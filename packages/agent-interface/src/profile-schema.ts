@@ -390,6 +390,7 @@ export const agentProfileResourceRemovalSchema = z.strictObject({
 export const agentProfileDiffRemovalSchema = z.strictObject({
   outputFile: z.literal(true).optional(),
   outputSchema: z.literal(true).optional(),
+  outputText: z.literal(true).optional(),
   identity: z.literal(true).optional(),
   tags: removeListSchema.optional(),
   prompt: z
@@ -534,6 +535,7 @@ export const recordedAgentProfileSchema = z
   .strictObject({
     outputFile: AgentFileOutputPolicySchema.optional(),
     outputSchema: agentOutputSchema.optional(),
+    outputText: z.literal(true).optional(),
     name: z.string().optional(),
     description: z.string().optional(),
     version: z.string().optional(),
@@ -562,11 +564,14 @@ export const recordedAgentProfileSchema = z
     ).optional(),
   })
   .superRefine((profile, context) => {
-    if (profile.outputSchema !== undefined && profile.outputFile !== undefined) {
+    if (
+      [profile.outputFile, profile.outputSchema, profile.outputText]
+        .filter((policy) => policy !== undefined).length > 1
+    ) {
       context.addIssue({
         code: "custom",
-        path: ["outputSchema"],
-        message: "Select either native structured output or retained file output",
+        path: [profile.outputText ? "outputText" : "outputSchema"],
+        message: "Select one output policy (final text, native structured output or retained file)",
       });
     }
     validateNestedRecordKeys(profile, context, [], new Set<object>());

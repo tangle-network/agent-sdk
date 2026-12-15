@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { canonicalAgentProfileDigest } from "./agent-execution-preparation.js";
+import { profileMaterializationRequests } from "./agent-profile-materialization.js";
 import { agentProfileDiffSchema, agentProfileSchema } from "./profile-schema.js";
 import {
   applyAgentProfileDiff,
@@ -234,7 +235,7 @@ describe("AgentProfileDiff", () => {
     },
   );
 
-  it("binds native structured output to the profile in both directions", () => {
+  it("keeps final text, native structured output and file receipts mutually exclusive", () => {
     const baseline: AgentProfile = {};
     const candidate = agentProfileSchema.parse({
       outputSchema: {
@@ -244,13 +245,20 @@ describe("AgentProfileDiff", () => {
         additionalProperties: false,
       },
     });
-    expect(applyProfileDiffs(baseline, verifiedProfileDiffs(baseline, candidate))).toEqual(candidate);
-    expect(applyProfileDiffs(candidate, verifiedProfileDiffs(candidate, baseline))).toEqual(baseline);
-    expect(canonicalAgentProfileDigest(candidate)).not.toBe(canonicalAgentProfileDigest(baseline));
-    expect(agentProfileSchema.safeParse({
-      ...candidate,
-      outputFile: { name: "receipt", path: "receipt.json" },
-    }).success).toBe(false);
+    const text = agentProfileSchema.parse({ outputText: true });
+    expect(profileMaterializationRequests(text)).toEqual([{ axis: "outputText", path: "/outputText" }]);
+    const file = { outputFile: { name: "receipt", path: "receipt.json" } };
+    const outputs = [text, candidate, file];
+    for (const output of outputs) {
+      expect(applyProfileDiffs(baseline, verifiedProfileDiffs(baseline, output))).toEqual(output);
+      expect(applyProfileDiffs(output, verifiedProfileDiffs(output, baseline))).toEqual(baseline);
+      expect(canonicalAgentProfileDigest(output)).not.toBe(canonicalAgentProfileDigest(baseline));
+      for (const other of outputs) {
+        if (other === output) continue;
+        expect(agentProfileSchema.safeParse({ ...output, ...other }).success).toBe(false);
+        expect(canonicalAgentProfileDigest(output)).not.toBe(canonicalAgentProfileDigest(other));
+      }
+    }
   });
 
   it("round-trips the resource state matrix without copying unchanged nonempty siblings", () => {
