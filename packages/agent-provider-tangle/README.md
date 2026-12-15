@@ -10,6 +10,7 @@ Per-turn backend options use the SDK's `normalizeRuntimeBackendConfig` for curre
 Fresh environments without an authored `workspace.cwd` or Git checkout start in the SDK's relative `workspace` child before profile files or repository setup. Explicit working directories, SDK Git checkout roots and checkpoint restores retain their requested placement. Secret-bearing turns create an isolated session without persisting `runtimeSecrets`, then use the SDK's native preparation receipt before execution; cursor replay reads its existing execution without preparing another profile.
 
 For a subscription environment, pass an explicit Sandbox request as `CreateAgentEnvironmentInput.providerOptions.modelSendBudget`.
+Use the token authorization as the stable create `idempotencyKey` under one billing owner. Retries within the create retention window address that same sandbox. A closed grant is never a new allocation.
 Check `create.modelSendBudget` on the provider first. This capability covers forwarding the request and checking the authorization in the live proxy receipt. The Sandbox API decides whether the plan can enforce the requested terms.
 An attachment reads the current ledger again. The returned `modelSendBudgetDigest` binds the checked request to that environment. Each sandbox needs its own allocation, including an independent child sandbox.
 

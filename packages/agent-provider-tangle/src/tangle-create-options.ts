@@ -45,7 +45,7 @@ export const MODEL_SEND_BUDGET_METADATA_KEY = "tangleModelSendBudget";
 // Older SDKs carry only monetary terms. Rely on the installed SDK's parser
 // and proof reader together, so an old client cannot silently drop a grant.
 export const validateModelSendBudgetRequest = (sandboxSdk as typeof sandboxSdk & {
-  validateModelSendBudgetRequest?: (value: unknown, proof?: { receipt: unknown }) =>
+  validateModelSendBudgetRequest?: (value: unknown, proof: { receipt: unknown } | { idempotencyKey: string | undefined }) =>
     NonNullable<CreateSandboxOptions["modelSendBudget"]>;
 }).validateModelSendBudgetRequest;
 
@@ -483,6 +483,9 @@ export function assertMappedCreateOptions(options: TangleCreateSandboxOptions, i
   }
   if (options.backend?.runtimeAttachments !== undefined) {
     tangleRuntimeAttachments(options.backend.runtimeAttachments, options.backend.profile);
+  }
+  if (Object.hasOwn(options, "modelSendBudget")) {
+    throw new Error("A Tangle mapper cannot issue a model send authorization");
   }
   if (Object.hasOwn(options, "providerOptions")) {
     throw new Error("Tangle mapped create providerOptions are not supported");

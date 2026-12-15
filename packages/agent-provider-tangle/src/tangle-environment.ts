@@ -2,7 +2,13 @@ import type { PromptOptions } from "@tangle-network/sandbox";
 import { assertCliAuthReferenceSupported, type CliAuthReference } from "@tangle-network/sandbox/auth";
 import { canonicalCandidateDigest, type AgentOutputSchema } from "@tangle-network/agent-interface";
 import { captureProxySecrets, mergeProxySecrets, PROXY_SECRETS_METADATA_KEY } from "./tangle-proxy-secrets.js";
-import { captureModelCredentials, MODEL_SEND_BUDGET_METADATA_KEY, NATIVE_RESUME_CHECKPOINT_METADATA_KEY, sandboxOutputSchema, validateModelSendBudgetRequest } from "./tangle-create-options.js";
+import {
+  captureModelCredentials,
+  MODEL_SEND_BUDGET_METADATA_KEY,
+  NATIVE_RESUME_CHECKPOINT_METADATA_KEY,
+  sandboxOutputSchema,
+  validateModelSendBudgetRequest,
+} from "./tangle-create-options.js";
 import { AgentTurnInputSchema, deepFreeze } from "@tangle-network/agent-interface";
 import { AgentEnvironmentCapabilitiesSchema } from "@tangle-network/agent-interface/environment-provider";
 import type {

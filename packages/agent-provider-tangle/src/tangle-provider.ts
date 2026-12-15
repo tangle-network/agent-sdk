@@ -170,7 +170,7 @@ export function createTangleProvider(
     };
     if (!sandboxSupportsAuthoredOutput) delete configured.structuredOutput;
     if (configured.create) {
-      if (!validateModelSendBudgetRequest || options.modelCredentials === undefined)
+      if (!validateModelSendBudgetRequest || (!resolveModelCredentials && (!modelCredentials || "cliAuth" in modelCredentials)))
         delete configured.create.modelSendBudget;
       else if (options.capabilities === undefined)
         configured.create.modelSendBudget = true;
@@ -240,7 +240,7 @@ export function createTangleProvider(
     if (budget !== undefined && (!subscription || !validateModelSendBudgetRequest)) {
       throw new Error("A model send budget requires a subscription and a receipt-capable Sandbox SDK");
     }
-    const requestedBudget = budget === undefined ? undefined : validateModelSendBudgetRequest!(budget);
+    const requestedBudget = budget === undefined ? undefined : validateModelSendBudgetRequest!(budget, { idempotencyKey: input.idempotencyKey });
     const freeModel = credentialSource === "free" && typeof input.profile !== "string"
       ? nativeFreeModel(input.profile) : undefined;
     if (Object.hasOwn(input.metadata ?? {}, "modelCredentials")) {
@@ -272,6 +272,9 @@ export function createTangleProvider(
       selectedCredentials = captureModelCredentials(selected);
     }
     input.signal?.throwIfAborted();
+    if (requestedBudget !== undefined && (!selectedCredentials || "cliAuth" in selectedCredentials)) {
+      throw new Error("A model send authorization requires a proxy-held model endpoint");
+    }
     const mappedInput = mapCreateInput?.(input) ??
       (subscription && resolveModelCredentials !== undefined ? sandboxOptionsFromCreateInput(
         input,
