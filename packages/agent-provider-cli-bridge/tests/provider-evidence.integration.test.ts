@@ -199,12 +199,17 @@ actualBridge("actual cli-bridge subscription refusal", () => {
     const bridge = await startActualBridge("claude", { BRIDGE_SUBSCRIPTIONS_ONLY: "on" });
     try {
       const provider = createCliBridgeProvider({ baseUrl: bridge.baseUrl, defaultModel: "claude-code/requested-model" });
-      const environment = await provider.create({
-        idempotencyKey: "sdk-subscription-environment", profile: { name: "subscription", harness: "claude-code" },
+      const create = (idempotencyKey: string) => provider.create({
+        idempotencyKey, profile: { name: "subscription", harness: "claude-code" },
         workspace: { cwd: { base: "host", path: bridge.projectDir } },
       });
+      const environment = await create("sdk-subscription-environment");
+      // Runtime discovers the native route before dispatch. A one-shot client receives the refusal via SSE.
+      const capabilities = await provider.capabilities();
+      expect(capabilities.sessions?.continue).toBe(true);
+      const retained = await create("sdk-subscription-retained");
       const remediation = { cause: "provider_unresolved", fix: "claude auth login", harness: "claude-code", provider: null };
-      await expect(environment.dispatch!({
+      await expect(retained.dispatch!({
         prompt: "evidence-case:unique", turnId: "blocked-turn", sessionId: "blocked-session", executionId: "blocked-run",
       })).rejects.toMatchObject({
         errorCode: "subscription_required", status: 403, providerDispatch: "not_started", remediation,
