@@ -38,10 +38,30 @@ import {
   usageFromOpenAi,
 } from "./wire.js";
 
+function subscriptionRemediation(error: Record<string, unknown>) {
+  const { cause, fix, harness, provider } = error;
+  return typeof cause === "string" && typeof fix === "string" && typeof harness === "string" &&
+    (provider === null || typeof provider === "string") ? { cause, fix, harness, provider } : undefined;
+}
+
 export class CliBridgeRequestRejectedError extends Error {
+  declare readonly errorCode?: "subscription_required";
+  declare readonly providerDispatch?: "not_started";
+  declare readonly remediation?: ReturnType<typeof subscriptionRemediation>;
+
   constructor(readonly status: number, detail: string) {
     super(`cli-bridge ${status}: ${detail}`);
     this.name = "CliBridgeRequestRejectedError";
+    // A retained session may be refused before an event stream exists.
+    if (status !== 403) return;
+    const body = safeJson(detail)?.error;
+    if (!body || typeof body !== "object") return;
+    const error = body as Record<string, unknown>;
+    if (error.status !== status || error.type !== "subscription_required" ||
+        error.provider_dispatch !== "not_started") return;
+    this.errorCode = error.type;
+    this.providerDispatch = error.provider_dispatch;
+    this.remediation = subscriptionRemediation(error);
   }
 }
 
@@ -147,9 +167,7 @@ export async function* streamCliBridgeTurn(
       const resetAt = typeof error.resetAt === "string" && Number.isFinite(Date.parse(error.resetAt))
         ? new Date(error.resetAt).toISOString() : undefined;
       // The subscription remedy comes from the Bridge's structured fields, never its message text.
-      const { cause, fix, harness, provider } = error;
-      const remediation = typeof cause === "string" && typeof fix === "string" && typeof harness === "string" &&
-        (provider === null || typeof provider === "string") ? { cause, fix, harness, provider } : undefined;
+      const remediation = subscriptionRemediation(error);
       yield* retainedEventsWithIdentity([{
         type: "status",
         data: {
