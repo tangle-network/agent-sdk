@@ -88,6 +88,8 @@ const { sessions, missing } = await listCapture(captureDir)
 
 The SDK and `harness-sessions read <file>` select OpenCode, Hermes and OpenClaw by database schema. NanoClaw uses the inbound and outbound databases in its session directory. A session reference lists its database files and any existing SQLite sidecars. A foreign schema or an absent session ID returns an empty list. Pass `harness` to resolve a database with more than one native schema.
 
+Hermes can store a failed turn as an assistant row with `display_kind = 'failed_turn'`. The reader retains that notice as an injected system message and marks the ending as an error until the next turn begins. A later reply can complete the same session. The notice has no provider status, so `endingError` stays `none`. Older stores without the marker use the regular message sequence.
+
 For a bounded JSON payload from `opencode export`, use `readOpenCodeSessionExport(text, { nativeSessionId, label })`. It verifies session, message and part ownership and records the exported bytes' digest. Its model authority is OpenCode's turn context. The capture owner enumerates and supplies each session in the native family.
 
 A retained capture can declare `opencode.session-export` and use the same `listCapture` and `readCapture` APIs. Its virtual store is `evidence/opencode`, with `{id}.json` for the root and exports under `{id}/` for its children.
