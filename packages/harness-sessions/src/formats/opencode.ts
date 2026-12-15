@@ -1,4 +1,5 @@
 import { foldedReader } from './fold.js'
+import { toolPartResult } from './tool-part.js'
 import { isRecord } from '@tangle-network/agent-core'
 import { createHash } from 'node:crypto'
 import { constants } from 'node:fs'
@@ -171,12 +172,12 @@ function foldRows(
           const stateTime = isRecord(state.time) ? state.time : {}
           builder.appendParts(current.messageId, [{ type: 'tool-call', toolCallId: callId }])
           builder.toolCall({ id: callId, name: str(part.tool) ?? 'unknown', input: state.input ?? null, inputText: null, at: isoTime(stateTime.start) ?? partAt, messageId: current.messageId })
-          if (state.status === 'completed' || state.status === 'error') {
+          const result = toolPartResult(HARNESS, state)
+          if (result) {
             const endAt = builder.seen(stateTime.end) ?? partAt
-            const output = state.status === 'error' ? (state.error ?? null) : (state.output ?? null)
             const resultId = `${callId}:result`
             builder.message({ id: resultId, role: 'tool', actor: 'tool-result', at: endAt, modelCallId: null, parts: [{ type: 'tool-result', toolCallId: callId }] })
-            builder.toolResult(callId, { output, text: typeof output === 'string' ? output : null, isError: state.status === 'error', at: endAt, messageId: resultId, details: state.metadata ?? null })
+            builder.toolResult(callId, { ...result, at: endAt, messageId: resultId, details: state.metadata ?? null })
           }
           const metadata = isRecord(state.metadata) ? state.metadata : {}
           const childId = str(metadata.sessionId)

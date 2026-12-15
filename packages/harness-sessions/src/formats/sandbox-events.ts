@@ -1,4 +1,5 @@
 import { isRecord } from '@tangle-network/agent-core'
+import { toolPartResult } from './tool-part.js'
 import { SessionBuilder, str } from '../builder.js'
 import { EVIDENCE } from '../stores.js'
 import type { HarnessSession } from '../schema.js'
@@ -59,12 +60,11 @@ export function sandboxEventsSession(run: SandboxEventsRun): HarnessSession {
       builder.appendParts(messageId, [{ type: 'tool-call', toolCallId: call }])
       builder.toolCall({ id: call, name: str(part.tool) ?? 'unknown', input: state.input ?? null, inputText: null, at: builder.seen(time.start), messageId })
       turn = null
-      if (state.status !== 'completed' && state.status !== 'failed' && state.status !== 'error') continue
-      const isError = state.status !== 'completed'
-      const output = isError ? (state.error ?? null) : (state.output ?? null)
+      const result = toolPartResult(run.harness, state)
+      if (!result) continue
       const at = builder.seen(time.end)
       builder.message({ id: `${call}:result`, role: 'tool', actor: 'tool-result', at, modelCallId: null, parts: [{ type: 'tool-result', toolCallId: call }] })
-      builder.toolResult(call, { output, text: typeof output === 'string' ? output : null, isError, at, messageId: `${call}:result` })
+      builder.toolResult(call, { ...result, at, messageId: `${call}:result` })
     } else if ((part.type === 'text' || part.type === 'reasoning') && typeof part.text === 'string' && part.text.length > 0) {
       builder.appendParts(assistant(), [part.type === 'text' ? { type: 'text', text: part.text } : { type: 'reasoning', text: part.text, redacted: false }])
       if (part.type === 'text') said = part.text
