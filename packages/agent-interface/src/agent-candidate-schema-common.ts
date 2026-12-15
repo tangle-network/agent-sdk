@@ -54,11 +54,18 @@ export const environmentNameSchema = z.string().regex(environmentNamePattern);
 export const headerNameSchema = z.string().regex(headerNamePattern);
 export const agentCandidateMediaTypeSchema = z.string().regex(mediaTypePattern);
 
+// Use the host's single-pass hash when available without adding a Node import
+// to the browser entry point. Both paths encode the same UTF-8 bytes.
+const nativeHash = globalThis.process?.getBuiltinModule?.("node:crypto")?.hash;
+const utf8 = new TextEncoder();
+
 export function sha256Utf8(value: string): Sha256Digest {
-  return sha256Bytes(new TextEncoder().encode(value));
+  if (nativeHash) return `sha256:${nativeHash("sha256", value, "hex")}`;
+  return sha256Bytes(utf8.encode(value));
 }
 
 export function sha256Bytes(value: Uint8Array): Sha256Digest {
+  if (nativeHash) return `sha256:${nativeHash("sha256", value, "hex")}`;
   return digestHex(sha256(value));
 }
 
@@ -76,24 +83,25 @@ export function canonicalCandidateJson(value: unknown): string {
 export function canonicalCandidateBytes(
   value: unknown,
 ): Uint8Array {
-  return new TextEncoder().encode(canonicalCandidateJson(value));
+  return utf8.encode(canonicalCandidateJson(value));
 }
 
 /** The digest of {@link canonicalCandidateBytes}, hashed piece by piece: memory stays near the value's own size, not several times its encoding. */
 export function canonicalCandidateDigest(
   value: unknown,
 ): Sha256Digest {
-  const hash = sha256.create();
-  const encoder = new TextEncoder();
+  let hash: ReturnType<typeof sha256.create> | undefined;
   let pending = "";
   writeCanonicalCandidate(value, (part) => {
     pending += part;
     if (pending.length >= 65_536) {
-      hash.update(encoder.encode(pending));
+      hash ??= sha256.create();
+      hash.update(utf8.encode(pending));
       pending = "";
     }
   });
-  return digestHex(hash.update(encoder.encode(pending)).digest());
+  if (!hash) return sha256Utf8(pending);
+  return digestHex(hash.update(utf8.encode(pending)).digest());
 }
 
 export function omitTopLevelDigest<T extends { digest: Sha256Digest }>(
