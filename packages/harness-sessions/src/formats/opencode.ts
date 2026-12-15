@@ -172,7 +172,7 @@ function foldRows(
           const stateTime = isRecord(state.time) ? state.time : {}
           builder.appendParts(current.messageId, [{ type: 'tool-call', toolCallId: callId }])
           builder.toolCall({ id: callId, name: str(part.tool) ?? 'unknown', input: state.input ?? null, inputText: null, at: isoTime(stateTime.start) ?? partAt, messageId: current.messageId })
-          const result = toolPartResult(HARNESS, state)
+          const result = toolPartResult(HARNESS, part.tool, state)
           if (result) {
             const endAt = builder.seen(stateTime.end) ?? partAt
             const resultId = `${callId}:result`

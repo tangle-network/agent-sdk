@@ -60,7 +60,7 @@ export function sandboxEventsSession(run: SandboxEventsRun): HarnessSession {
       builder.appendParts(messageId, [{ type: 'tool-call', toolCallId: call }])
       builder.toolCall({ id: call, name: str(part.tool) ?? 'unknown', input: state.input ?? null, inputText: null, at: builder.seen(time.start), messageId })
       turn = null
-      const result = toolPartResult(run.harness, state)
+      const result = toolPartResult(run.harness, part.tool, state)
       if (!result) continue
       const at = builder.seen(time.end)
       builder.message({ id: `${call}:result`, role: 'tool', actor: 'tool-result', at, modelCallId: null, parts: [{ type: 'tool-result', toolCallId: call }] })
