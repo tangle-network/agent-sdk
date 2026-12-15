@@ -32,6 +32,8 @@ import {
   assertMappedSecretNames,
   assertNoInlineSecretValues,
   AUTHORED_OUTPUT_METADATA_KEY,
+  MODEL_SEND_BUDGET_METADATA_KEY,
+  validateModelSendBudgetRequest,
   captureModelCredentials,
   createOutputSchemaFromInput,
   createRoutingFromProviderOptions,
@@ -167,6 +169,12 @@ export function createTangleProvider(
       ...(configured.create === undefined ? {} : { create: { ...configured.create } }),
     };
     if (!sandboxSupportsAuthoredOutput) delete configured.structuredOutput;
+    if (configured.create) {
+      if (!validateModelSendBudgetRequest || (!resolveModelCredentials && (!modelCredentials || "cliAuth" in modelCredentials)))
+        delete configured.create.modelSendBudget;
+      else if (options.capabilities === undefined)
+        configured.create.modelSendBudget = true;
+    }
     if (configured.create?.workspaceSnapshot === true) {
       throw new Error("Tangle provider does not support portable workspace snapshots in this receiver deployment");
     }
@@ -228,6 +236,11 @@ export function createTangleProvider(
     const requestedReason = requestedSecrets?.some((entry) => typeof entry !== "string" && "exposeInBox" in entry) ? input.metadata?.reason : undefined;
     const credentialSource: ProfileCredentialSource = typeof input.profile === "string" ? "router" : profileCredentialSource(input.profile);
     const subscription = credentialSource === "subscription";
+    const budget = input.providerOptions?.modelSendBudget;
+    if (budget !== undefined && (!subscription || !validateModelSendBudgetRequest)) {
+      throw new Error("A model send budget requires a subscription and a receipt-capable Sandbox SDK");
+    }
+    const requestedBudget = budget === undefined ? undefined : validateModelSendBudgetRequest!(budget, { idempotencyKey: input.idempotencyKey });
     const freeModel = credentialSource === "free" && typeof input.profile !== "string"
       ? nativeFreeModel(input.profile) : undefined;
     if (Object.hasOwn(input.metadata ?? {}, "modelCredentials")) {
@@ -259,6 +272,9 @@ export function createTangleProvider(
       selectedCredentials = captureModelCredentials(selected);
     }
     input.signal?.throwIfAborted();
+    if (requestedBudget !== undefined && (!selectedCredentials || "cliAuth" in selectedCredentials)) {
+      throw new Error("A model send authorization requires a proxy-held model endpoint");
+    }
     const mappedInput = mapCreateInput?.(input) ??
       (subscription && resolveModelCredentials !== undefined ? sandboxOptionsFromCreateInput(
         input,
@@ -293,6 +309,10 @@ export function createTangleProvider(
     if (requestedOutputSchema !== undefined && (mappedOptions.backend?.type !== "claude-code" || freeModel !== undefined)) {
       throw new Error("Tangle outputSchema requires the native Claude Code backend");
     }
+    if (Object.hasOwn(input.metadata ?? {}, MODEL_SEND_BUDGET_METADATA_KEY) ||
+        Object.hasOwn(mappedOptions.metadata ?? {}, MODEL_SEND_BUDGET_METADATA_KEY)) {
+      throw new Error("Tangle owns the retained model send budget metadata");
+    }
     if (Object.hasOwn(mappedOptions.metadata ?? {}, AUTHORED_OUTPUT_METADATA_KEY)) {
       throw new Error("Tangle owns the retained outputSchema metadata");
     }
@@ -309,6 +329,7 @@ export function createTangleProvider(
     }
     const createOptions = deepFreeze(structuredClone({
       ...mappedOptions,
+      ...(requestedBudget === undefined ? {} : { modelSendBudget: requestedBudget }),
       ...(freeModel === undefined ? {} : {
         backend: {
           ...mappedOptions.backend,
@@ -317,9 +338,10 @@ export function createTangleProvider(
         },
       }),
       ...(options.ephemeral === undefined ? {} : { ephemeral: options.ephemeral }),
-      ...(freeModel === undefined && selectedProxySecrets === undefined && outputSchemaDigest === undefined ? {} : {
+      ...(freeModel === undefined && selectedProxySecrets === undefined && outputSchemaDigest === undefined && requestedBudget === undefined ? {} : {
         metadata: {
           ...mappedOptions.metadata,
+          ...(requestedBudget === undefined ? {} : { [MODEL_SEND_BUDGET_METADATA_KEY]: requestedBudget }),
           ...(freeModel === undefined ? {} : { [TANGLE_NATIVE_FREE_MODEL]: freeModel }),
           ...(selectedProxySecrets === undefined ? {} : { [PROXY_SECRETS_METADATA_KEY]: selectedProxySecrets }),
           ...(outputSchemaDigest === undefined ? {} : { [AUTHORED_OUTPUT_METADATA_KEY]: outputSchemaDigest }),
@@ -370,6 +392,9 @@ export function createTangleProvider(
     // default cannot describe a sandbox that this projection routes elsewhere.
     const declaredCapabilities = await selectedEnvironmentCapabilities(createOptions.backend?.type);
     const providerCapabilities = narrowedProviderCapabilities(declaredCapabilities, options);
+    if (requestedBudget !== undefined && providerCapabilities.create?.modelSendBudget !== true) {
+      throw new Error("The provider cannot verify the requested model send authorization");
+    }
     if (requestedOutputSchema !== undefined && providerCapabilities.structuredOutput?.jsonSchema !== true) {
       throw new Error("Tangle outputSchema requires retained Claude Code JSON-schema capability");
     }
@@ -482,6 +507,9 @@ export function createTangleProvider(
         },
       );
       input.signal?.throwIfAborted();
+      if (environment.modelSendBudgetDigest !== (requestedBudget === undefined ? undefined : canonicalCandidateDigest(requestedBudget))) {
+        throw new Error("The selected sandbox did not retain the requested model send authorization");
+      }
       if (requestedOutputSchema !== undefined && environment.capabilities?.structuredOutput?.jsonSchema !== true) {
         throw new Error("Tangle selected sandbox does not prove retained Claude Code JSON-schema support");
       }
@@ -589,11 +617,9 @@ export function createTangleProvider(
             operation?.signal?.throwIfAborted();
             if (!box || boundedIdentifier(box.id, "Tangle environment id") !== id) return null;
             const outputSchemaDigest = retainedOutputSchemaDigest(box.metadata?.[AUTHORED_OUTPUT_METADATA_KEY]);
-            if (options.requireNativeSessionCapture || outputSchemaDigest !== undefined) {
-              // Native capture admits only the backend the live container reports, so a
-              // suspended sandbox must run again before anything can reconnect to it. A stopped
-              // sandbox has no container and so no capture proof; the proof is required of the
-              // container the resume produced.
+            // The new live container must prove capture, output support and any retained budget.
+            if (options.requireNativeSessionCapture || outputSchemaDigest !== undefined ||
+                box.metadata?.[MODEL_SEND_BUDGET_METADATA_KEY] !== undefined) {
               await resumeForReconnect(box, options.client, readyTimeoutMs, operation?.signal);
               if (options.requireNativeSessionCapture) requireNativeCaptureProof(box);
             }

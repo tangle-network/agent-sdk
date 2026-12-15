@@ -2,6 +2,7 @@ import {
   assertCliAuthReferenceSupported,
   cliAuthReferenceSchema,
 } from "@tangle-network/sandbox/auth";
+import * as sandboxSdk from "@tangle-network/sandbox";
 import {
   parseBackendType,
   type BackendType,
@@ -39,6 +40,14 @@ import type { TangleCreateSandboxOptions, TangleModelCredentials } from "./tangl
 /** Immutable create evidence used to bind a later native resume to its restored snapshot. */
 export const NATIVE_RESUME_CHECKPOINT_METADATA_KEY = "tangleNativeResumeCheckpointId";
 export const AUTHORED_OUTPUT_METADATA_KEY = "tangleAuthoredOutputSchemaDigest";
+export const MODEL_SEND_BUDGET_METADATA_KEY = "tangleModelSendBudget";
+
+// Older SDKs carry only monetary terms. Rely on the installed SDK's parser
+// and proof reader together, so an old client cannot silently drop a grant.
+export const validateModelSendBudgetRequest = (sandboxSdk as typeof sandboxSdk & {
+  validateModelSendBudgetRequest?: (value: unknown, proof: { receipt: unknown } | { idempotencyKey: string | undefined }) =>
+    NonNullable<CreateSandboxOptions["modelSendBudget"]>;
+}).validateModelSendBudgetRequest;
 
 export function retainedOutputSchemaDigest(value: unknown): string | undefined {
   if (value === undefined) return undefined;
@@ -120,8 +129,8 @@ export function createRoutingFromProviderOptions(
     throw new Error("Tangle create providerOptions must be a JSON object");
   }
   assertBoundedJson(providerOptions, "Tangle create providerOptions");
-  if (Object.keys(providerOptions).some((key) => key !== "routing" && key !== "outputSchema")) {
-    throw new Error("Tangle create providerOptions accept only routing and outputSchema");
+  if (Object.keys(providerOptions).some((key) => key !== "routing" && key !== "outputSchema" && key !== "modelSendBudget")) {
+    throw new Error("Tangle create providerOptions accept only routing, outputSchema and modelSendBudget");
   }
   const routing = providerOptions.routing;
   if (routing === undefined) return undefined;
@@ -474,6 +483,9 @@ export function assertMappedCreateOptions(options: TangleCreateSandboxOptions, i
   }
   if (options.backend?.runtimeAttachments !== undefined) {
     tangleRuntimeAttachments(options.backend.runtimeAttachments, options.backend.profile);
+  }
+  if (Object.hasOwn(options, "modelSendBudget")) {
+    throw new Error("A Tangle mapper cannot issue a model send authorization");
   }
   if (Object.hasOwn(options, "providerOptions")) {
     throw new Error("Tangle mapped create providerOptions are not supported");
