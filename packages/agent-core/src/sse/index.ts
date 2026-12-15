@@ -4,7 +4,7 @@
  * The one Server-Sent Events wire-format implementation: frame parsing and
  * framing, plus the JSON event layer and stream usage extraction built on it.
  * Everything here is pure ECMAScript over `ReadableStream`/`TextDecoder`
- * globals and imports nothing, so Node, browser and Cloudflare Worker bundles
+ * globals with only local imports, so Node, browser and Cloudflare Worker bundles
  * can take this subpath without pulling a dependency.
  *
  * Frame parser guarantees (WHATWG Server-Sent Events, §9.2 "Interpreting an
@@ -26,6 +26,8 @@
  * event-type filtering; `SSEChunkParser` adds JSON payload handling on top.
  * `part-text.ts` codes agent part frames' growing text as suffixes.
  */
+
+import { locatePart } from "./part-text.js";
 
 export * from "./part-text.js";
 
@@ -539,7 +541,7 @@ export interface StreamUsageAccumulator {
   usage: StreamTokenUsage;
   /** Number of LLM response events */
   responseCount: number;
-  /** Number of tool calls */
+  /** Distinct tool calls, counting each update when neither call nor part has an ID. */
   toolCallCount: number;
   /** Model ID if detected from events */
   modelId?: string;
@@ -572,6 +574,8 @@ const TOKEN_EVENTS = new Set(["message.stop", "content_block_stop"]);
 export class StreamUsageExtractor {
   private accumulator: StreamUsageAccumulator;
   private finalized = false;
+  private readonly calls = new Set<string>();
+  private readonly toolParts = new Map<string, "provisional" | "identified">();
 
   constructor() {
     this.accumulator = {
@@ -603,22 +607,21 @@ export class StreamUsageExtractor {
       throw new Error("StreamUsageExtractor already finalized");
     }
 
-    const eventType = (event as SSEEventData).type ?? event.type;
+    const eventType = event.type;
 
     // Handle message.part.updated (canonical event for all part types)
     if (eventType === "message.part.updated") {
-      const part = (event as { part?: { type?: string; tool?: string } }).part;
-      const partType = part?.type;
+      const part = locatePart(event);
 
-      // Text and reasoning parts count as LLM responses
-      if (partType === "text" || partType === "reasoning") {
+      if (part?.type === "tool" && part.tool) {
+        this.countToolCall(part);
+      } else if (
+        part === event.part &&
+        (part?.type === "text" || part?.type === "reasoning")
+      ) {
+        // Preserve the flat text and reasoning event accounting.
         this.extractTokens(event);
         this.accumulator.responseCount++;
-      }
-
-      // Tool parts count as tool calls
-      if (partType === "tool" && part?.tool) {
-        this.accumulator.toolCallCount++;
       }
 
       return;
@@ -639,11 +642,34 @@ export class StreamUsageExtractor {
     if (eventType === "usage" || event.usage) {
       this.extractUsageSummary(event);
     }
+  }
 
-    // Handle message_stop with usage (Anthropic format)
-    if (eventType === "message_stop" && event.usage) {
-      this.extractUsageSummary(event);
+  private countToolCall(part: Record<string, unknown>): void {
+    // Harnesses can restart their IDs in each message. Keep only identities,
+    // never the arguments, outputs or intermediate status frames.
+    const session = typeof part.sessionID === "string" ? part.sessionID : "";
+    const message = typeof part.messageID === "string" ? part.messageID : "";
+    const key = (id: unknown) =>
+      typeof id === "string" && id.trim()
+        ? JSON.stringify([session, message, id])
+        : undefined;
+    const call = key(part.callID);
+    const id = part.id === part.callID ? call : key(part.id);
+    if (call) {
+      if (id) {
+        // A later snapshot can supply the callID missing on the first part.
+        if (this.toolParts.get(id) === "provisional") {
+          this.accumulator.toolCallCount--;
+        }
+        this.toolParts.set(id, "identified");
+      }
+      if (this.calls.has(call)) return;
+      this.calls.add(call);
+    } else if (id) {
+      if (this.toolParts.has(id)) return;
+      this.toolParts.set(id, "provisional");
     }
+    this.accumulator.toolCallCount++;
   }
 
   /**
@@ -656,6 +682,8 @@ export class StreamUsageExtractor {
     }
 
     this.finalized = true;
+    this.calls.clear();
+    this.toolParts.clear();
     this.accumulator.durationMs =
       Date.now() - this.accumulator.startedAt.getTime();
 
@@ -673,6 +701,8 @@ export class StreamUsageExtractor {
    * Reset the extractor for reuse.
    */
   reset(): void {
+    this.calls.clear();
+    this.toolParts.clear();
     this.accumulator = {
       usage: {
         inputTokens: 0,
