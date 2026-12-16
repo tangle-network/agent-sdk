@@ -1,5 +1,11 @@
 # @tangle-network/agent-core
 
+## 1.0.7
+
+### Patch Changes
+
+- 1371d14: A plain install no longer fetches `@modelcontextprotocol/sdk` metadata. The MCP transport (`@tangle-network/agent-core/interactions/mcp`) still imports the caller's installed copy, which `peerDependenciesMeta` marks optional; install it beside agent-core to use that transport.
+
 ## 1.0.6
 
 ### Patch Changes
