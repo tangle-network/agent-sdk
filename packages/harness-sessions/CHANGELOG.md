@@ -1,5 +1,11 @@
 # @tangle-network/harness-sessions
 
+## 1.0.26
+
+### Patch Changes
+
+- 7955dce: Look up recorded Codex process completions by session, call ID and command, including commands that finish after the turn closes. Keep the native exit separate from the tool response the model saw.
+
 ## 1.0.25
 
 ### Patch Changes

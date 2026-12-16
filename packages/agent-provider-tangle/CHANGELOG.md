@@ -1,5 +1,11 @@
 # @tangle-network/agent-provider-tangle
 
+## 5.0.38
+
+### Patch Changes
+
+- 5056d74: Refuse to fork a budgeted workspace into a child without its own model send authorization. Preserve lookup of existing forks.
+
 ## 5.0.37
 
 ### Patch Changes
