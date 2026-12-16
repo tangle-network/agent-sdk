@@ -222,6 +222,15 @@ export interface ReadOptions {
   corruption?: 'recover' | 'strict'
 }
 
+/** A native process completion, independent of the tool output returned to the model. */
+export interface NativeCommandOutcome {
+  /** One-based location in the hashed source. */
+  line: number
+  startedAtMs: number
+  completedAtMs: number
+  exitCode: number
+}
+
 export interface HarnessSessionReader {
   harness: string
   aliases: readonly string[]
@@ -236,6 +245,16 @@ export interface HarnessSessionReader {
     matches(hasColumn: (table: string, column: string) => boolean, path: string): boolean
     sessions(path: string, options: LocateOptions): Promise<SessionRef[]>
   }
+  /**
+   * Look up explicitly requested, unambiguous call IDs and rendered commands in a single native file.
+   * Bind the returned source digest and size to the retained copy before using its outcomes.
+   * Missing IDs and null results give no evidence of a process exit.
+   */
+  commandOutcomes?(
+    ref: SessionRef,
+    commands: ReadonlyMap<string, string>,
+    opts?: Pick<ReadOptions, 'signal'>,
+  ): Promise<{ sha256: string; bytes: number; outcomes: ReadonlyMap<string, NativeCommandOutcome> } | null>
   locate(home: string, opts?: LocateOptions): Promise<SessionRef[]>
   read(ref: SessionRef, opts?: ReadOptions): Promise<HarnessSession>
   summarize(ref: SessionRef, opts?: Pick<ReadOptions, 'signal'>): Promise<SessionSummary>

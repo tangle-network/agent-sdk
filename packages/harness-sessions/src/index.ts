@@ -3,6 +3,7 @@ export type {
   HarnessSessionReader,
   LocateOptions,
   ModelCall,
+  NativeCommandOutcome,
   NativeSessionCopy,
   NativeSessionStore,
   NativeTurnReceipt,

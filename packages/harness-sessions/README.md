@@ -100,6 +100,19 @@ Projections trim; the reader never does:
 - `toOtlpSpans(session)`: contract spans (`@tangle-network/agent-trace-contract`), one LLM span per model call and one TOOL span per tool call.
 - `toTurns(session)`: the blog's turns, with the model, usage and error of each assistant turn.
 
+### Recorded command exits
+
+A command can keep running after the model receives its initial output. On a complete
+top-level Codex rollout, `codexReader.commandOutcomes?.(ref, commands)` looks up the
+process exits independently. Supply a map from unique call ID to the exact displayed
+command from that session. Omit reused IDs. The reader compares literal arguments and
+returns only the exit code, start and completion times, and source line for each match.
+It skips ambiguous completions, mismatched commands and unsupported shell syntax.
+
+Match the returned `sha256` and `bytes` to the retained file before using results.
+A missing capability, null lookup or missing ID leaves the outcome unknown. A malformed
+record can reject the read. Regular session reads and model-visible replies are unchanged.
+
 ### Recorded tool definitions
 
 When Claude Code records `prompt_snapshot.tools[*].schema`, the session retains the actual
