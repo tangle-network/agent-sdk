@@ -261,7 +261,10 @@ async function waitForBridge(
   while (Date.now() < deadline) {
     signal?.throwIfAborted();
     try {
-      const response = await bridgeFetch(`${baseUrl.replace(/\/+$/, "")}/health`, {
+      // `?ready=1` asks the Bridge to measure each backend. A Bridge from cli-bridge #574 on answers
+      // plain `/health` as liveness, where a backend no probe has reached reads `unknown`; an older
+      // Bridge ignores the query and measures anyway.
+      const response = await bridgeFetch(`${baseUrl.replace(/\/+$/, "")}/health?ready=1`, {
         headers: { authorization: `Bearer ${bearer}` },
         signal: AbortSignal.timeout(5_000),
       });
