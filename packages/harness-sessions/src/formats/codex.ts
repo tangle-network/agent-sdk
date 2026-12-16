@@ -14,6 +14,7 @@ import type { HarnessSessionReader, LocateOptions, ModelCall, Part, ReadOptions,
 import { fileRecords, isMissing, type RecordSource, type SourceStats } from '../source.js'
 import { foldedReader, runFold, type SessionFold } from './fold.js'
 import { CODEX_HOME_RULE, CODEX_STORES, EVIDENCE, LOCATE_READS, STORES, codexHomes, mapLimit, storeGlob, walkFiles, withinPath } from '../stores.js'
+import { codexCommandOutcomes } from './codex-commands.js'
 import { headRecord } from './head.js'
 import { stat } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -395,7 +396,10 @@ async function locate(home: string, opts: LocateOptions): Promise<SessionRef[]> 
   return [...largest.values()].map((c) => c.ref).sort((a, b) => b.mtimeMs - a.mtimeMs)
 }
 
-export const codexReader: HarnessSessionReader = foldedReader({ harness: HARNESS, refForFile: codexRefForFile, aliases: ['codex-acp', 'codex-cli'], format: FORMAT, stores: CODEX_STORES }, locate, fold)
+export const codexReader: HarnessSessionReader = {
+  ...foldedReader({ harness: HARNESS, refForFile: codexRefForFile, aliases: ['codex-acp', 'codex-cli'], format: FORMAT, stores: CODEX_STORES }, locate, fold),
+  commandOutcomes: codexCommandOutcomes,
+}
 
 export function codexRefForFile(path: string): SessionRef {
   return {
