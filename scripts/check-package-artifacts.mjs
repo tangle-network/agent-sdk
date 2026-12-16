@@ -198,12 +198,26 @@ console.log("Packed public Interface: canonical seat grammar, stage effort and o
 `], { cwd: consumerDirectory });
 }
 
+// An optional peer may be named in peerDependenciesMeta alone, so npm fetches no
+// metadata for it on a plain install (agent-core's MCP SDK, #11640). Its range
+// is then the devDependency the package builds and tests against.
 function optionalPeerNames(manifest, packagesByName) {
-  return Object.keys(manifest.peerDependencies ?? {}).filter(
+  return Object.keys(manifest.peerDependenciesMeta ?? {}).filter(
     (name) =>
-      manifest.peerDependenciesMeta?.[name]?.optional === true &&
+      manifest.peerDependenciesMeta[name]?.optional === true &&
       !packagesByName.has(name),
   );
+}
+
+function optionalPeerRange(manifest, name) {
+  const range =
+    manifest.peerDependencies?.[name] ?? manifest.devDependencies?.[name];
+  if (typeof range !== "string" || range === "") {
+    throw new Error(
+      `${manifest.name} marks ${name} an optional peer with no range in peerDependencies or devDependencies`,
+    );
+  }
+  return `${name}@${range}`;
 }
 
 function importFailureReport(result) {
@@ -736,9 +750,7 @@ try {
           "--no-save",
           "--package-lock=false",
           "--ignore-scripts=false",
-          ...optionalPeers.map(
-            (name) => `${name}@${manifest.peerDependencies[name]}`,
-          ),
+          ...optionalPeers.map((name) => optionalPeerRange(manifest, name)),
         ],
         { cwd: consumerDirectory, env: npmEnvironment },
       );
