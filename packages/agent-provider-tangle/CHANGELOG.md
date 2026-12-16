@@ -1,5 +1,13 @@
 # @tangle-network/agent-provider-tangle
 
+## 5.0.39
+
+### Patch Changes
+
+- cbe313d: Expose optional model send budget reads and close operations on attached environments. Tangle validates the issuer's receipt on each call and preserves outstanding sends and unknown charges.
+- Updated dependencies [cbe313d]
+  - @tangle-network/agent-interface@5.10.54
+
 ## 5.0.38
 
 ### Patch Changes
