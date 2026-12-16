@@ -497,7 +497,8 @@ export interface SandboxInstanceLike {
   stop?: SandboxInstance["stop"];
   createSession?: SandboxInstance["createSession"];
   readonly proxySecretReceipt?: SandboxInstance["proxySecretReceipt"];
-  readonly modelSendBudget?: Pick<SandboxInstance["modelSendBudget"], "get">;
+  readonly modelSendBudget?: Pick<SandboxInstance["modelSendBudget"], "get"> &
+    Partial<Pick<SandboxInstance["modelSendBudget"], "close">>;
   preparePublicProfileRevision?: SandboxInstance["preparePublicProfileRevision"];
   prepareSecretProfileRevision?: SandboxInstance["prepareSecretProfileRevision"];
   name?: string;
