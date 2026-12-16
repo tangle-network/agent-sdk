@@ -140,8 +140,10 @@ When `dispatch()` receives no `sessionId`, it creates one from that turn's stabl
 Replay and result reads fail loudly after cli-bridge's configured replay retention expires.
 Stopping a `session.events()` reader detaches only that replay observer.
 Stopping a direct `environment.stream()` reader or destroying the environment cancels its active bridge runs and waits for terminal confirmation.
-Destroying an environment does not close a native Bridge session that has reached a terminal result.
-A native session keeps its runner process, and the Bridge executor slot that process holds, until it is closed: call `closeExactCliBridgeSession(options, controlRef)` once the session's last run has ended.
+By default, destroying an environment leaves terminal native sessions open for later turns.
+An isolated session can occupy an executor slot between turns. A private graph runner with exclusive ownership can set `closeNativeSessionsOnDestroy: true` and destroy the environment after saving its result and transcript.
+This closes sessions the handle created with a confirmed HTTP 201 and an exact terminal run. Sessions read through another handle or recovered from a create conflict stay open.
+For manual cleanup, call `closeExactCliBridgeSession(options, controlRef)` once the session's last run has ended.
 The provider verifies the exact run and session before it closes the session.
 Repeat cleanup of the same closed session succeeds without sending another close request.
 Keep the `controlRef` from durable admission so a process restart can perform the same cleanup.
@@ -243,7 +245,7 @@ const acknowledgement = await session.steerRun({
 A native session changes three things for a consumer that ran one process per turn:
 
 - The runner asks before it uses a tool. `interactionPolicy` names who answers. With the default `interactive`, each prompt reaches the caller as an `interaction` event and the turn waits for `respondToInteraction`; a turn whose `interactions` map leaves a kind out or sets it false has that kind denied. A consumer that never answers sets `interactionPolicy: 'unattended-allow'`.
-- The session keeps one runner process and one Bridge executor slot until `closeExactCliBridgeSession` closes it. `environment.destroy()` cancels active runs and leaves the session for a later `provider.get()`.
+- The session keeps its runner until closed. On an isolated Bridge this also holds an executor slot. Use `closeExactCliBridgeSession` or opt into cleanup on environment destruction.
 - A session id whose earlier turns ran one process per turn cannot become a native session: the Bridge binds an id to the API that first used it, and the next turn is refused with that reason. Continue such a conversation under a new session id.
 - An input the native session cannot carry (sandbox execution, `workspace.repoUrl`, `gitRef`, `image` or `environment`, `resources`, `secrets`, a turn `timeoutMs`) is refused at dispatch instead of running one-shot.
 

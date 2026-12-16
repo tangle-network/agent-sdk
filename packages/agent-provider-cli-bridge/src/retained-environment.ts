@@ -28,6 +28,7 @@ import {
   agentSessionStatusFromRun,
   cancelCliBridgeRun,
   cancelExactCliBridgeRun,
+  closeExactCliBridgeSession,
   getCliBridgeRun,
 } from "./retained-control.js";
 import {
@@ -344,6 +345,16 @@ export function createCliBridgeEnvironment(
           if (failures.length === 1) throw failures[0];
           if (failures.length > 1) {
             throw new AggregateError(failures, "cli-bridge environment cancellation failed");
+          }
+        }
+        // A replay reader can bind a control reference without owning the runner.
+        // Only a fresh native session and its exact terminal run permit this close.
+        if (args.cancelRunsOnDestroy && options.closeNativeSessionsOnDestroy === true) {
+          for (const [id, pending] of nativeSessions) {
+            const session = await pending;
+            if (!session.created) continue;
+            const control = sessions.get(id)?.current.controlRef;
+            if (control) await closeExactCliBridgeSession(options, control, destroyOptions?.signal);
           }
         }
         cleanupConfirmed = true;

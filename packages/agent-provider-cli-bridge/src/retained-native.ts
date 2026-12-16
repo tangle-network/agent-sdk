@@ -52,6 +52,7 @@ export interface CliBridgeNativeSession {
   readonly id: string;
   readonly model: string;
   readonly createRequestDigest: Sha256Digest;
+  readonly created: boolean;
 }
 
 export type CliBridgeNativeSessionCache = Map<
@@ -588,6 +589,7 @@ async function createCliBridgeNativeSession(
     sessionId,
     model,
     createRequestDigest,
+    response.status === 201,
   );
 }
 
@@ -645,6 +647,7 @@ async function recoverConflictingNativeSession(
     sessionId,
     model,
     createRequestDigest,
+    false,
   );
 }
 
@@ -653,6 +656,7 @@ function parseNativeSessionView(
   expectedId: string,
   expectedModel: string,
   expectedCreateRequestDigest: Sha256Digest,
+  created: boolean,
 ): NativeSessionView {
   const parsed = safeJson(value);
   const id = parsed?.id;
@@ -685,6 +689,7 @@ function parseNativeSessionView(
     id,
     model,
     createRequestDigest: parsedDigest.data,
+    created,
   };
 }
 
