@@ -29,6 +29,11 @@ this workspace supplies the shared boundary.
 | [`@tangle-network/agent-provider-e2b`](packages/agent-provider-e2b) | E2B sandboxes running CLI Bridge from the box template. |
 | [`@tangle-network/agent-provider-daytona`](packages/agent-provider-daytona) | Daytona sandboxes running CLI Bridge from the box snapshot. |
 
+Keep your E2B template or Daytona snapshot with the adapters above. If you're
+moving an existing app to Tangle, the [E2B migration guide](https://tangle.tools/compare/e2b/?utm_source=gh-switch-e2b&utm_medium=readme&utm_campaign=switch-1216)
+and [Daytona migration guide](https://tangle.tools/compare/daytona/?utm_source=gh-switch-daytona&utm_medium=readme&utm_campaign=switch-1216)
+show the TypeScript changes to create a sandbox, run a command and delete it.
+
 ## What compatibility means
 
 Use the provider testkit and the package's declared support to establish the
