@@ -55,6 +55,12 @@ export interface CliBridgeProviderOptions {
   /** Maximum wait for cli-bridge to confirm cancellation. Defaults to 30 seconds. */
   cancelWaitMs?: number;
   /**
+   * Close terminal native sessions created by this environment when its owner destroys it.
+   * For a private Bridge whose caller exclusively owns the sessions. By default native
+   * sessions stay open for a later turn, including after environment destruction.
+   */
+  closeNativeSessionsOnDestroy?: boolean;
+  /**
    * Who answers a retained harness's permission prompts. `unattended-allow` makes cli-bridge
    * answer each one with allow, which is what a one-shot unattended turn already runs with;
    * `unattended-deny` refuses each. Default `interactive`: prompts go to the caller, so a consumer

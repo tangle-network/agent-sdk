@@ -92,7 +92,9 @@ export async function* streamCliBridgeTurn(
 
   let text = "";
   const sessionId = turn.sessionId ?? runId;
-  const messageId = turn.turnId ?? `${sessionId}:assistant`;
+  // A reader reconstructed from the exact run has no original turn ID.
+  // Use the same durable identity for synthesized parts on both reads.
+  const messageId = runId;
   const toolParts = createRetainedToolParts(sessionId, messageId);
   let completed = false;
   let observedModelRequests = 0;
