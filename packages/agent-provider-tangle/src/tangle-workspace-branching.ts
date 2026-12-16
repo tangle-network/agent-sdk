@@ -1,3 +1,4 @@
+import { MODEL_SEND_BUDGET_METADATA_KEY } from "./tangle-create-options.js";
 import { requireNativeCaptureProof } from "./tangle-native-capture-proof.js";
 import type {
   AgentWorkspaceBranching,
@@ -605,6 +606,31 @@ export function createTangleWorkspaceBranching(
           : `Sandbox checkpoint lookup answered unknown (${checkpoint.reason})`,
         true
       );
+    }
+
+    // A fork creates another proxy. Copying either the files or the parent's
+    // terms cannot give the child a share of the parent's remaining allowance.
+    const needsGrant = () => forkUnknown(
+      request,
+      "A budgeted workspace needs a separate model send authorization for its child",
+      false
+    );
+    if (
+      Object.hasOwn(box.metadata ?? {}, MODEL_SEND_BUDGET_METADATA_KEY) ||
+      Object.hasOwn(request.metadata ?? {}, MODEL_SEND_BUDGET_METADATA_KEY)
+    ) return needsGrant();
+    if (box.modelSendBudget) {
+      try {
+        await awaitWithSignal(box.modelSendBudget.get(), operation?.signal);
+        return needsGrant();
+      } catch (error) {
+        operation?.signal?.throwIfAborted();
+        // A missing sandbox is also a 404. Only explicit absence allows create.
+        const miss = error as { status?: unknown; code?: unknown } | null;
+        if (miss?.status !== 404 || miss.code !== "NO_MODEL_SEND_BUDGET") {
+          return forkUnknown(request, "Cannot establish the source model send budget", true);
+        }
+      }
     }
 
     const metadata = forkMarkerMetadata(request);
