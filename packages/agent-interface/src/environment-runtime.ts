@@ -369,6 +369,42 @@ export interface AgentSession extends InteractionStateReader {
  */
 export type AgentEnvironmentCreation = "created" | "replayed";
 
+/** Fields a consumer can read on the issuer's validated model send receipt. */
+export interface AgentModelSendBudgetReceipt {
+  readonly authorization: string;
+  /** Issuer digest of the request after applying defaults. */
+  readonly requestDigest: string;
+  readonly maxInFlight: number;
+  readonly fenced: boolean;
+  readonly fenceReason?: string;
+  readonly crossingSend?: number;
+  readonly inFlight: number;
+  /** A fence alone can still leave sends outstanding. */
+  readonly quiescent: boolean;
+  /** Physical ledger rows, including any charge above the plan's per-send maximum. */
+  readonly sends: readonly {
+    readonly send: number;
+    readonly state: string;
+    readonly chargedTokens?: number;
+    readonly reason?: string;
+  }[];
+  /** Present for token grants. Unknown usage remains a liability after close. */
+  readonly tokens?: {
+    readonly limit: number;
+    readonly maxPerSend: number;
+    readonly routeHash: string;
+    readonly proven: number;
+    readonly unknown: number;
+    readonly reserved: number;
+  };
+}
+
+/** Read or fence this environment's authorization. An interrupted close may have taken effect. */
+export interface AgentModelSendBudget {
+  get(options?: { signal?: AbortSignal }): Promise<AgentModelSendBudgetReceipt>;
+  close(options?: { waitMs?: number; signal?: AbortSignal }): Promise<AgentModelSendBudgetReceipt>;
+}
+
 export interface AgentEnvironment {
   readonly id: string;
   readonly provider: string;
@@ -378,6 +414,8 @@ export interface AgentEnvironment {
   readonly creation?: AgentEnvironmentCreation;
   /** Canonical digest of providerOptions.modelSendBudget, after reading the enforcing ledger. */
   readonly modelSendBudgetDigest?: string;
+  /** Optional controls for a verified grant. Absence provides no evidence of unused funds. */
+  readonly modelSendBudget?: AgentModelSendBudget;
   /** Authoritative receipt returned only by a qualified context-transfer attachment. */
   readonly contextTransferReceipt?: ContextTransferReceipt;
   /** Trusted metadata only; dispatch requires an installed receipt, never proxy-installed. */

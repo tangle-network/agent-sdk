@@ -24,6 +24,7 @@ import type {
   AgentEnvironmentStatus,
   AgentInteractiveSession,
   AgentInteractiveSessionRef,
+  AgentModelSendBudgetReceipt,
   AgentSession,
   AgentTerminalSession,
   AgentTurnInput,
@@ -125,17 +126,7 @@ export async function sandboxInstanceAsEnvironment(
     }
     assertBoundedJson(box.metadata, "Tangle environment metadata");
   }
-  // Re-read on every attachment. Metadata names the expected terms. Only
-  // the current egress proxy can establish that the ledger was continued.
-  const recordedBudget = box.metadata?.[MODEL_SEND_BUDGET_METADATA_KEY];
-  let modelSendBudgetDigest: string | undefined;
-  if (recordedBudget !== undefined) {
-    if (!validateModelSendBudgetRequest || !box.modelSendBudget?.get) {
-      throw new Error("This sandbox cannot prove its retained model send authorization");
-    }
-    const receipt = await awaitWithSignal(box.modelSendBudget.get(), operation?.signal);
-    modelSendBudgetDigest = canonicalCandidateDigest(validateModelSendBudgetRequest(recordedBudget, { receipt }));
-  }
+  const budget = await environmentModelSendBudget(box, operation?.signal);
   const support = sandboxCapabilitySupport(box, client, request?.resources);
   const deployment = request?.captureCapabilities === undefined
     ? await readDeploymentCapabilitySupport(box, operation)
@@ -264,7 +255,7 @@ export async function sandboxInstanceAsEnvironment(
     provider: providerName,
     get proxySecretReceipt() { return proxySecretReceiptFromSandbox(box); },
     ...(creation === undefined ? {} : { creation }),
-    ...(modelSendBudgetDigest === undefined ? {} : { modelSendBudgetDigest }),
+    ...budget,
     ...(box.name ? { name: boundedString(box.name, "Tangle environment name") } : {}),
     ...(box.metadata ? { metadata: snapshotMetadata(box.metadata) } : {}),
     capabilities,
@@ -398,6 +389,57 @@ export async function sandboxInstanceAsEnvironment(
   };
   bindTangleEvidenceEnvironment(environment, box);
   return environment;
+}
+
+/** Metadata names the request. Only the live ledger can prove its continuation. */
+async function environmentModelSendBudget(
+  box: SandboxInstanceLike,
+  signal?: AbortSignal,
+): Promise<Pick<AgentEnvironment, "modelSendBudgetDigest" | "modelSendBudget">> {
+  const recorded = box.metadata?.[MODEL_SEND_BUDGET_METADATA_KEY];
+  if (recorded === undefined) return {};
+  const ledger = box.modelSendBudget;
+  const validate = validateModelSendBudgetRequest;
+  if (!validate || !ledger?.get) {
+    throw new Error("This sandbox cannot prove its retained model send authorization");
+  }
+  // The SDK validates the request binding and reconciles token receipts.
+  // Older Sandbox type declarations only know monetary ledgers.
+  const verify = (terms: unknown, receipt: unknown) => ({
+    request: validate(terms, { receipt }),
+    issued: receipt as AgentModelSendBudgetReceipt,
+  });
+  signal?.throwIfAborted();
+  const { request, issued: first } = verify(recorded, await awaitWithSignal(ledger.get(), signal));
+  const modelSendBudgetDigest = canonicalCandidateDigest(request);
+  const close = ledger.close?.bind(ledger);
+  if (!close) return { modelSendBudgetDigest };
+
+  // The issuer selects two terms outside the original request.
+  const { routeHash, maxPerSend } = first.tokens ?? {};
+  const checked = (receipt: unknown) => {
+    const { issued } = verify(request, receipt);
+    if (issued.tokens?.routeHash !== routeHash || issued.tokens?.maxPerSend !== maxPerSend) {
+      throw new Error("The model send budget issuer terms changed after attachment");
+    }
+    return deepFreeze(issued);
+  };
+  return {
+    modelSendBudgetDigest,
+    modelSendBudget: {
+      async get(options) {
+        assertOptionKeys(options, ["signal"], "Tangle model send budget get");
+        options?.signal?.throwIfAborted();
+        return checked(await awaitWithSignal(ledger.get(), options?.signal));
+      },
+      async close(options) {
+        assertOptionKeys(options, ["waitMs", "signal"], "Tangle model send budget close");
+        options?.signal?.throwIfAborted();
+        const wait = options?.waitMs === undefined ? undefined : { waitMs: options.waitMs };
+        return checked(await awaitWithSignal(close(wait), options?.signal));
+      },
+    },
+  };
 }
 
 function snapshotMetadata(

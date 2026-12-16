@@ -1,7 +1,7 @@
 # @tangle-network/agent-provider-tangle
 
 Wraps `@tangle-network/sandbox` as an `AgentEnvironmentProvider`.
-The Sandbox peer range is `>=1.0.151 <2.0.0`. Sandbox 1.0.141 cannot deliver a profile whose files exceed one gateway request when a turn carries it: its file-mount delivery fails reading its upload manifest. 1.0.151 delivers it.
+The Sandbox peer range is [`>=1.0.913 <2.0.0`](./package.json). Model send budgets require the request and receipt validator available in Sandbox 1.0.1105.
 
 Terminal `result` and `done` events use the Sandbox SDK's `projectAgentTerminalRecord` summary. Cumulative tool history stays in native evidence; bounded approval identity survives projection, and malformed or conflicting approval sources fail closed. Terminal events omit the duplicate raw `providerEvent` payload.
 
@@ -13,6 +13,12 @@ For a subscription environment, pass an explicit Sandbox request as `CreateAgent
 Use the token authorization as the stable create `idempotencyKey` under one billing owner. Retries within the create retention window address that same sandbox. A closed grant is never a new allocation.
 Check `create.modelSendBudget` on the provider first. This capability covers forwarding the request and checking the authorization in the live proxy receipt. The Sandbox API decides whether the plan can enforce the requested terms.
 An attachment reads the current ledger again. The returned `modelSendBudgetDigest` binds the checked request to that environment. Each sandbox needs its own allocation, including an independent child sandbox.
+
+When the ledger supports both operations, `environment.modelSendBudget.get()` reads the issuer receipt and `close({ waitMs })` fences new sends. Each response is checked against the attached request and the issuer's token route and per-send maximum. Across attachments, compare the original request digest, authorization and issuer terms before reusing an allocation. The issuer's `requestDigest` includes defaults, while `modelSendBudgetDigest` identifies the supplied request.
+
+These controls establish what the ledger recorded. A fresh turn in a retained environment can select a new endpoint or credential. Before relying on a hard bound, require independent proof that every send, including continuations, uses the authorized route. If that proof is unavailable, restrict the allocation to observation and settlement.
+
+An interrupted close may have reached the issuer. Read again before settling. A missing control, a failed read or a fenced receipt with sends in flight leaves the allocation outstanding. If any send exceeds `maxPerSend`, halt allocation and retain the excess as evidence. For a matching fenced, quiescent token receipt within its bounds, hold unknown charges as well as proven charges. At most `limit - proven - unknown - reserved` tokens can be returned.
 
 Runtime MCP bindings travel through `CreateAgentEnvironmentInput.runtimeAttachments` to Sandbox's `backend.runtimeAttachments`.
 They remain separate from the authored profile and its digest.
