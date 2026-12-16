@@ -21,4 +21,8 @@ export default defineConfig({
   dts: { eager: true },
   clean: true,
   fixedExtension: false,
+  // An optional integration the caller installs (README, MCP transport). It is
+  // declared only in peerDependenciesMeta, so npm fetches no metadata for it.
+  // A string matches only that exact id, and the transport imports subpaths.
+  deps: { neverBundle: [/^@modelcontextprotocol\/sdk(?:\/|$)/] },
 });
