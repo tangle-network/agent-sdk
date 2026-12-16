@@ -225,9 +225,6 @@
     "@tangle-network/agent-trace-contract": "^2.1.0",
     "zod": "catalog:"
   },
-  "peerDependencies": {
-    "@modelcontextprotocol/sdk": "^1.30.0"
-  },
   "peerDependenciesMeta": {
     "@modelcontextprotocol/sdk": {
       "optional": true
