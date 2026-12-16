@@ -1,5 +1,11 @@
 # @tangle-network/agent-provider-cli-bridge
 
+## 2.0.42
+
+### Patch Changes
+
+- 0de9b07: Let private graph runners close their own finished native sessions when destroying the environment. This frees executor slots for subsequent workers while keeping sessions available for reuse by default. Preserve generated message and part IDs when a reader reconnects to an exact run.
+
 ## 2.0.41
 
 ### Patch Changes
