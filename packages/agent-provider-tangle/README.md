@@ -545,6 +545,15 @@ if (checkpoint?.status === "created" || checkpoint?.status === "replayed") {
 }
 ```
 
+### Workspace forks and model send budgets
+
+A fork creates a new sandbox without a model send authorization. If the parent
+records a budget, its live ledger reports one, or the request tries to supply
+terms in metadata, the provider declines the fork. Use a separate creation
+request with its own allocation. A failed budget read leaves the outcome
+unknown. Only a 404 with `NO_MODEL_SEND_BUDGET` confirms absence. Existing child lookups and checkpoint cleanup remain available.
+Custom clients without a budget reader must only expose unbudgeted sources.
+
 ### Confidential forks
 
 Sandbox returns raw TEE evidence, not a verified claim.
