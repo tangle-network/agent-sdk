@@ -29,11 +29,12 @@ export interface Facts {
   reason: 'permission' | 'question' | 'turn-ended' | 'limit' | 'error' | 'stopped' | null
   since: string | null
   evidenceAt: string | null
+  pendingQuestions: { callId: string; text: string; at: string }[]
   approvals: string[]
 }
 export function initialFacts(child: boolean): Facts {
   return { child, parentId: null, forkAt: null, cwd: null, summary: '', question: false, lastHumanAt: null, lastAgentAt: null,
-    state: 'idle', reason: null, since: null, evidenceAt: null, approvals: [] }
+    state: 'idle', reason: null, since: null, evidenceAt: null, pendingQuestions: [], approvals: [] }
 }
 function enter(f: Facts, at: string, state: Facts['state'], reason: Facts['reason'] = null) {
   if (f.state !== state || f.reason !== reason || !f.since) f.since = at
@@ -49,6 +50,7 @@ function agent(f: Facts, at: string, value: string) {
   f.question = /^(?:please )?(?:choose|confirm whether|let me know (?:which|whether)|tell me which)\b/iu.test(line) || /[?？][\s"'’”)*_`]*$/u.test(line)
 }
 function end(f: Facts, at: string) {
+  f.pendingQuestions = []
   f.approvals = []
   if (f.child) enter(f, at, 'done', 'turn-ended')
   else enter(f, at, 'needs-you', f.question ? 'question' : 'turn-ended')
@@ -58,6 +60,7 @@ function active(f: Facts, at: string) {
 }
 function failed(f: Facts, at: string, detail: unknown) {
   f.approvals = []
+  f.pendingQuestions = []
   const limit = /\b429\b|(?:usage|rate|seat)[ _-]?limit|quota|too many requests|hit your limit/iu.test(JSON.stringify(detail))
   enter(f, at, limit ? 'limited' : 'failed', limit ? 'limit' : 'error')
 }
@@ -101,7 +104,7 @@ function codex(f: Facts, r: Row, at: string, id: string) {
   if (f.forkAt && at < f.forkAt) return
   const kind = String(p.type ?? '')
   if (r.type === 'event_msg') {
-    if (kind === 'task_started') { f.approvals = []; active(f, at) }
+    if (kind === 'task_started') { f.approvals = []; f.pendingQuestions = []; active(f, at) }
     else if (kind === 'task_complete') {
       if (p.error) failed(f, at, p.error)
       else if (f.state !== 'limited' && f.state !== 'failed') {
@@ -109,7 +112,10 @@ function codex(f: Facts, r: Row, at: string, id: string) {
         end(f, at)
       }
     } else if (kind === 'error' || kind === 'stream_error') failed(f, at, p)
-    else if (kind === 'turn_aborted') { f.approvals = []; enter(f, at, 'idle', 'stopped') }
+    else if (kind === 'turn_aborted') { f.pendingQuestions = []; f.approvals = []; enter(f, at, 'idle', 'stopped') }
+    else if (kind === 'request_user_input_response') {
+      f.pendingQuestions = f.pendingQuestions.filter(q => q.callId !== p.call_id)
+    }
     else if (kind === 'exec_approval_request' || kind === 'apply_patch_approval_request') {
       const key = String(p.call_id ?? p.approval_id ?? '')
       if (!f.approvals.includes(key)) f.approvals.push(key)
@@ -132,13 +138,33 @@ function codex(f: Facts, r: Row, at: string, id: string) {
       active(f, at)
     }
   } else if (kind.endsWith('_call_output')) {
+    const pending = f.pendingQuestions.find(q => q.callId === p.call_id)
+    if (pending) {
+      let receipt = p.output
+      if (typeof receipt === 'string') {
+        try { receipt = JSON.parse(receipt) } catch { /* Text answers have no envelope. */ }
+      }
+      // Async acceptance only enqueues the question. A synchronous answer,
+      // a rejection or a later answer for this call closes the pending input.
+      if (row(receipt).accepted !== true || row(receipt).answers !== undefined) {
+        f.pendingQuestions = f.pendingQuestions.filter(q => q !== pending)
+      }
+    }
     f.approvals = f.approvals.filter(key => key !== p.call_id)
     active(f, at)
   } else if (kind.endsWith('_call') || kind === 'reasoning') {
-    if (kind === 'function_call' && String(p.name).split('.').at(-1) === 'exec_command' && typeof p.arguments === 'string') {
+    if (kind === 'function_call' && typeof p.arguments === 'string') {
+      const name = String(p.name).split('.').at(-1)
       let args: Row = {}
       try { args = row(JSON.parse(p.arguments)) } catch { /* unfinished arguments */ }
-      if (args.sandbox_permissions === 'require_escalated' && typeof p.call_id === 'string') {
+      if ((name === 'request_user_input' || name === 'request_user_input_async') && typeof p.call_id === 'string' && Array.isArray(args.questions)) {
+        const text = args.questions.map(q => row(q).question ?? row(q).title).filter(q => typeof q === 'string').join(' ')
+        const label = Array.from(clean(text).replace(/\s+/gu, ' ')).slice(0, 200).join('')
+        if (label && !f.pendingQuestions.some(q => q.callId === p.call_id)) {
+          f.pendingQuestions.push({ callId: p.call_id, text: label, at })
+        }
+      }
+      if (name === 'exec_command' && args.sandbox_permissions === 'require_escalated' && typeof p.call_id === 'string') {
         if (!f.approvals.includes(p.call_id)) f.approvals.push(p.call_id)
         enter(f, at, 'needs-you', 'permission')
         return

@@ -150,10 +150,13 @@ function load(fd: number, s: Stats, old: Entry | undefined, harness: NativeHarne
     for (const line of s.size > BLOCK ? reverseLines(fd, s.size) : []) {
       if (line.start + line.bytes.length === s.size) continue // uncommitted last line
       found.lastHumanAt = null
-      observe(found, harness, decode(line.bytes), id)
+      const record = decode(line.bytes)
+      observe(found, harness, record, id)
       haveHuman ||= found.lastHumanAt !== null
       if (haveHuman && found.summary && (found.cwd || facts.cwd) && line.start <= s.size - BLOCK &&
-          (found.child || found.lastHumanAt)) {
+          (harness === 'codex'
+            ? record.type === 'event_msg' && row(record.payload).type === 'task_started'
+            : found.child || found.lastHumanAt)) {
         start = line.start
         break
       }
@@ -189,6 +192,7 @@ export async function projectLiveSessions(options: LiveOptions, cache: LiveCache
         }
         const f = entry.facts
         const at = f.evidenceAt ?? new Date(s.mtimeMs).toISOString()
+        const pending = f.pendingQuestions[0]
         const processInfo = options.processes?.get(id)
         const gone = processInfo?.alive === false && !['limited', 'failed', 'done'].includes(f.state)
         const recent = !f.since && now - s.mtimeMs < 30000
@@ -199,10 +203,11 @@ export async function projectLiveSessions(options: LiveOptions, cache: LiveCache
           harness: store.harness, nativeSessionId: id,
           parentId: parent ? prefix + ':' + parent : null,
           cwd: f.cwd, project: f.cwd ? basename(f.cwd) : '', title: null,
-          state: gone ? 'idle' : recent ? 'working' : f.state, reason: gone ? 'stopped' : f.reason,
-          since: gone ? processInfo.observedAt : f.since ?? at, lastHumanAt: f.lastHumanAt, lastAgentAt: f.lastAgentAt, summary: f.summary,
+          state: gone ? 'idle' : pending ? 'needs-you' : recent ? 'working' : f.state,
+          reason: gone ? 'stopped' : pending ? 'question' : f.reason,
+          since: gone ? processInfo.observedAt : pending?.at ?? f.since ?? at, lastHumanAt: f.lastHumanAt, lastAgentAt: f.lastAgentAt, summary: !gone && pending ? pending.text : f.summary,
           actions: processInfo?.alive && processInfo.openArgv?.length ? [{ kind: 'open', argv: [...processInfo.openArgv] }] : [],
-          evidence: { path, at: gone ? processInfo.observedAt : at },
+          evidence: { path, at: gone ? processInfo.observedAt : pending?.at ?? at },
         }
         const prior = result.get(item.id)
         if (!prior || s.mtimeMs > cache.get(prior.evidence.path)!.mtime) result.set(item.id, item)
