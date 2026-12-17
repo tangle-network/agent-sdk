@@ -149,3 +149,21 @@ harness-sessions read <file|home|capture> [--harness h] [--session id] [--summar
 
 The baseline fixtures are sessions that the real harness CLIs wrote while talking to the trace-proof scripted model; the tests assert that script. The Kimi child fixture retains complete existing parent and child wire records with all content removed, IDs pseudonymized, and source hashes, record counts, redaction version and token counters recorded in `test/fixtures/kimi/provenance.json`. Its integration test exercises discovery, full/summary reads, in-memory input and contract-span projection, preserving parent and child usage separately. The current Kimi fixture in `test/fixtures/kimi2/` retains all 33 actual records through agent-eval's share pipeline and content minimization, with provenance alongside it. Its real-file integration covers both store layouts, direct-file CLI identity, v2 capture joins, projections, and incomplete prefixes without invoking a native harness or model.
 The proof against the readers this package replaces is a comparison over stored sessions, recorded with each release.
+
+### Live attention
+
+`harness-sessions live --json --since 2h` prints one JSON array of
+`attention/0` items from local Claude Code projects and Codex rollout stores.
+The duration accepts seconds, minutes, hours or days and filters by file
+modification time, including appends to older rollouts. The CLI stores reduced
+facts and complete-line offsets in a private per-user cache under
+`$XDG_CACHE_HOME/harness-sessions` (default `~/.cache/harness-sessions`).
+
+`await liveSessions({ now, since, place, stores, processes })` returns the same
+items and caches offsets in memory. All options are optional. Times are Unix
+milliseconds. Each store supplies a `harness` and its directory `root`
+(Claude projects or Codex sessions). A process map keyed by native session ID
+can supply `{ alive, observedAt, openArgv? }` from the caller's own observations.
+A dead process ends an outstanding wait. Only a known live terminal has an
+open action. A completed child reports to its parent. The JSONL stores alone
+cannot establish that a process remains alive.

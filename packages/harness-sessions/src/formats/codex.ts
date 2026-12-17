@@ -1,3 +1,4 @@
+import { codexInjectedUserText } from './codex-records.js'
 import { isRecord } from '@tangle-network/agent-core'
 import { basename } from 'node:path'
 import {
@@ -50,7 +51,6 @@ function addTotals(a: TokenUsage | null, b: TokenUsage | null): TokenUsage | nul
   return { input: sum(a.input, b.input), output: sum(a.output, b.output), reasoning: sum(a.reasoning, b.reasoning), cacheRead: sum(a.cacheRead, b.cacheRead), cacheWrite: sum(a.cacheWrite, b.cacheWrite) }
 }
 
-const INJECTED_USER_TEXT = /^\s*(?:<[a-z_]+(?:\s[^>]*)?>|# AGENTS\.md instructions)/u
 
 function contentParts(content: unknown): Part[] {
   const parts: Part[] = []
@@ -204,7 +204,7 @@ export function createFold(ref: SessionRef, mode: BuildMode, stats: SourceStats)
           } else if (role === 'user') {
             open = null
             const text = parts.find((p) => p.type === 'text')
-            const injected = text?.type === 'text' && INJECTED_USER_TEXT.test(text.text)
+            const injected = text?.type === 'text' && codexInjectedUserText(text.text)
             builder.message({ id: str(payload.id) ?? `${builder.nativeSessionId}:${stats.line}`, role: 'user', actor: injected ? 'injected' : ref.parentNativeSessionId || builder.parentNativeSessionId ? 'subagent-spawn' : 'human', at, modelCallId: null, parts })
           } else {
             builder.message({ id: str(payload.id) ?? `${builder.nativeSessionId}:${stats.line}`, role: 'system', actor: 'injected', at, modelCallId: null, parts })
