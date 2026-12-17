@@ -102,7 +102,7 @@ function applyRange(fd: number, start: number, end: number, f: Facts, harness: N
   let parts: Buffer[] = []
   let discard = false
   let offset = start
-  const buf = Buffer.allocUnsafe(Math.min(end - start, indexed ? 512 * 1024 : BLOCK))
+  const buf = Buffer.allocUnsafe(Math.min(end - start, 512 * 1024))
   for (let pos = start; pos < end;) {
     const n = readSync(fd, buf, 0, Math.min(buf.length, end - pos), pos)
     if (!n) break
@@ -199,6 +199,18 @@ function claudeStart(fd: number, size: number, facts: Facts, id: string): number
   return start ?? 0
 }
 
+/** Many workflow children have one unfinished turn. Looking for an older
+ * terminal in a short log can otherwise decode that log twice. The tail is
+ * only a cost hint. On a miss, replay every record from the beginning. */
+function preferForward(fd: number, size: number, harness: NativeHarness, child: boolean): boolean {
+  if (harness !== 'claude-code') return false
+  if (size <= BLOCK) return true
+  if (!child || size > 16 * 1024 * 1024) return false
+  const tail = read(fd, size - BLOCK, BLOCK)
+  return !tail.includes('"end_turn"') && !tail.includes('"stop_sequence"') &&
+    !tail.includes('"<synthetic>"') && !tail.includes('"api_error"')
+}
+
 function load(fd: number, s: Stats, old: Entry | undefined, harness: NativeHarness, id: string, child: boolean, root: string, history: CodexHistory, supervisor?: string): Entry {
   let facts = initialFacts(child)
   let start = 0
@@ -206,6 +218,10 @@ function load(fd: number, s: Stats, old: Entry | undefined, harness: NativeHarne
   if (old && old.dev === s.dev && old.ino === s.ino && s.size > old.size && boundary(fd, old.offset) === old.boundary) {
     facts = structuredClone(old.facts)
     start = old.offset
+  } else if (preferForward(fd, s.size, harness, child)) {
+    // Short logs and native workflow children commonly have just one turn.
+    // A forward replay reads them once and recovers every launch field.
+    facts.supervisor = supervisor ?? null
   } else {
     launchFacts(fd, s.size, facts, harness, id)
     facts.supervisor = supervisor ?? facts.supervisor
@@ -219,7 +235,7 @@ function load(fd: number, s: Stats, old: Entry | undefined, harness: NativeHarne
       })
       indexed = start !== 0
     }
-    if (harness === 'claude-code' && s.size > BLOCK) start = claudeStart(fd, s.size, facts, id)
+    if (harness === 'claude-code') start = claudeStart(fd, s.size, facts, id)
     // Start at the newest genuine input with enough history for all displayed fields.
     // On first observation only, look further back if a long turn spans many blocks.
     const found = { ...initialFacts(facts.child), forkAt: facts.forkAt, cwd: facts.cwd }

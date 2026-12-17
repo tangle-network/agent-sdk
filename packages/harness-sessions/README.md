@@ -198,5 +198,7 @@ On a cold read, a compatible Codex history index locates the most recent turn.
 The reader checks the turn ID at its recorded byte offset and replays the
 native log from that boundary. Timestamps carried from an earlier turn use the
 native index's event time. Missing or stale indexes fall back to JSONL.
-Large independent cold reads can use up to six local worker threads. Warm
+Small Claude workflow children replay in one forward pass when a tail probe
+finds no completion. Directory metadata reads overlap the next level of
+discovery. Large independent cold reads can use up to six local worker threads. Warm
 reads continue at the last complete newline.
