@@ -24,6 +24,7 @@ export interface AttentionItem {
   harness: NativeHarness
   nativeSessionId: string
   parentId: string | null
+  waitsOn: { kind: 'owner' } | { kind: 'supervisor'; id: string } | null
   project: string
   cwd: string | null
   title: string | null
@@ -198,12 +199,19 @@ export async function projectLiveSessions(options: LiveOptions, cache: LiveCache
         const recent = !f.since && now - s.mtimeMs < 30000
         const prefix = [place, 'native-session', store.harness].join(':')
         const parent = child ? path.split('/subagents/')[0]!.split('/').at(-1) : f.parentId
+        const parentId = parent ? prefix + ':' + parent : null
+        const state = gone ? 'idle' : pending ? 'needs-you' : recent ? 'working' : f.state
+        let waitsOn: AttentionItem['waitsOn'] = null
+        if (state === 'needs-you') {
+          if (parentId) waitsOn = { kind: 'supervisor', id: parentId }
+          else if (!f.child && f.lastHumanAt) waitsOn = { kind: 'owner' }
+        }
         const item: AttentionItem = {
           schema: 'attention/0', id: prefix + ':' + id, place, source: 'native-session',
           harness: store.harness, nativeSessionId: id,
-          parentId: parent ? prefix + ':' + parent : null,
+          parentId, waitsOn,
           cwd: f.cwd, project: f.cwd ? basename(f.cwd) : '', title: null,
-          state: gone ? 'idle' : pending ? 'needs-you' : recent ? 'working' : f.state,
+          state,
           reason: gone ? 'stopped' : pending ? 'question' : f.reason,
           since: gone ? processInfo.observedAt : pending?.at ?? f.since ?? at, lastHumanAt: f.lastHumanAt, lastAgentAt: f.lastAgentAt, summary: !gone && pending ? pending.text : f.summary,
           actions: processInfo?.alive && processInfo.openArgv?.length ? [{ kind: 'open', argv: [...processInfo.openArgv] }] : [],
