@@ -89,7 +89,7 @@ function codex(f: Facts, r: Row, at: string, id: string) {
   const p = row(r.payload)
   if (typeof p.thread_id === 'string' && p.thread_id !== id) return
   if (r.type === 'session_meta') {
-    if (p.id !== id) return
+    if ((p.id ?? p.session_id) !== id) return
     if (typeof p.cwd === 'string') f.cwd = p.cwd
     const spawn = row(row(row(p.source).subagent).thread_spawn)
     const parent = p.parent_thread_id ?? spawn.parent_thread_id
@@ -114,7 +114,7 @@ function codex(f: Facts, r: Row, at: string, id: string) {
       const key = String(p.call_id ?? p.approval_id ?? '')
       if (!f.approvals.includes(key)) f.approvals.push(key)
       enter(f, at, 'needs-you', 'permission')
-    } else if (kind === 'exec_approval_response' || kind === 'exec_command_end' || kind === 'apply_patch_approval_response') {
+    } else if (kind === 'exec_approval_response' || kind === 'exec_command_begin' || kind === 'exec_command_end' || kind === 'apply_patch_approval_response') {
       f.approvals = f.approvals.filter(key => key !== (p.call_id ?? p.approval_id ?? ''))
       active(f, at)
     }
