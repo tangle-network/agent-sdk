@@ -168,13 +168,32 @@ A dead process ends an outstanding wait. Only a known live terminal has an
 open action. A completed child reports to its parent. The JSONL stores alone
 cannot establish that a process remains alive.
 
-For a Codex input tool, the active turn's oldest pending question supplies the
-summary and the wait time. An async acceptance receipt keeps it pending during
-background work. A matching answer or rejection clears the request, as does
-the end of its turn. A free-form follow-up without a call ID cannot establish
-which pending question it answers.
+A completed main turn that ends on a statement is `idle` with reason
+`turn-ended`. An unanswered question addressed to the recipient or a recorded
+permission request produces `needs-you`. A completed child reports to its
+parent. Quoted questions in reports, code blocks and section headings do not
+open a wait.
 
-Each item includes `waitsOn`. A waiting child names its parent's item ID with
-`{ kind: 'supervisor', id }`. A waiting main session with a recorded human
-prompt returns `{ kind: 'owner' }`. Sessions with no current wait or no
-identified recipient return `null`.
+The oldest pending input supplies the summary and wait time. An asynchronous
+acceptance receipt keeps the input pending while the agent continues working.
+A native answer identifies its call and question index. A typed free-form reply
+can close a single outstanding input. A Fleet inbox read can close it when the
+delivered body answers the question. A notification alone leaves the input
+pending. A rejected input or the end of its turn closes outstanding requests.
+
+Each waiting item includes its recipient in `waitsOn`. A native child names
+the parent session. For a Fleet launch, the native launch prompt records the
+operator's status destination. Older operator briefs explicitly name the sender
+and use that operator's work directory. Claude Code also records the session UUID,
+user-assigned lane name and operator tmux pane in its native process metadata.
+A waiting lane names the operator. An operator's native session names its
+corresponding Fleet lane item, where Fleet handles further escalation. An
+interactive main session with a recorded user prompt waits on the owner.
+A session with no wait or no identified recipient returns `null`.
+
+On a cold read, a compatible Codex history index locates the most recent turn.
+The reader checks the turn ID at its recorded byte offset and replays the
+native log from that boundary. Timestamps carried from an earlier turn use the
+native index's event time. Missing or stale indexes fall back to JSONL.
+Large independent cold reads can use up to four local worker threads. Warm
+reads continue at the last complete newline.

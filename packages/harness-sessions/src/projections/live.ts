@@ -1,11 +1,14 @@
-import { createHash } from 'node:crypto'
-import { constants, closeSync, fstatSync, openSync, readSync, readdirSync, statSync } from 'node:fs'
-import type { Dirent, Stats } from 'node:fs'
-import { homedir, hostname } from 'node:os'
-import { basename, join, resolve } from 'node:path'
-import { CLAUDE_CODE_STORES, CODEX_HOME_RULE, codexHomes } from '../stores.js'
+import { constants } from 'node:fs'
+import { open, readdir, stat } from 'node:fs/promises'
+import { availableParallelism, homedir, hostname } from 'node:os'
+import { basename, dirname, join, resolve } from 'node:path'
+import { Worker } from 'node:worker_threads'
+import { CLAUDE_CODE_STORES, CODEX_HOME_RULE, codexHomes, mapLimit, LOCATE_READS } from '../stores.js'
 import { isMissing } from '../source.js'
-import { initialFacts, observe, row, type Facts, type NativeHarness } from './live-records.js'
+import { CodexHistory } from './live-codex-index.js'
+import { row, type Facts, type NativeHarness } from './live-records.js'
+import { fleetSupervisor } from './live-input.js'
+import { nativeIdentity, readLog, type Entry, type LogFile } from './live-file.js'
 
 export interface LiveStore { harness: NativeHarness; root: string }
 export interface LiveOptions {
@@ -37,19 +40,9 @@ export interface AttentionItem {
   actions: Array<{ kind: 'open'; argv: string[] }>
   evidence: { path: string; at: string }
 }
-interface Entry {
-  facts: Facts
-  dev: number
-  ino: number
-  size: number
-  mtime: number
-  ctime: number
-  offset: number
-  boundary: string
-}
 export type LiveCache = Map<string, Entry>
 const hot: LiveCache = new Map()
-const BLOCK = 128 * 1024
+
 
 async function defaultStores(): Promise<LiveStore[]> {
   const home = homedir()
@@ -60,111 +53,129 @@ async function defaultStores(): Promise<LiveStore[]> {
   }
   return stores
 }
-function entries(dir: string): Dirent[] {
-  try { return readdirSync(dir, { withFileTypes: true }) }
-  catch (error) { if (isMissing(error)) return []; throw error }
+function optionalMetadata(error: unknown): boolean {
+  const code = (error as NodeJS.ErrnoException)?.code
+  return isMissing(error) || code === 'EACCES' || code === 'EPERM' || code === 'ELOOP'
 }
-function* sessionFiles(store: LiveStore, dir = resolve(store.root), depth = 0): Generator<string> {
-  for (const e of entries(dir)) {
-    const path = join(dir, e.name)
-    if (e.isDirectory()) {
-      if (store.harness === 'claude-code' && depth === 2 && e.name !== 'subagents') continue
-      if (store.harness === 'claude-code' && depth === 1 && !/^[\da-f-]{36}$/iu.test(e.name)) continue
-      yield* sessionFiles(store, path, depth + 1)
-    } else if (e.isFile() && e.name.endsWith('.jsonl') &&
-      (store.harness === 'codex' ? e.name.startsWith('rollout-') : depth === 1 || depth >= 3)) yield path
+
+/** Claude's native process records bind the session UUID to its named tmux
+ * pane. A resumed lane can have this binding even with no launch turn in its log. */
+async function claudeSupervisors(stores: readonly LiveStore[]) {
+  const supervisors = new Map<string, string>()
+  for (const root of new Set(stores.filter(s => s.harness === 'claude-code' && basename(s.root) === 'projects')
+    .map(s => join(dirname(s.root), 'sessions')))) {
+    let files
+    try { files = await readdir(root, { withFileTypes: true }) } catch (error) { if (optionalMetadata(error)) continue; throw error }
+    await mapLimit(files.filter(f => f.isFile() && /^\d+\.json$/u.test(f.name)), LOCATE_READS, async file => {
+      try {
+        const fd = await open(join(root, file.name), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+        let r
+        try {
+          const metadata = await fd.stat()
+          if (!metadata.isFile() || metadata.size > 128 * 1024) return
+          r = row(JSON.parse(await fd.readFile('utf8')))
+        } finally { await fd.close() }
+        const op = typeof r.tmux === 'string' && /^(op-[\w.-]+):@\d+\.%\d+$/u.exec(r.tmux)?.[1]
+        if (op && typeof r.sessionId === 'string' && typeof r.name === 'string' && r.nameSource === 'user' &&
+          /^[\w.-]+$/u.test(r.name)) supervisors.set(r.sessionId, fleetSupervisor(op, r.name))
+      } catch (error) { if (!(error instanceof SyntaxError) && !optionalMetadata(error)) throw error }
+    })
   }
+  return supervisors
 }
-function read(fd: number, start: number, length: number): Buffer {
-  const buf = Buffer.allocUnsafe(length)
-  let n = 0
-  while (n < length) {
-    const count = readSync(fd, buf, n, length - n, start + n)
-    if (!count) break
-    n += count
+async function recentFiles(stores: readonly LiveStore[], since: number) {
+  let dirs = stores.map(store => ({ store, dir: resolve(store.root), depth: 0 }))
+  const files: { store: LiveStore; path: string }[] = []
+  while (dirs.length) {
+    const next: typeof dirs = []
+    await mapLimit(dirs, LOCATE_READS, async ({ store, dir, depth }) => {
+      try {
+        for (const e of await readdir(dir, { withFileTypes: true })) {
+          const path = join(dir, e.name)
+          if (e.isDirectory()) {
+            if (store.harness === 'claude-code' && depth === 2 && e.name !== 'subagents') continue
+            if (store.harness === 'claude-code' && depth === 1 && !/^[\da-f-]{36}$/iu.test(e.name)) continue
+            next.push({ store, dir: path, depth: depth + 1 })
+          } else if (e.isFile() && e.name.endsWith('.jsonl') &&
+            (store.harness === 'codex' ? e.name.startsWith('rollout-') : depth === 1 || depth >= 3)) files.push({ store, path })
+        }
+      } catch (error) { if (!isMissing(error)) throw error }
+    })
+    dirs = next
   }
-  return buf.subarray(0, n)
+  const recent = await mapLimit(files, LOCATE_READS, async file => {
+    try {
+      const s = await stat(file.path)
+      if (s.mtimeMs >= since) return { ...file.store, path: file.path, s }
+    } catch (error) { if (!isMissing(error)) throw error }
+    return null
+  })
+  return recent.filter(file => file !== null)
 }
-function decode(bytes: Buffer): Record<string, unknown> {
-  try { return row(JSON.parse(bytes.toString('utf8'))) } catch { return {} }
-}
-/** Reverse complete lines, including the entire record across block boundaries. */
-function* reverseLines(fd: number, end: number): Generator<{ start: number; bytes: Buffer }> {
-  let pieces: Buffer[] = []
-  let pos = end
-  while (pos > 0) {
-    const start = Math.max(0, pos - BLOCK)
-    const buf = read(fd, start, pos - start)
-    let right = buf.length
-    while (right > 0) {
-      const lf = buf.lastIndexOf(10, right - 1)
-      if (lf < 0) break
-      const part = buf.subarray(lf + 1, right)
-      yield { start: start + lf + 1, bytes: pieces.length ? Buffer.concat([part, ...pieces.reverse()]) : part }
-      pieces = []
-      right = lf
+/** Workers own their file descriptors and SQLite handles. Each exits after a
+ * cold batch and returns only the same reduced facts as the serial reader. */
+function readBatch(files: LogFile[], history: CodexHistory): Promise<[string, Entry][]> {
+  let w: Worker
+  try { w = new Worker(new URL('./live-worker.js', import.meta.url), { workerData: files }) } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code
+    if (code !== 'ERR_ACCESS_DENIED' && code !== 'ERR_WORKER_INIT_FAILED') throw error
+    // A caller may allow file reads while disabling worker threads.
+    const entries: [string, Entry][] = []
+    for (const file of files) {
+      const entry = readLog(file, undefined, history)
+      if (entry) entries.push([file.path, entry])
     }
-    pieces.push(buf.subarray(0, right))
-    pos = start
+    return Promise.resolve(entries)
   }
-  yield { start: 0, bytes: Buffer.concat(pieces.reverse()) }
+  return new Promise((resolve, reject) => {
+    let entries: [string, Entry][] | undefined
+    w.once('message', value => { entries = value })
+    w.once('error', reject)
+    w.once('exit', code => {
+      if (code === 0 && entries) resolve(entries)
+      else reject(new Error('Native log reader exited without a complete batch (code ' + code + ')'))
+    })
+  })
 }
-function applyRange(fd: number, start: number, end: number, f: Facts, harness: NativeHarness, id: string) {
-  let parts: Buffer[] = []
-  let offset = start
-  for (let pos = start; pos < end;) {
-    const buf = read(fd, pos, Math.min(BLOCK, end - pos))
-    if (!buf.length) break
-    let left = 0
-    for (let nl = buf.indexOf(10); nl >= 0; nl = buf.indexOf(10, left)) {
-      const part = buf.subarray(left, nl)
-      const record = decode(parts.length ? Buffer.concat([...parts, part]) : part)
-      observe(f, harness, record, id)
-      parts = []
-      left = nl + 1
-      offset = pos + left
+
+async function readRecent(stores: readonly LiveStore[], since: number, cache: LiveCache, workerLimit: number, registrations?: Promise<Map<string, string>>) {
+  const [recent, supervisors] = await Promise.all([recentFiles(stores, since), registrations])
+  const files = recent.map(f => ({ ...f, supervisor: supervisors?.get(nativeIdentity(f).id) }))
+  const history = new CodexHistory()
+  try {
+    // Opening workers for incremental appends costs more than reading them.
+    // Distribute only large, uncached files, keeping the caller thread busy
+    // with the other stores while the independent cold reads run.
+    const large = files.filter(f => f.s.size >= 8 * 1024 * 1024 && !cache.has(f.path))
+      .sort((a, b) => b.s.size - a.s.size)
+    const n = large.length >= 4 ? Math.min(workerLimit, large.length) : 0
+    const batches = Array.from({ length: n }, (): LogFile[] => [])
+    const delegated = new Set<string>()
+    for (let i = 0; n && i < large.length; i++) {
+      const { path, root, harness, supervisor } = large[i]!
+      if (delegated.has(path)) continue
+      batches[i % n]!.push({ path, root, harness, supervisor })
+      delegated.add(path)
     }
-    if (left < buf.length) parts.push(buf.subarray(left))
-    pos += buf.length
-  }
-  return offset
-}
-function boundary(fd: number, offset: number): string {
-  const n = Math.min(32, offset)
-  return createHash('sha256').update(read(fd, offset - n, n)).digest('hex')
-}
-function load(fd: number, s: Stats, old: Entry | undefined, harness: NativeHarness, id: string, child: boolean): Entry {
-  let facts = initialFacts(child)
-  let start = 0
-  if (old && old.dev === s.dev && old.ino === s.ino && s.size > old.size && boundary(fd, old.offset) === old.boundary) {
-    facts = structuredClone(old.facts)
-    start = old.offset
-  } else {
-    // The header identifies child rollouts even when the latest prompt is far from byte zero.
-    const head = read(fd, 0, Math.min(s.size, BLOCK))
-    const nl = head.indexOf(10)
-    if (nl >= 0) observe(facts, harness, decode(head.subarray(0, nl)), id)
-    // Start at the newest genuine input with enough history for all displayed fields.
-    // On first observation only, look further back if a long turn spans many blocks.
-    const found = { ...initialFacts(facts.child), forkAt: facts.forkAt, cwd: facts.cwd }
-    let haveHuman = facts.child
-    for (const line of s.size > BLOCK ? reverseLines(fd, s.size) : []) {
-      if (line.start + line.bytes.length === s.size) continue // uncommitted last line
-      found.lastHumanAt = null
-      const record = decode(line.bytes)
-      observe(found, harness, record, id)
-      haveHuman ||= found.lastHumanAt !== null
-      if (haveHuman && found.summary && (found.cwd || facts.cwd) && line.start <= s.size - BLOCK &&
-          (harness === 'codex'
-            ? record.type === 'event_msg' && row(record.payload).type === 'task_started'
-            : found.child || found.lastHumanAt)) {
-        start = line.start
-        break
+    const workers = Promise.allSettled(batches.map(async batch => readBatch(batch, history)))
+    const entries = new Map<string, Entry>()
+    try {
+      for (const file of files) {
+        if (delegated.has(file.path) || entries.has(file.path)) continue
+        const old = cache.get(file.path)
+        const s = file.s
+        const entry = old && old.dev === s.dev && old.ino === s.ino && old.size === s.size &&
+          old.mtime === s.mtimeMs && old.ctime === s.ctimeMs ? old : readLog(file, old, history)
+        if (entry) entries.set(file.path, entry)
+      }
+    } finally {
+      for (const batch of await workers) {
+        if (batch.status === 'rejected') throw batch.reason
+        for (const [path, entry] of batch.value) entries.set(path, entry)
       }
     }
-  }
-  const offset = applyRange(fd, start, s.size, facts, harness, id)
-  return { facts, offset, dev: s.dev, ino: s.ino, size: s.size, mtime: s.mtimeMs, ctime: s.ctimeMs, boundary: boundary(fd, offset) }
+    return { files, entries }
+  } finally { history.close() }
 }
 export async function projectLiveSessions(options: LiveOptions, cache: LiveCache): Promise<AttentionItem[]> {
   const now = options.now ?? Date.now()
@@ -172,55 +183,58 @@ export async function projectLiveSessions(options: LiveOptions, cache: LiveCache
   const place = options.place ?? (process.platform === 'darwin' ? 'mac' : hostname().toLowerCase())
   const result = new Map<string, AttentionItem>()
   const seen = new Set<string>()
-  for (const store of options.stores ?? await defaultStores()) {
-    for (const path of sessionFiles(store)) {
-      try {
-        let s = statSync(path)
-        if (s.mtimeMs < since || seen.has(path)) continue
-        seen.add(path)
-        const child = store.harness === 'claude-code' && path.includes('/subagents/')
-        const name = basename(path, '.jsonl')
-        const id = child ? name.replace(/^agent-/u, '') : store.harness === 'codex' ? name.match(/[\da-f-]{36}$/iu)?.[0] ?? name : name
-        let entry = cache.get(path)
-        if (!entry || entry.dev !== s.dev || entry.ino !== s.ino || entry.size !== s.size || entry.mtime !== s.mtimeMs || entry.ctime !== s.ctimeMs) {
-          const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
-          try {
-            s = fstatSync(fd)
-            if (!s.isFile()) continue
-            entry = load(fd, s, entry, store.harness, id, child)
-            cache.set(path, entry)
-          } finally { closeSync(fd) }
-        }
-        const f = entry.facts
-        const at = f.evidenceAt ?? new Date(s.mtimeMs).toISOString()
-        const pending = f.pendingQuestions[0]
-        const processInfo = options.processes?.get(id)
-        const gone = processInfo?.alive === false && !['limited', 'failed', 'done'].includes(f.state)
-        const recent = !f.since && now - s.mtimeMs < 30000
-        const prefix = [place, 'native-session', store.harness].join(':')
-        const parent = child ? path.split('/subagents/')[0]!.split('/').at(-1) : f.parentId
-        const parentId = parent ? prefix + ':' + parent : null
-        const state = gone ? 'idle' : pending ? 'needs-you' : recent ? 'working' : f.state
-        let waitsOn: AttentionItem['waitsOn'] = null
-        if (state === 'needs-you') {
-          if (parentId) waitsOn = { kind: 'supervisor', id: parentId }
-          else if (!f.child && f.lastHumanAt) waitsOn = { kind: 'owner' }
-        }
-        const item: AttentionItem = {
-          schema: 'attention/0', id: prefix + ':' + id, place, source: 'native-session',
-          harness: store.harness, nativeSessionId: id,
-          parentId, waitsOn,
-          cwd: f.cwd, project: f.cwd ? basename(f.cwd) : '', title: null,
-          state,
-          reason: gone ? 'stopped' : pending ? 'question' : f.reason,
-          since: gone ? processInfo.observedAt : pending?.at ?? f.since ?? at, lastHumanAt: f.lastHumanAt, lastAgentAt: f.lastAgentAt, summary: !gone && pending ? pending.text : f.summary,
-          actions: processInfo?.alive && processInfo.openArgv?.length ? [{ kind: 'open', argv: [...processInfo.openArgv] }] : [],
-          evidence: { path, at: gone ? processInfo.observedAt : pending?.at ?? at },
-        }
-        const prior = result.get(item.id)
-        if (!prior || s.mtimeMs > cache.get(prior.evidence.path)!.mtime) result.set(item.id, item)
-      } catch (error) { if (!isMissing(error)) throw error }
+  const stores = options.stores ?? await defaultStores()
+  // Codex date directories are usually ready before Claude's project and
+  // subagent directories. Their independent discovery and replay can overlap.
+  const slots = Math.min(4, Math.max(0, availableParallelism() - 1))
+  const codexSlots = Math.ceil(slots / 2)
+  const registrations = claudeSupervisors(stores)
+  const [codex, claude] = await Promise.allSettled([
+    readRecent(stores.filter(s => s.harness === 'codex'), since, cache, codexSlots),
+    readRecent(stores.filter(s => s.harness === 'claude-code'), since, cache, slots - codexSlots, registrations),
+  ] as const)
+  if (codex.status === 'rejected') throw codex.reason
+  if (claude.status === 'rejected') throw claude.reason
+  const files = [...codex.value.files, ...claude.value.files]
+  const entries = new Map([...codex.value.entries, ...claude.value.entries])
+  for (const store of files) {
+    const path = store.path
+    if (seen.has(path)) continue
+    const entry = entries.get(path)
+    if (!entry || entry.mtime < since) continue
+    seen.add(path)
+    cache.set(path, entry)
+    const { child, id } = nativeIdentity(store)
+    const f = entry.facts
+    f.supervisor = store.supervisor ?? f.supervisor
+    const at = f.evidenceAt ?? new Date(entry.mtime).toISOString()
+    const pending = f.pendingQuestions[0]
+    const processInfo = options.processes?.get(id)
+    const gone = processInfo?.alive === false && !['limited', 'failed', 'done'].includes(f.state)
+    const recent = !f.since && now - entry.mtime < 30000
+    const prefix = [place, 'native-session', store.harness].join(':')
+    const parent = child ? path.split('/subagents/')[0]!.split('/').at(-1) : f.parentId
+    const parentId = parent ? prefix + ':' + parent : null
+    const state = gone ? 'idle' : pending ? 'needs-you' : recent ? 'working' : f.state
+    let waitsOn: AttentionItem['waitsOn'] = null
+    if (state === 'needs-you') {
+      if (parentId) waitsOn = { kind: 'supervisor', id: parentId }
+      else if (f.supervisor) waitsOn = { kind: 'supervisor', id: f.supervisor.endsWith(':operator') ? place + ':fleet-lane:' + f.supervisor : f.supervisor }
+      else if (!f.child && f.lastHumanAt) waitsOn = { kind: 'owner' }
     }
+    const item: AttentionItem = {
+      schema: 'attention/0', id: prefix + ':' + id, place, source: 'native-session',
+      harness: store.harness, nativeSessionId: id,
+      parentId, waitsOn,
+      cwd: f.cwd, project: f.cwd ? basename(f.cwd) : '', title: null,
+      state,
+      reason: gone ? 'stopped' : pending ? 'question' : f.reason,
+      since: gone ? processInfo.observedAt : pending?.at ?? f.since ?? at, lastHumanAt: f.lastHumanAt, lastAgentAt: f.lastAgentAt, summary: !gone && pending ? pending.text : f.summary,
+      actions: processInfo?.alive && processInfo.openArgv?.length ? [{ kind: 'open', argv: [...processInfo.openArgv] }] : [],
+      evidence: { path, at: gone ? processInfo.observedAt : pending?.at ?? at },
+    }
+    const prior = result.get(item.id)
+    if (!prior || entry.mtime > entries.get(prior.evidence.path)!.mtime) result.set(item.id, item)
   }
   for (const path of cache.keys()) if (!seen.has(path)) cache.delete(path)
   return [...result.values()].sort((a, b) => a.id.localeCompare(b.id))
