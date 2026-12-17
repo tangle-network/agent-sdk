@@ -1,5 +1,11 @@
 # @tangle-network/harness-sessions
 
+## 1.0.28
+
+### Patch Changes
+
+- 5c797c2: Surface pending Codex input questions while the active turn continues background work.
+
 ## 1.0.27
 
 ### Patch Changes
