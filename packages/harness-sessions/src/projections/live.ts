@@ -152,7 +152,7 @@ function load(fd: number, s: Stats, old: Entry | undefined, harness: NativeHarne
       found.lastHumanAt = null
       observe(found, harness, decode(line.bytes), id)
       haveHuman ||= found.lastHumanAt !== null
-      if (haveHuman && found.lastAgentAt && (found.cwd || facts.cwd) && line.start <= s.size - BLOCK &&
+      if (haveHuman && found.summary && (found.cwd || facts.cwd) && line.start <= s.size - BLOCK &&
           (found.child || found.lastHumanAt)) {
         start = line.start
         break

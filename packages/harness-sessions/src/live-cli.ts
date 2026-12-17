@@ -20,7 +20,7 @@ export async function liveCommand(argv: string[]): Promise<void> {
     if (!Number.isSafeInteger(since)) throw new Error('--since is outside the supported time range')
   }
   const dir = join(process.env.XDG_CACHE_HOME || join(homedir(), '.cache'), 'harness-sessions')
-  const file = join(dir, 'live-attention-0.json')
+  const file = join(dir, 'live-attention-0-v1.json')
   let cache: LiveCache = new Map()
   try { cache = new Map(JSON.parse(await readFile(file, 'utf8'))) } catch { /* cold cache */ }
   const result = await projectLiveSessions({ now, since }, cache)
