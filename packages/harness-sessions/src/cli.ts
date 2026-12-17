@@ -1,6 +1,13 @@
 #!/usr/bin/env node
 async function main(argv: string[]) {
-  if (argv[0] === 'live') return (await import('./live-cli.js')).liveCommand(argv.slice(1))
+  if (argv[0] === 'live') {
+    // The CLI scans independent project directories. Set libuv's I/O pool
+    // before the live module performs its first asynchronous filesystem read.
+    if (process.platform === 'darwin' && process.env.UV_THREADPOOL_SIZE === undefined) {
+      process.env.UV_THREADPOOL_SIZE = '32'
+    }
+    return (await import('./live-cli.js')).liveCommand(argv.slice(1))
+  }
   return (await import('./read-cli.js')).readCommand(argv)
 }
 
