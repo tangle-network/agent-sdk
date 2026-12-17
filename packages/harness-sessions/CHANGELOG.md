@@ -1,5 +1,11 @@
 # @tangle-network/harness-sessions
 
+## 1.0.29
+
+### Patch Changes
+
+- d21c89a: Identify the owner or parent session that can resolve a native attention wait.
+
 ## 1.0.28
 
 ### Patch Changes
