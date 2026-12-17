@@ -183,7 +183,8 @@ pending. A rejected input or the end of its turn closes outstanding requests.
 
 Each waiting item includes its recipient in `waitsOn`. A native child names
 the parent session. For a Fleet launch, the native launch prompt records the
-operator's status destination. Claude Code also records the session UUID,
+operator's status destination. Older operator briefs explicitly name the sender
+and use that operator's work directory. Claude Code also records the session UUID,
 user-assigned lane name and operator tmux pane in its native process metadata.
 A waiting lane names the operator. An operator's native session names its
 corresponding Fleet lane item, where Fleet handles further escalation. An
@@ -192,6 +193,7 @@ A session with no wait or no identified recipient returns `null`.
 
 On a cold read, a compatible Codex history index locates the most recent turn.
 The reader checks the turn ID at its recorded byte offset and replays the
-native log from that boundary. Missing or stale indexes fall back to JSONL.
+native log from that boundary. Timestamps carried from an earlier turn use the
+native index's event time. Missing or stale indexes fall back to JSONL.
 Large independent cold reads can use up to four local worker threads. Warm
 reads continue at the last complete newline.

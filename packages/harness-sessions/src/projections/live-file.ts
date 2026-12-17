@@ -124,18 +124,29 @@ function launchFacts(fd: number, size: number, f: Facts, harness: NativeHarness,
  * Find that timestamp independently of the range whose state must be replayed. */
 function claudeStart(fd: number, size: number, facts: Facts, id: string): number {
   let start: number | undefined
+  let terminal: Facts['reason'] = null
+  let reachedPreviousState = false
   for (const line of reverseLines(fd, size)) {
     if (line.start + line.bytes.length === size) continue
-    if (start !== undefined && facts.summary &&
+    if (reachedPreviousState && facts.summary &&
         !line.bytes.includes('"user"') && !line.bytes.includes('"queued_command"')) continue
     const probe = initialFacts(facts.child)
     observe(probe, 'claude-code', decode(line.bytes), id)
     facts.lastHumanAt ??= probe.lastHumanAt
     facts.lastAgentAt ??= probe.lastAgentAt
     if (!facts.summary && probe.summary) facts.summary = probe.summary
-    if (start === undefined && probe.since &&
-        (probe.reason === 'turn-ended' || probe.reason === 'question' || probe.reason === 'limit' || probe.reason === 'error')) start = line.start
-    if (start !== undefined && (facts.child || facts.lastHumanAt) && facts.summary) break
+    if (probe.since && !reachedPreviousState) {
+      if (start === undefined) {
+        if (['turn-ended', 'question', 'limit', 'error'].includes(probe.reason ?? '')) {
+          start = line.start
+          terminal = probe.reason
+        }
+      } else if (probe.reason === terminal) {
+        // Repeated completions keep the original transition time.
+        start = line.start
+      } else reachedPreviousState = true
+    }
+    if (reachedPreviousState && (facts.child || facts.lastHumanAt) && facts.summary) break
   }
   return start ?? 0
 }

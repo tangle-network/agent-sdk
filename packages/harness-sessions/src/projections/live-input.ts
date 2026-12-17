@@ -2,8 +2,11 @@
  * starts a lane in a project checkout. Keep this attribution across turns. */
 export function launchSupervisor(text: string): string | null {
   const match = /^Keep [^\n]*\/status\/([\w.-]+)--([\w.-]+)\.md current with Goal, Done, In progress, Blocked and Next\b/mu.exec(text)
-  if (!match) return null
-  return fleetSupervisor(match[1]!, match[2]!)
+  if (match) return fleetSupervisor(match[1]!, match[2]!)
+  // An older launch format directs the lane to read its operator's brief
+  // and explicitly names that operator as the sender.
+  const sender = /\bfrom (op-[\w.-]+):operator\b/iu.exec(text)?.[1]
+  return sender && /^read\b/iu.test(text.trimStart()) && text.includes('/' + sender + '/') ? sender : null
 }
 
 export function fleetSupervisor(session: string, lane: string): string {
