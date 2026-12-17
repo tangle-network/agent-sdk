@@ -146,7 +146,7 @@ async function readRecent(stores: readonly LiveStore[], since: number, cache: Li
     // Opening workers for incremental appends costs more than reading them.
     // Distribute only large, uncached files, keeping the caller thread busy
     // with the other stores while the independent cold reads run.
-    const large = files.filter(f => f.s.size >= 8 * 1024 * 1024 && !cache.has(f.path))
+    const large = files.filter(f => f.s.size >= 1024 * 1024 && !cache.has(f.path))
       .sort((a, b) => b.s.size - a.s.size)
     const n = large.length >= 4 ? Math.min(workerLimit, large.length) : 0
     const batches = Array.from({ length: n }, (): LogFile[] => [])
@@ -186,8 +186,8 @@ export async function projectLiveSessions(options: LiveOptions, cache: LiveCache
   const stores = options.stores ?? await defaultStores()
   // Codex date directories are usually ready before Claude's project and
   // subagent directories. Their independent discovery and replay can overlap.
-  const slots = Math.min(4, Math.max(0, availableParallelism() - 1))
-  const codexSlots = Math.ceil(slots / 2)
+  const slots = Math.min(6, Math.max(0, availableParallelism() - 1))
+  const codexSlots = Math.ceil(slots * 2 / 3)
   const registrations = claudeSupervisors(stores)
   const [codex, claude] = await Promise.allSettled([
     readRecent(stores.filter(s => s.harness === 'codex'), since, cache, codexSlots),
@@ -217,7 +217,7 @@ export async function projectLiveSessions(options: LiveOptions, cache: LiveCache
     const parentId = parent ? prefix + ':' + parent : null
     const state = gone ? 'idle' : pending ? 'needs-you' : recent ? 'working' : f.state
     let waitsOn: AttentionItem['waitsOn'] = null
-    if (state === 'needs-you') {
+    if (state === 'needs-you' || (state === 'idle' && !gone && f.reason === 'turn-ended')) {
       if (parentId) waitsOn = { kind: 'supervisor', id: parentId }
       else if (f.supervisor) waitsOn = { kind: 'supervisor', id: f.supervisor.endsWith(':operator') ? place + ':fleet-lane:' + f.supervisor : f.supervisor }
       else if (!f.child && f.lastHumanAt) waitsOn = { kind: 'owner' }

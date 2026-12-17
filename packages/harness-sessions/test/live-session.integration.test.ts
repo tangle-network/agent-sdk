@@ -23,6 +23,7 @@ test('follows complete native records through append, process exit and file repl
     expect(ended?.state).toBe('idle')
     expect(ended?.reason).toBe('turn-ended')
     expect(ended?.lastHumanAt).toBeNull() // native sdk-cli input
+    expect(ended?.waitsOn).toBeNull()
     expect(ended?.summary).toBeTruthy()
     const processes = new Map([[id, { alive: false, observedAt: new Date().toISOString() }]])
     expect((await liveSessions({ ...options, processes }))[0]?.reason).toBe('stopped')
