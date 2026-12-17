@@ -185,7 +185,8 @@ Both `needs-you` and `idle / turn-ended` carry the known recipient in
 `waitsOn`. Filter on `state === "needs-you"` for direct asks. Group idle turn
 endings separately to show whose turn comes next. A native child names
 the parent session. For a Fleet launch, the native launch prompt records the
-operator's status destination. Older operator briefs explicitly name the sender
+operator's status destination, including when Fleet starts the SDK directly.
+Older operator briefs explicitly name the sender
 and use that operator's work directory. Claude Code also records the session UUID,
 user-assigned lane name and operator tmux pane in its native process metadata.
 A waiting lane names the operator. An operator's native session names its

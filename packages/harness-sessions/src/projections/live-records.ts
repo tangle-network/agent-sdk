@@ -129,6 +129,10 @@ function claude(f: Facts, r: Row, at: string) {
   const a = row(r.attachment)
   if (r.type === 'user' || (a.type === 'queued_command' && a.commandMode === 'prompt')) {
     const value = content(r.type === 'user' ? m.content : a.prompt)
+    // Fleet can start the SDK directly. Its first prompt identifies the
+    // supervisor even though an SDK prompt does not establish human input.
+    if (r.type === 'user' && r.entrypoint === 'sdk-cli' && !r.isMeta && !r.isCompactSummary &&
+        !f.lastHumanAt && !f.lastAgentAt && !f.child && !f.supervisor) f.supervisor = launchSupervisor(value)
     if (value.startsWith('[Request interrupted by user')) {
       f.pendingQuestions = []; f.approvals = []; enter(f, at, 'idle', 'stopped'); return
     }
