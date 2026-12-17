@@ -1,5 +1,11 @@
 # @tangle-network/harness-sessions
 
+## 1.0.27
+
+### Patch Changes
+
+- 48313ec: Read live attention state from local Claude Code and Codex sessions using `liveSessions()` or `harness-sessions live --json --since 2h`.
+
 ## 1.0.26
 
 ### Patch Changes
