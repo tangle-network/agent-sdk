@@ -1,0 +1,5 @@
+---
+"@tangle-network/harness-sessions": patch
+---
+
+Report unanswered native questions and permissions to their recipient. Completed statements return to idle. Live reads use native turn offsets and bounded parallel reads for large cold stores.
