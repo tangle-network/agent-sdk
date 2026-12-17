@@ -200,5 +200,7 @@ native log from that boundary. Timestamps carried from an earlier turn use the
 native index's event time. Missing or stale indexes fall back to JSONL.
 Small Claude workflow children replay in one forward pass when a tail probe
 finds no completion. Directory metadata reads overlap the next level of
-discovery. Large independent cold reads can use up to six local worker threads. Warm
+discovery. On macOS, the standalone live CLI defaults its libuv pool to 32
+threads for these metadata reads. An explicit `UV_THREADPOOL_SIZE` takes
+precedence. Large independent cold reads can use up to six local worker threads. Warm
 reads continue at the last complete newline.
