@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { Sandbox } from "@tangle-network/sandbox";
 import { createTangleProvider } from "./index.js";
+
+type TangleModelCredentialsOption = NonNullable<Parameters<typeof createTangleProvider>[0]["modelCredentials"]>;
 import { promptOptionsFromTurnInput } from "./tangle-prompt.js";
 
 const profile = { name: "worker", harness: "opencode" as const };
@@ -19,7 +21,10 @@ const catalog = {
 };
 
 /** Drive the maintained Sandbox SDK client and keep the create request it sends. */
-async function createRequest(providerOptions: Record<string, unknown>) {
+async function createRequest(
+  providerOptions: Record<string, unknown> | undefined,
+  { profile: created = profile, modelCredentials }: { profile?: Parameters<ReturnType<typeof createTangleProvider>["create"]>[0]["profile"]; modelCredentials?: TangleModelCredentialsOption } = {},
+) {
   const requests: { method: string; path: string; body?: unknown }[] = [];
   const json = (value: unknown) => new Response(JSON.stringify(value), { headers: { "content-type": "application/json" } });
   const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
@@ -42,8 +47,9 @@ async function createRequest(providerOptions: Record<string, unknown>) {
   try {
     const provider = createTangleProvider({
       client: new Sandbox({ baseUrl: "https://sandbox.example", apiKey: "fixture-api-key" }),
+      ...(modelCredentials === undefined ? {} : { modelCredentials }),
     });
-    await provider.create({ profile, providerOptions });
+    await provider.create({ profile: created, ...(providerOptions === undefined ? {} : { providerOptions }) });
   } finally {
     fetch.mockRestore();
   }
@@ -97,6 +103,28 @@ describe("Tangle create routing", () => {
     });
     await expect(provider.create({ profile, providerOptions: { routing } })).rejects.toThrow(/requested providerOptions.routing/);
     expect(create).not.toHaveBeenCalled();
+  });
+
+  it("sends an explicit api-key profile's resolved key reference as the create's backend.model, never a key value", async () => {
+    // A per-run Router key held in proxy custody (Disco's Router inference): the Sandbox must see the caller's own
+    // credential, or its create gate applies the Sandbox key's managed allow-list (MODEL_NOT_ALLOWED).
+    const binding = {
+      envName: "DISCO_ROUTER_FIXTURE", secretRef: { kind: "secret-ref" as const, key: "DISCO_ROUTER_FIXTURE" },
+      hosts: ["router.tangle.tools"], methods: ["POST"], paths: ["/v1/chat/completions"],
+      presentation: { type: "bearer" as const }, placeholderFormat: "opaque" as const,
+    };
+    const key = { apiKeyEnv: "DISCO_ROUTER_FIXTURE", baseUrl: "https://router.tangle.tools/v1", proxySecrets: [binding] };
+    const resolver = vi.fn(async () => key);
+    const routed = {
+      name: "router-seat", harness: "opencode" as const,
+      model: { provider: "openai", default: "gpt-6.3-astra", metadata: { credentialSource: "api-key" } },
+    };
+    const create = await createRequest(undefined, { profile: routed, modelCredentials: resolver });
+    const body = create?.body as { backend?: { model?: unknown }; proxySecrets?: unknown; secrets?: unknown };
+    expect(resolver).toHaveBeenCalledTimes(1);
+    expect(body.backend?.model).toMatchObject({ apiKeyEnv: "DISCO_ROUTER_FIXTURE", baseUrl: "https://router.tangle.tools/v1" });
+    expect(body.proxySecrets).toEqual([binding]);
+    expect(JSON.stringify(body)).not.toMatch(/sk-tan-/);
   });
 
   it("leaves per-turn routing to the SDK, which refuses it", () => {
