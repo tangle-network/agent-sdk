@@ -173,3 +173,8 @@ summary and the wait time. An async acceptance receipt keeps it pending during
 background work. A matching answer or rejection clears the request, as does
 the end of its turn. A free-form follow-up without a call ID cannot establish
 which pending question it answers.
+
+Each item includes `waitsOn`. A waiting child names its parent's item ID with
+`{ kind: 'supervisor', id }`. A waiting main session with a recorded human
+prompt returns `{ kind: 'owner' }`. Sessions with no current wait or no
+identified recipient return `null`.
