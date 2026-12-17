@@ -1,4 +1,4 @@
-import { constants } from 'node:fs'
+import { constants, type Stats } from 'node:fs'
 import { open, readdir, stat } from 'node:fs/promises'
 import { availableParallelism, homedir, hostname } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
@@ -85,10 +85,19 @@ async function claudeSupervisors(stores: readonly LiveStore[]) {
 }
 async function recentFiles(stores: readonly LiveStore[], since: number) {
   let dirs = stores.map(store => ({ store, dir: resolve(store.root), depth: 0 }))
-  const files: { store: LiveStore; path: string }[] = []
+  const inspect = (files: { store: LiveStore; path: string }[]) => mapLimit(files, LOCATE_READS, async file => {
+    try {
+      const s = await stat(file.path)
+      if (s.mtimeMs >= since) return { ...file.store, path: file.path, s }
+    } catch (error) { if (!isMissing(error)) throw error }
+    return null
+  })
+  const recent: (LogFile & { s: Stats })[] = []
+  let pending: ReturnType<typeof inspect> = Promise.resolve([])
   while (dirs.length) {
     const next: typeof dirs = []
-    await mapLimit(dirs, LOCATE_READS, async ({ store, dir, depth }) => {
+    const files: { store: LiveStore; path: string }[] = []
+    const listing = mapLimit(dirs, LOCATE_READS, async ({ store, dir, depth }) => {
       try {
         for (const e of await readdir(dir, { withFileTypes: true })) {
           const path = join(dir, e.name)
@@ -101,16 +110,17 @@ async function recentFiles(stores: readonly LiveStore[], since: number) {
         }
       } catch (error) { if (!isMissing(error)) throw error }
     })
+    // Stat the preceding level while listing this one. Advance both bounded
+    // batches together so a deep tree cannot queue unbounded filesystem work.
+    const [listed, inspected] = await Promise.allSettled([listing, pending] as const)
+    if (listed.status === 'rejected') throw listed.reason
+    if (inspected.status === 'rejected') throw inspected.reason
+    for (const file of inspected.value) if (file) recent.push(file)
+    pending = inspect(files)
     dirs = next
   }
-  const recent = await mapLimit(files, LOCATE_READS, async file => {
-    try {
-      const s = await stat(file.path)
-      if (s.mtimeMs >= since) return { ...file.store, path: file.path, s }
-    } catch (error) { if (!isMissing(error)) throw error }
-    return null
-  })
-  return recent.filter(file => file !== null)
+  for (const file of await pending) if (file) recent.push(file)
+  return recent
 }
 /** Workers own their file descriptors and SQLite handles. Each exits after a
  * cold batch and returns only the same reduced facts as the serial reader. */
