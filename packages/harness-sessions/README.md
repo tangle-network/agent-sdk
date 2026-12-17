@@ -181,7 +181,9 @@ can close a single outstanding input. A Fleet inbox read can close it when the
 delivered body answers the question. A notification alone leaves the input
 pending. A rejected input or the end of its turn closes outstanding requests.
 
-Each waiting item includes its recipient in `waitsOn`. A native child names
+Both `needs-you` and `idle / turn-ended` carry the known recipient in
+`waitsOn`. Filter on `state === "needs-you"` for direct asks. Group idle turn
+endings separately to show whose turn comes next. A native child names
 the parent session. For a Fleet launch, the native launch prompt records the
 operator's status destination. Older operator briefs explicitly name the sender
 and use that operator's work directory. Claude Code also records the session UUID,
@@ -195,5 +197,5 @@ On a cold read, a compatible Codex history index locates the most recent turn.
 The reader checks the turn ID at its recorded byte offset and replays the
 native log from that boundary. Timestamps carried from an earlier turn use the
 native index's event time. Missing or stale indexes fall back to JSONL.
-Large independent cold reads can use up to four local worker threads. Warm
+Large independent cold reads can use up to six local worker threads. Warm
 reads continue at the last complete newline.
