@@ -167,3 +167,9 @@ can supply `{ alive, observedAt, openArgv? }` from the caller's own observations
 A dead process ends an outstanding wait. Only a known live terminal has an
 open action. A completed child reports to its parent. The JSONL stores alone
 cannot establish that a process remains alive.
+
+For a Codex input tool, the active turn's oldest pending question supplies the
+summary and the wait time. An async acceptance receipt keeps it pending during
+background work. A matching answer or rejection clears the request, as does
+the end of its turn. A free-form follow-up without a call ID cannot establish
+which pending question it answers.
