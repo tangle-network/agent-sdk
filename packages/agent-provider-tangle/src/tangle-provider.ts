@@ -260,14 +260,17 @@ export function createTangleProvider(
     const defaultOptions = mapCreateInput === undefined
       ? sandboxOptionsFromCreateInput(input, options.defaultBackend, parsedWorkspace, availableStaticCredentials, subscription)
       : undefined;
+    // A subscription or an explicit api-key profile names the caller's own credential: the resolver selects its stored-secret
+    // reference, and the create carries it as backend.model, so the Sandbox runs the harness on that key, never its own.
+    const selection = (subscription || credentialSource === "api-key") && resolveModelCredentials !== undefined;
     let selectedCredentials = availableStaticCredentials;
-    if (subscription && resolveModelCredentials !== undefined) {
+    if (selection) {
       const selected = await awaitWithSignal(
         Promise.resolve(resolveModelCredentials(input)),
         input.signal,
       );
       if (selected === undefined) {
-        throw new Error("Tangle subscription modelCredentials resolver must return a selected stored-secret reference");
+        throw new Error(`Tangle ${credentialSource} modelCredentials resolver must return a selected stored-secret reference`);
       }
       selectedCredentials = captureModelCredentials(selected);
     }
@@ -276,7 +279,7 @@ export function createTangleProvider(
       throw new Error("A model send authorization requires a proxy-held model endpoint");
     }
     const mappedInput = mapCreateInput?.(input) ??
-      (subscription && resolveModelCredentials !== undefined ? sandboxOptionsFromCreateInput(
+      (selection ? sandboxOptionsFromCreateInput(
         input,
         options.defaultBackend,
         parsedWorkspace,
@@ -317,7 +320,7 @@ export function createTangleProvider(
       throw new Error("Tangle owns the retained outputSchema metadata");
     }
     if (Object.hasOwn(mappedOptions.metadata ?? {}, "modelCredentials") &&
-      (!subscription || selectedCredentials === undefined ||
+      (!(subscription || selection) || selectedCredentials === undefined ||
         canonicalCandidateDigest(mappedOptions.metadata?.modelCredentials) !== canonicalCandidateDigest(selectedCredentials))) {
       throw new Error("Tangle mapped metadata.modelCredentials must contain its selected subscription reference");
     }
