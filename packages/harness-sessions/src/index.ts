@@ -67,3 +67,4 @@ export {
   type HarnessFileBinding,
 } from './bounded-family.js'
 export { completeLinePrefix, locateDeclaredSessionFiles, readHeldSessionFile, type DeclaredSessionFile, type DeclaredSessionStore } from './declared-files.js'
+export { liveSessions, type AttentionItem, type LiveOptions, type LiveStore } from './projections/live.js'
