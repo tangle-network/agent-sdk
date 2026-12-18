@@ -1,0 +1,43 @@
+name: List Sandbox MCP in the official registry
+
+on:
+  workflow_dispatch:
+
+jobs:
+  list:
+    if: github.repository == 'tangle-network/agent-sdk' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Confirm the published package owns the registry name
+        working-directory: packages/agent-provider-tangle
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import { readFileSync } from 'node:fs';
+          const server = JSON.parse(readFileSync('server.json', 'utf8'));
+          const [pkg] = server.packages;
+          const url = new URL(encodeURIComponent(pkg.identifier) + '/' + pkg.version, 'https://registry.npmjs.org/');
+          const response = await fetch(url);
+          assert.ok(response.ok, 'npm package version is unavailable');
+          const manifest = await response.json();
+          assert.equal(manifest.mcpName, server.name);
+          assert.equal(manifest.version, server.version);
+          JS
+      - name: Verify the pinned publisher and submit the reviewed metadata
+        working-directory: packages/agent-provider-tangle
+        env:
+          PUBLISHER_VERSION: v1.8.36
+          ARCHIVE_SHA256: 3d76bc8282264915d92b5a6ca4b9936f30ab4198224934252e1ca7938b10cde4
+        run: |
+          archive="$RUNNER_TEMP/mcp-publisher.tar.gz"
+          curl -fsSL "https://github.com/modelcontextprotocol/registry/releases/download/$PUBLISHER_VERSION/mcp-publisher_linux_amd64.tar.gz" -o "$archive"
+          echo "$ARCHIVE_SHA256  $archive" | sha256sum --check
+          tar xzf "$archive" -C "$RUNNER_TEMP" mcp-publisher
+          "$RUNNER_TEMP/mcp-publisher" login github-oidc
+          "$RUNNER_TEMP/mcp-publisher" publish

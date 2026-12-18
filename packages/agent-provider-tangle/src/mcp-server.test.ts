@@ -1,8 +1,8 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import type { Sandbox } from "@tangle-network/sandbox";
+import type { Sandbox } from "sandbox-mcp-sdk";
 import { expect, it, vi } from "vitest";
-import { createSandboxMcpServer } from "../src/index.js";
+import { createSandboxMcpServer } from "./mcp-server.js";
 
 it("negotiates all six tools, refuses uncapped execution, and allows cleanup", async () => {
   const box = {

@@ -42,7 +42,9 @@
   "files": [
     "dist",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "skills",
+    "server.json"
   ],
   "scripts": {
     "build": "pnpm run clean && tsc -p tsconfig.build.json",
@@ -52,7 +54,10 @@
     "test": "vitest run src"
   },
   "dependencies": {
-    "@tangle-network/agent-interface": "^5.10.54"
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "@tangle-network/agent-interface": "^5.10.54",
+    "sandbox-mcp-sdk": "npm:@tangle-network/sandbox@1.0.1133",
+    "zod": "catalog:"
   },
   "peerDependencies": {
     "@tangle-network/sandbox": ">=1.0.913 <2.0.0"
@@ -69,5 +74,9 @@
     "@types/node": "catalog:",
     "typescript": "6.0.3",
     "vitest": "catalog:"
+  },
+  "mcpName": "io.github.tangle-network/sandbox",
+  "bin": {
+    "agent-provider-tangle": "./dist/mcp-stdio.js"
   }
 }

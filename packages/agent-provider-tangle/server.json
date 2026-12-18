@@ -6,14 +6,14 @@
   "repository": {
     "url": "https://github.com/tangle-network/agent-sdk",
     "source": "github",
-    "subfolder": "packages/sandbox-mcp"
+    "subfolder": "packages/agent-provider-tangle"
   },
-  "version": "0.1.0",
+  "version": "5.1.0",
   "packages": [
     {
       "registryType": "npm",
-      "identifier": "@tangle-network/sandbox-mcp",
-      "version": "0.1.0",
+      "identifier": "@tangle-network/agent-provider-tangle",
+      "version": "5.1.0",
       "transport": {
         "type": "stdio"
       },
