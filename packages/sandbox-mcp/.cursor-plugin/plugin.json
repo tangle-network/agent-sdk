@@ -1,0 +1,19 @@
+{
+  "name": "tangle-sandbox",
+  "displayName": "Tangle Sandbox",
+  "description": "Run untrusted code, test suites or coding agents (Claude Code, Codex, OpenCode) in an isolated cloud Linux machine instead of the user's computer. Each sandbox has a hard USD spending cap.",
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json",
+  "variables": {
+    "type": "object",
+    "properties": {
+      "TANGLE_API_KEY": {
+        "type": "string",
+        "title": "Tangle API key"
+      }
+    },
+    "required": [
+      "TANGLE_API_KEY"
+    ]
+  }
+}

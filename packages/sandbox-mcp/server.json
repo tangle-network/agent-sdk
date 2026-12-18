@@ -1,0 +1,30 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.tangle-network/sandbox",
+  "title": "Tangle Sandbox",
+  "description": "Run untrusted code, test suites or coding agents in an isolated cloud Linux machine with a USD cap.",
+  "repository": {
+    "url": "https://github.com/tangle-network/agent-sdk",
+    "source": "github",
+    "subfolder": "packages/sandbox-mcp"
+  },
+  "version": "0.1.0",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "@tangle-network/sandbox-mcp",
+      "version": "0.1.0",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "TANGLE_API_KEY",
+          "description": "API key for a funded Tangle account",
+          "isRequired": true,
+          "isSecret": true
+        }
+      ]
+    }
+  ]
+}

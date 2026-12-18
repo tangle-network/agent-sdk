@@ -1,0 +1,13 @@
+{
+  "name": "tangle-network",
+  "owner": {
+    "name": "Tangle Network"
+  },
+  "plugins": [
+    {
+      "name": "tangle-sandbox",
+      "source": "./packages/sandbox-mcp",
+      "description": "Run untrusted code, test suites or coding agents (Claude Code, Codex, OpenCode) in an isolated cloud Linux machine instead of the user's computer. Each sandbox has a hard USD spending cap."
+    }
+  ]
+}
