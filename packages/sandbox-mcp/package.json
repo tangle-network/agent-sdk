@@ -1,6 +1,6 @@
 {
   "name": "@tangle-network/sandbox-mcp",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "type": "module",
   "description": "MCP tools for running commands and coding agents in spend-capped Tangle sandboxes",
   "license": "MIT",
