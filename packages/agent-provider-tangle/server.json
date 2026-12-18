@@ -1,19 +1,19 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.tangle-network/sandbox",
-  "title": "Tangle Sandbox",
-  "description": "Run untrusted code, test suites or coding agents in an isolated cloud Linux machine with a USD cap.",
+  "title": "Tangle Sandbox for Code Execution",
+  "description": "Run untrusted code, test suites or coding agents in a Linux sandbox with a hard USD spending cap.",
   "repository": {
     "url": "https://github.com/tangle-network/agent-sdk",
     "source": "github",
     "subfolder": "packages/agent-provider-tangle"
   },
-  "version": "5.0.41",
+  "version": "5.0.42",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "@tangle-network/agent-provider-tangle",
-      "version": "5.0.41",
+      "version": "5.0.42",
       "transport": {
         "type": "stdio"
       },
