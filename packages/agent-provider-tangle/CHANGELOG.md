@@ -1,5 +1,11 @@
 # @tangle-network/agent-provider-tangle
 
+## 5.0.42
+
+### Patch Changes
+
+- 6ff8c54: Clarify the sandbox code execution task and lifetime spending cap in the MCP registry listing.
+
 ## 5.0.41
 
 ### Patch Changes
