@@ -1,7 +1,9 @@
+import { createRequire } from "node:module";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { SandboxError, type Sandbox } from "@tangle-network/sandbox";
+import { SandboxError, type Sandbox } from "sandbox-mcp-sdk";
 import { z } from "zod";
 
+const manifest = createRequire(import.meta.url)("../package.json") as { name: string; version: string };
 const source = "@tangle-network/sandbox-mcp";
 const maxSpendUsd = z.number().positive().describe("Lifetime USD ceiling for this sandbox's compute and Tangle Router calls.");
 const sandboxId = z.string().min(1);
@@ -13,7 +15,7 @@ function result(value: unknown, isError = false) {
 }
 
 export function createSandboxMcpServer(client: Pick<Sandbox, "create" | "get">) {
-  const server = new McpServer({ name: source, version: "0.1.0" });
+  const server = new McpServer({ name: manifest.name, version: manifest.version });
 
   async function getOwned(id: string) {
     const box = await client.get(id);

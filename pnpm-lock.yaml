@@ -400,9 +400,18 @@ importers:
 
   packages/agent-provider-tangle:
     dependencies:
+      '@modelcontextprotocol/sdk':
+        specifier: 1.32.2
+        version: 1.32.2(zod@4.6.7)
       '@tangle-network/agent-interface':
         specifier: workspace:*
         version: link:../agent-interface
+      sandbox-mcp-sdk:
+        specifier: npm:@tangle-network/sandbox@1.0.1133
+        version: '@tangle-network/sandbox@1.0.1133(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))'
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
     devDependencies:
       '@tangle-network/agent-provider-testkit':
         specifier: workspace:*
@@ -465,28 +474,6 @@ importers:
       '@tangle-network/agent-trace-contract':
         specifier: ^2.2.0
         version: link:../agent-trace-contract
-    devDependencies:
-      '@types/node':
-        specifier: 'catalog:'
-        version: 26.6.5
-      typescript:
-        specifier: 6.0.3
-        version: 6.0.3
-      vitest:
-        specifier: 'catalog:'
-        version: 5.0.5(@opentelemetry/api@1.10.0)(@types/node@26.6.5)(vite@8.4.4(@types/node@26.6.5)(yaml@2.9.1))
-
-  packages/sandbox-mcp:
-    dependencies:
-      '@modelcontextprotocol/sdk':
-        specifier: 1.32.2
-        version: 1.32.2(zod@4.6.7)
-      '@tangle-network/sandbox':
-        specifier: 1.0.1133
-        version: 1.0.1133(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))
-      zod:
-        specifier: 4.6.7
-        version: 4.6.7
     devDependencies:
       '@types/node':
         specifier: 'catalog:'
