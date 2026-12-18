@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "tangle-sandbox": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "@tangle-network/sandbox-mcp@0.1.0"
+      ],
+      "env": {
+        "TANGLE_API_KEY": "${TANGLE_API_KEY}"
+      }
+    }
+  }
+}
