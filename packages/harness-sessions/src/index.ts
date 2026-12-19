@@ -25,8 +25,10 @@ export type {
   TokenUsage,
 } from './schema.js'
 export { HARNESS_SESSION_SCHEMA } from './schema.js'
-export { CLAUDE_CODE_STORES, CODEX_HOME_RULE, CODEX_STORES, EVIDENCE, KIMI_STORES, SESSION_FORMAT_IDS, STORES, assertStoreRoot, isCodexHome, storeGlob, withinPath } from './catalog.js'
+export { CLAUDE_CODE_STORES, CODEX_HOME_RULE, CODEX_STORES, EVIDENCE, KIMI_STORES, SESSION_FORMAT_IDS, STORE_USAGE, STORES, assertStoreRoot, isCodexHome, storeGlob, withinPath } from './catalog.js'
 export { codexHomes } from './stores.js'
+export { USAGE_ROWS, type UsageAccounting, type UsageRow, type UsageRowKey, type UsageStore, type UsageWire } from './usage/usage-row.js'
+export { decodeUsage, usageState, UsageDecodeError, type HarnessUsage, type UsageState } from './usage/decode-usage.js'
 export { knownHarnesses, listReaders, maybeReaderFor, readerFor, readerForFormat } from './registry.js'
 export { isNativeStoreDatabase, nativeStoreSessions } from './native-store.js'
 export { claudeCodeReader, claudeCodeRefForFile } from './formats/claude-code.js'
