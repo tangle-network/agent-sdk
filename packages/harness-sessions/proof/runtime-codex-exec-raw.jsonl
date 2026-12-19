@@ -1,0 +1,3 @@
+{"type": "thread.started", "thread_id": "01a04f34-0a5a-7570-ac19-e82ddc66cafa", "sandboxId": "sandbox-809aee006429"}
+{"type": "turn.started", "sandboxId": "sandbox-809aee006429"}
+{"type": "turn.completed", "usage": {"input_tokens": 15575, "cached_input_tokens": 11008, "cache_write_input_tokens": 0, "output_tokens": 5, "reasoning_output_tokens": 0}, "sandboxId": "sandbox-809aee006429"}
