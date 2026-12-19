@@ -1,5 +1,11 @@
 # @tangle-network/harness-sessions
 
+## 1.0.34
+
+### Patch Changes
+
+- 86e2cf3: `HarnessSession` and `SessionSummary` carry `tally`: what the session's own records counted, in the harness's terms. `records` keys each native record or content block by kind (Claude `record:<type>` and `content:<block>`, Kimi `role:`, `message:` and `content:`, OpenCode `role:`, `finish:`, `part:` and `part:tool:<status>`, Codex `record:`, `event_msg:`, `response_item:` and `item:`), so a consumer reproduces a per-record count exactly; `turns` (started, completed, aborted), `compactions`, `patches` (attempts, succeeded, failed) and `backgroundFailures` (a Kimi task notification that timed out or exited nonzero) come from the same records.
+
 ## 1.0.33
 
 ### Patch Changes
