@@ -1,4 +1,5 @@
 import type { NativeSessionStore, SessionEvidenceSources, SessionFormatId } from './schema.js'
+import { USAGE_ROWS, type UsageRow } from './usage/usage-row.js'
 
 export const SESSION_FORMAT_IDS = [
   'claude-code.projects-jsonl',
@@ -96,6 +97,32 @@ export const EVIDENCE = {
   'nanoclaw.session-sqlite': { servedModel: 'none', usage: 'per-response', endingError: 'none' },
   'sandbox.events': { servedModel: 'none', usage: 'per-response', endingError: 'none' },
 } as const satisfies Record<SessionFormatId, SessionEvidenceSources>
+
+/**
+ * The usage row each store's records are decoded with (`decodeUsage`), or null where no normaliser reads that
+ * store yet. Usage kept outside a transcript (DeepSeek Harness's projection cache, nanocode's trace export)
+ * is declared on its row's `store` in usage-row.ts.
+ */
+export const STORE_USAGE = {
+  'claude-code.projects-jsonl': USAGE_ROWS['claude-projects-jsonl'],
+  'codex.rollout-jsonl': USAGE_ROWS['codex-rollout-jsonl'],
+  'opencode.sqlite': USAGE_ROWS['opencode-store'],
+  'opencode.session-export': USAGE_ROWS['opencode-store'],
+  'pi.session-jsonl': null,
+  'kimi.session-dir': null,
+  'factory.session-jsonl': null,
+  'gemini.chat-json': null,
+  'amp.thread-json': null,
+  'forge.sqlite': null,
+  'hermes.state-sqlite': null,
+  'prime.session-jsonl': null,
+  'openclaw.session-jsonl': null,
+  'nanocode.session-jsonl': null,
+  'exo.thread-dir': null,
+  'grok.acp-session-dir': null,
+  'nanoclaw.session-sqlite': null,
+  'sandbox.events': null,
+} as const satisfies Record<SessionFormatId, UsageRow | null>
 
 export const CODEX_HOME_RULE = {
   siblings: /^\.codex(?:-.+)?$/u,
