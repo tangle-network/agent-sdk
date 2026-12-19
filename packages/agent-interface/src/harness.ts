@@ -26,6 +26,10 @@ export const harnessTypeSchema = z.enum([
   "exo",
   "acp",
   "cli-base",
+  "github-copilot",
+  "qwen-code",
+  "deepseek-harness",
+  "goose",
 ]);
 
 /** One declaration owns runtime validation and the compile-time vocabulary. */
@@ -65,6 +69,10 @@ const HARNESS_DISPLAY_NAMES: Readonly<Record<RecordedHarnessType, string>> = Obj
   exo: "Exo",
   acp: "ACP",
   "cli-base": "CLI base",
+  "github-copilot": "GitHub Copilot CLI",
+  "qwen-code": "Qwen Code",
+  "deepseek-harness": "DeepSeek Harness",
+  goose: "goose",
   forge: "Forge",
 });
 
