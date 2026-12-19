@@ -3,6 +3,7 @@ import { createFold as claudeCodeFold } from './formats/claude-code.js'
 import { createFold as codexFold } from './formats/codex.js'
 import type { SessionFold } from './formats/fold.js'
 import { createFold as kimiFold } from './formats/kimi.js'
+import { createFold as opencodeFold } from './formats/opencode.js'
 import { createFold as factoryFold } from './formats/factory.js'
 import { nanocodeFold, nanocodeRevision } from './formats/nanocode.js'
 import { foldExoInput } from './formats/exo.js'
@@ -28,6 +29,7 @@ const FOLDS: Record<string, CreateFold> = {
   nanocode: nanocodeFold,
   pi: piFold,
   'kimi-code': kimiFold,
+  opencode: opencodeFold,
   'factory-droids': (ref, mode, stats) => factoryFold(ref, mode, stats),
   prime: (ref, mode, stats) => piFold(ref, mode, stats, 'prime', 'prime.session-jsonl'),
 }

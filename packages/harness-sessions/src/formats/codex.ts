@@ -113,6 +113,15 @@ function outputOf(output: unknown, tool: { name: string; input: string }): { out
 
 const MODEL_OUTPUT = new Set(['message', 'reasoning'])
 
+/** `codex exec --json` tool items, named as the same calls are in a rollout so one session reads one vocabulary. */
+const EXEC_TOOLS: Record<string, { name(item: Record<string, unknown>): string; input(item: Record<string, unknown>): unknown }> = {
+  command_execution: { name: () => 'exec_command', input: (item) => ({ cmd: item.command ?? null }) },
+  file_change: { name: () => 'apply_patch', input: (item) => ({ changes: item.changes ?? null }) },
+  mcp_tool_call: { name: (item) => `mcp__${str(item.server) ?? 'unknown'}__${str(item.tool) ?? 'unknown'}`, input: (item) => item.arguments ?? null },
+  web_search: { name: () => 'web_search', input: (item) => ({ query: item.query ?? null }) },
+  collab_tool_call: { name: (item) => str(item.tool) ?? 'collab_tool_call', input: (item) => item.arguments ?? item.prompt ?? null },
+}
+
 export function createFold(ref: SessionRef, mode: BuildMode, stats: SourceStats): SessionFold {
   const builder = new SessionBuilder(HARNESS, FORMAT, EVIDENCE[FORMAT].servedModel, mode, ref.nativeSessionId, ref.parentNativeSessionId)
   let provider: string | null = null
@@ -132,6 +141,8 @@ export function createFold(ref: SessionRef, mode: BuildMode, stats: SourceStats)
   let inheritedRecords = 0
   const foreignThreads = new Set<string>()
   const tools = new Map<string, { name: string; input: string }>()
+  // `codex exec --json` reports a turn's end itself; a rollout leaves it to inferEnding.
+  let execTurn: { status: 'completed' | 'failed'; at: string | null } | null = null
 
   const openCall = (at: string | null): ModelCall => {
     if (open) return open
@@ -147,6 +158,35 @@ export function createFold(ref: SessionRef, mode: BuildMode, stats: SourceStats)
     } else {
       builder.appendParts(openMessage, parts)
     }
+  }
+
+  /** One `codex exec --json` item. Tools take the names the same call has in a rollout. */
+  const execItem = (event: string, item: Record<string, unknown>, at: string | null): void => {
+    const type = str(item.type)
+    const id = str(item.id) ?? `${builder.nativeSessionId}:item:${stats.line}`
+    if (type === 'agent_message' || type === 'reasoning') {
+      if (event !== 'item.completed') return
+      const text = str(item.text) ?? ''
+      assistantMessage(at, openCall(at), [type === 'agent_message' ? { type: 'text', text } : { type: 'reasoning', text, redacted: false }])
+      return
+    }
+    const tool = type === null ? undefined : EXEC_TOOLS[type]
+    if (tool === undefined) return
+    if (!tools.has(id)) {
+      const name = tool.name(item)
+      const call = openCall(at)
+      assistantMessage(at, call, [{ type: 'tool-call', toolCallId: id }])
+      tools.set(id, { name, input: '' })
+      builder.toolCall({ id, name, input: tool.input(item), inputText: null, at, messageId: openMessage! })
+    }
+    if (event !== 'item.completed') return
+    open = null
+    const exitCode = count(item.exit_code)
+    const failed = item.status === 'failed' || item.status === 'declined' || isRecord(item.error) || (exitCode !== null && exitCode !== 0)
+    const output = str(item.aggregated_output)
+    const resultId = `${id}:output`
+    builder.message({ id: resultId, role: 'tool', actor: 'tool-result', at, modelCallId: null, parts: [{ type: 'tool-result', toolCallId: id }] })
+    builder.toolResult(id, { output: item.aggregated_output ?? item.result ?? item.error ?? null, text: output, isError: failed, ...(exitCode === null ? {} : { exitCode }), at, messageId: resultId })
   }
 
   const observe = (record: Record<string, unknown>): void => {
@@ -285,6 +325,35 @@ export function createFold(ref: SessionRef, mode: BuildMode, stats: SourceStats)
         }
         break
       }
+      case 'thread.started': {
+        const id = str(record.thread_id)
+        if (id && !sawMeta && id !== builder.nativeSessionId) builder.nativeSessionId = id
+        break
+      }
+      case 'turn.started':
+        open = null
+        execTurn = null
+        break
+      case 'item.started':
+      case 'item.updated':
+      case 'item.completed':
+        if (isRecord(record.item)) execItem(String(record.type), record.item, at)
+        break
+      case 'turn.completed': {
+        const usage = usageOf(record.usage)
+        if (usage !== null) openCall(at).usage = usage
+        open = null
+        execTurn = { status: 'completed', at }
+        break
+      }
+      case 'turn.failed':
+      case 'error': {
+        const failure = isRecord(record.error) ? record.error : record
+        openCall(at).error = sessionError(String(record.type), str(failure.message) ?? 'error', at, httpStatusOf(failure))
+        open = null
+        execTurn = { status: 'failed', at }
+        break
+      }
       default:
         break
     }
@@ -300,6 +369,7 @@ export function createFold(ref: SessionRef, mode: BuildMode, stats: SourceStats)
     if (total !== null) builder.setSessionUsage(total)
     const last = builder.modelCalls[builder.modelCalls.length - 1]
     builder.inferEnding(aborted && !last?.error ? { at: aborted.at, error: sessionError('turn_aborted', aborted.reason, aborted.at, null) } : undefined)
+    if (execTurn?.status === 'completed' && builder.endingStatus !== 'error') builder.end({ status: 'completed', error: null, at: execTurn.at })
     return builder
   }
   return { builder, observe, finish }
