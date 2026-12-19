@@ -1,4 +1,4 @@
-import { foldedReader } from './fold.js'
+import { foldedReader, type SessionFold } from './fold.js'
 import { toolPartResult } from './tool-part.js'
 import { isRecord } from '@tangle-network/agent-core'
 import { createHash } from 'node:crypto'
@@ -10,7 +10,7 @@ import { BOUND_HARNESS_SESSION_READ_LIMITS } from '../bounded-family.js'
 import { SessionBuilder, count, isoTime, sessionError, str, usageOrNull, type BuildMode } from '../builder.js'
 import { readHeldSessionFile } from '../declared-files.js'
 import type { HarnessSession, HarnessSessionReader, LocateOptions, ModelCall, Part, ReadOptions, SessionError, SessionRef, TokenUsage } from '../schema.js'
-import { isMissing, sqliteStoreFiles, withSqlite } from '../source.js'
+import { isMissing, sqliteStoreFiles, withSqlite, type SourceStats } from '../source.js'
 import { EVIDENCE, STORES, mtimeMs, withinPath } from '../stores.js'
 
 const FORMAT = 'opencode.sqlite' as const
@@ -270,6 +270,72 @@ function foldSessionExport(text: string, options: { nativeSessionId: string; lab
   foldRows(label, { id, parent_id: parent, directory, time_created: created, time_updated: updated }, messages,
     (message) => parts.get(message)!, [], builder, { sha256: `sha256:${createHash('sha256').update(text).digest('hex')}`, bytes: Buffer.byteLength(text) })
   return builder
+}
+
+/**
+ * Fold an OpenCode record stream: `opencode run --format json` lines (`{type, sessionID, part}`), exported
+ * messages (`{info, parts}`), and bare message and part records. Each update of a part replaces the
+ * earlier one; a part whose message was never recorded belongs to an assistant message of that id.
+ */
+export function createFold(ref: SessionRef, mode: BuildMode, stats: SourceStats): SessionFold {
+  const builder = new SessionBuilder(HARNESS, FORMAT, EVIDENCE[FORMAT].servedModel, mode, ref.nativeSessionId, ref.parentNativeSessionId)
+  const messages = new Map<string, Row>()
+  const parts = new Map<string, Map<string, Row>>()
+  let sessionId: string | null = null
+  let directory: string | null = null
+  let firstAt: number | null = null
+  let streamError: SessionError | null = null
+
+  const addMessage = (data: Record<string, unknown>): void => {
+    const id = str(data.id)
+    if (id === null) return
+    const time = isRecord(data.time) ? count(data.time.created) : null
+    const path = isRecord(data.path) ? data.path : {}
+    directory ??= str(path.cwd)
+    messages.set(id, { id, time_created: time ?? messages.get(id)?.time_created ?? null, data })
+  }
+  const addPart = (part: Record<string, unknown>, at: number | null): void => {
+    const messageId = str(part.messageID)
+    if (messageId === null || typeof part.type !== 'string') return
+    if (!messages.has(messageId)) messages.set(messageId, { id: messageId, time_created: at, data: { id: messageId, role: 'assistant' } })
+    const list = parts.get(messageId) ?? new Map<string, Row>()
+    const id = str(part.id) ?? `${messageId}:part:${list.size}`
+    list.set(id, { id, time_created: at, data: part })
+    parts.set(messageId, list)
+  }
+
+  const observe = (record: Record<string, unknown>): void => {
+    sessionId ??= str(record.sessionID) ?? (isRecord(record.info) ? str(record.info.sessionID) : null)
+    const at = count(record.timestamp)
+    if (firstAt === null && at !== null) firstAt = at
+    if (record.type === 'error') {
+      streamError = errorOf(record.error, isoTime(at)) ?? sessionError('error', 'error', isoTime(at))
+    } else if (isRecord(record.part)) {
+      addPart(record.part, at)
+    } else if (isRecord(record.info) && Array.isArray(record.parts)) {
+      addMessage(record.info)
+      for (const part of record.parts) if (isRecord(part)) addPart(part, null)
+    } else if ((record.role === 'user' || record.role === 'assistant') && typeof record.id === 'string') {
+      addMessage(record)
+    } else if (typeof record.messageID === 'string') {
+      addPart(record, null)
+    }
+  }
+
+  const finish = (): SessionBuilder => {
+    if (sessionId !== null) builder.nativeSessionId = sessionId
+    const created = firstAt ?? 0
+    foldRows(stats.path, { id: builder.nativeSessionId, parent_id: ref.parentNativeSessionId, directory: directory ?? '', time_created: created, time_updated: created },
+      messages.values(), (id) => parts.get(id)?.values() ?? [], [], builder, { sha256: stats.sha256, bytes: stats.bytes })
+    if (directory === null) builder.cwd = null
+    const error = streamError as SessionError | null
+    if (error !== null) {
+      builder.modelCall({ id: `${builder.nativeSessionId}:error`, at: error.at, provider: null, servedModel: null, requestedModel: null, usage: null, costUsd: null, stopReason: null, error })
+      builder.inferEnding()
+    }
+    return builder
+  }
+  return { builder, observe, finish }
 }
 
 async function fold(ref: SessionRef, mode: BuildMode, options: ReadOptions): Promise<SessionBuilder> {
