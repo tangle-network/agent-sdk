@@ -17,6 +17,8 @@ import type {
 import type {
   AgentProfile,
   AgentExactRunControlRef,
+  AgentTurnFailure,
+  HarnessType,
   InputPart,
 } from "@tangle-network/agent-interface";
 import {
@@ -286,7 +288,64 @@ export type SandboxBackendFieldCoverage = Exhaustive<
   | FieldDifference<SandboxAuthFile, typeof SANDBOX_AUTH_FILE_FIELD_LIST>
 >;
 
-type SandboxPromptBackend = Omit<NonNullable<PromptOptions["backend"]>, "profile"> & { profile?: AgentProfile };
+/** Harness ids the Sandbox SDK's backend profile can name. */
+type SandboxProfileHarness = NonNullable<NonNullable<BackendConfig["profile"]>["harness"]>;
+
+// The SDK exports no runtime list of profile harnesses, so this one is checked against its
+// type in both directions: an id the SDK adds or drops fails the build instead of drifting.
+const SANDBOX_PROFILE_HARNESS_LIST = [
+  "claude-code", "nanoclaw", "codex", "opencode", "kimi-code", "pi", "prime", "gemini", "hermes",
+  "openclaw", "amp", "factory-droids", "cursor", "grok", "nanocode", "exo", "acp", "cli-base",
+] as const satisfies readonly SandboxProfileHarness[];
+
+export type SandboxProfileHarnessCoverage = Exhaustive<
+  Exclude<SandboxProfileHarness, (typeof SANDBOX_PROFILE_HARNESS_LIST)[number]>
+>;
+
+const SANDBOX_PROFILE_HARNESSES: ReadonlySet<HarnessType> = new Set<HarnessType>(SANDBOX_PROFILE_HARNESS_LIST);
+
+type AgentProfileSeat = NonNullable<AgentProfile["seats"]>[number];
+
+/** A profile whose every named harness, its own and each seat's, is one the Sandbox can host. */
+type SandboxProfile = Omit<AgentProfile, "harness" | "seats"> & {
+  harness?: SandboxProfileHarness;
+  seats?: (Omit<AgentProfileSeat, "harness"> & { harness: SandboxProfileHarness })[];
+};
+
+/** Refused before the profile reaches the Sandbox: the Sandbox does not run this harness. */
+export class TangleHarnessNotHostableError extends Error {
+  readonly code = "harness_not_hostable";
+  readonly failure: AgentTurnFailure = { kind: "caller", code: this.code };
+  readonly harness: HarnessType;
+
+  constructor(harness: HarnessType) {
+    super(`Tangle harness ${harness} is not hostable in the Sandbox`);
+    this.name = "TangleHarnessNotHostableError";
+    this.harness = harness;
+  }
+}
+
+function isSandboxProfileHarness(harness: HarnessType): harness is SandboxProfileHarness {
+  return SANDBOX_PROFILE_HARNESSES.has(harness);
+}
+
+function sandboxHostableHarness(harness: HarnessType): SandboxProfileHarness {
+  if (!isSandboxProfileHarness(harness)) throw new TangleHarnessNotHostableError(harness);
+  return harness;
+}
+
+function sandboxHostableProfile(profile: AgentProfile): SandboxProfile {
+  const { harness, seats, ...rest } = profile;
+  return {
+    ...rest,
+    ...(harness === undefined ? {} : { harness: sandboxHostableHarness(harness) }),
+    ...(seats === undefined
+      ? {}
+      : { seats: seats.map((seat) => ({ ...seat, harness: sandboxHostableHarness(seat.harness) })) }),
+  };
+}
+
+type SandboxPromptBackend = Omit<NonNullable<PromptOptions["backend"]>, "profile"> & { profile?: SandboxProfile };
 
 /** Validate the exact per-turn backend projection. */
 export function backendFromTurnProviderOptions(
@@ -330,7 +389,7 @@ function sandboxPromptBackend(value: unknown): SandboxPromptBackend {
     // The profile schema owns payload and security policy.
     ...(present.profile === undefined
       ? {}
-      : { profile: agentProfileSchema.parse(present.profile) }),
+      : { profile: sandboxHostableProfile(agentProfileSchema.parse(present.profile)) }),
     ...(present.model === undefined
       ? {}
       : { model: sandboxPromptBackendModel(present.model) }),
