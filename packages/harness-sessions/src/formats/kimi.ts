@@ -18,6 +18,29 @@ function scopedAgent(root: string, agent: string): string {
   return agent === 'main' ? root : `${root}/${agent}`
 }
 
+/**
+ * Tally keys for every record: `role:<role>` for a record with a role (`user`, `assistant`, `_usage`),
+ * `message:<type>` for each wire message, `content:<type>` for a `ContentPart` (`think`, `text`), and
+ * `ToolResult:error` for a result whose `return_value.is_error` is true. Turns: `TurnBegin` and
+ * `turn.prompt` start one, `TurnEnd` and `turn.ended` complete one, `StepInterrupted` and `prompt.aborted`
+ * abort one. A task `Notification` that timed out or exited nonzero is a background failure.
+ */
+function tallyKimiRecord(builder: SessionBuilder, record: Record<string, unknown>, type: string | null, payload: Record<string, unknown>): void {
+  if (typeof record.role === 'string') builder.tallyRecord(`role:${record.role}`)
+  if (type === null) return
+  builder.tallyRecord(`message:${type}`)
+  if (type === 'ContentPart' && typeof payload.type === 'string') builder.tallyRecord(`content:${payload.type}`)
+  if (type === 'ToolResult' && isRecord(payload.return_value) && payload.return_value.is_error === true) builder.tallyRecord('ToolResult:error')
+  if (type === 'TurnBegin' || type === 'turn.prompt') builder.turn('started')
+  else if (type === 'TurnEnd' || type === 'turn.ended') builder.turn('completed')
+  else if (type === 'StepInterrupted' || type === 'prompt.aborted') builder.turn('aborted')
+  if (type === 'Notification') {
+    const notice = isRecord(payload.payload) ? payload.payload : {}
+    const exitCode = count(notice.exit_code)
+    if (notice.timed_out === true || (exitCode !== null && exitCode !== 0)) builder.backgroundFailure()
+  }
+}
+
 function sessionIdentity(path: string): { id: string; parent: string | null; root: string | null } {
   const directory = dirname(path)
   const container = dirname(directory)
@@ -100,6 +123,7 @@ export function createFold(ref: SessionRef, mode: BuildMode, stats: SourceStats)
     const payload = outer === 'context.append_loop_event' && isRecord(record.event) ? record.event : outer ? record : isRecord(message.payload) ? message.payload : {}
     const type = outer === 'context.append_loop_event' ? str(payload.type) : outer ?? str(message.type)
     const at = builder.seen(record.time ?? record.timestamp ?? record.created_at)
+    tallyKimiRecord(builder, record, type, payload)
     if (type !== 'ToolCallPart') flushToolArguments()
     switch (type) {
       case 'profile.bind':

@@ -31,6 +31,24 @@ function firstText(parts: Part[]): string {
 
 const INTERRUPTED = /^\[Request interrupted by user/u
 
+/**
+ * Tally keys for every record as written, sidechain and repeated records included: `record:<type>`
+ * (`user`, `assistant`, `pr-link`, `file-history-snapshot`, ...), `content:<block type>` for each block of
+ * `message.content`, and `content:tool_result:error` for a block with `is_error: true`. A
+ * `compact_boundary` system record counts as a compaction.
+ */
+function tallyClaudeRecord(builder: SessionBuilder, record: Record<string, unknown>): void {
+  builder.tallyRecord(`record:${typeof record.type === 'string' ? record.type : 'unknown'}`)
+  if (record.type === 'system' && record.subtype === 'compact_boundary') builder.compaction()
+  const message = isRecord(record.message) ? record.message : null
+  if (!message || !Array.isArray(message.content)) return
+  for (const block of message.content) {
+    if (!isRecord(block) || typeof block.type !== 'string') continue
+    builder.tallyRecord(`content:${block.type}`)
+    if (block.type === 'tool_result' && block.is_error === true) builder.tallyRecord('content:tool_result:error')
+  }
+}
+
 export function createFold(ref: SessionRef, mode: BuildMode, stats: SourceStats): SessionFold {
   const subagent = ref.parentNativeSessionId !== null
   const builder = new SessionBuilder(HARNESS, FORMAT, EVIDENCE[FORMAT].servedModel, mode, ref.nativeSessionId, ref.parentNativeSessionId)
@@ -42,6 +60,7 @@ export function createFold(ref: SessionRef, mode: BuildMode, stats: SourceStats)
   const seenUuids = new Set<string>()
 
   const observe = (record: Record<string, unknown>): void => {
+    tallyClaudeRecord(builder, record)
     if (!subagent && record.isSidechain === true) {
       sidechainSkipped += 1
       return

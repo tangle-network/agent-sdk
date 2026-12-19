@@ -3,6 +3,7 @@ import type {
   HarnessSession,
   ModelCall,
   NativeTurnReceipt,
+  SessionTally,
   Part,
   SessionEnding,
   SessionError,
@@ -100,6 +101,7 @@ export class SessionBuilder {
   private replies = 0
   readonly modelCalls: ModelCall[] = []
   private readonly turnReceipts: NativeTurnReceipt[] = []
+  private readonly tallied: SessionTally = { records: {}, turns: { started: 0, completed: 0, aborted: 0 }, compactions: 0, patches: { attempts: 0, succeeded: 0, failed: 0 }, backgroundFailures: 0 }
   private readonly modelCallById = new Map<string, ModelCall>()
   private readonly toolDefinitionSnapshots: SessionToolDefinitionSnapshot[] = []
   private readonly children: HarnessSession['children'] = []
@@ -272,6 +274,29 @@ export class SessionBuilder {
     if (fork.createdAt) this.startedAt = fork.createdAt
   }
 
+  /** Count one native record or content block of `kind` (see SessionTally). */
+  tallyRecord(kind: string): void {
+    this.tallied.records[kind] = (this.tallied.records[kind] ?? 0) + 1
+  }
+
+  turn(phase: keyof SessionTally['turns']): void {
+    this.tallied.turns[phase] += 1
+  }
+
+  compaction(): void {
+    this.tallied.compactions += 1
+  }
+
+  /** One patch the harness applied; `null` when the record does not say whether it succeeded. */
+  patch(outcome: 'succeeded' | 'failed' | null): void {
+    this.tallied.patches.attempts += 1
+    if (outcome !== null) this.tallied.patches[outcome] += 1
+  }
+
+  backgroundFailure(): void {
+    this.tallied.backgroundFailures += 1
+  }
+
   end(ending: SessionEnding): void {
     this.ending = ending
   }
@@ -343,6 +368,7 @@ export class SessionBuilder {
       usage: this.usage(),
       ending: this.ending,
       ...(this.turnReceipts.length ? { turnReceipts: this.turnReceipts } : {}),
+      tally: this.tallied,
       ...(this.forkProvenance ? { fork: this.forkProvenance } : {}),
       children: this.children,
       integrity: {
@@ -370,6 +396,7 @@ export class SessionBuilder {
       usage: this.usage(),
       ending: this.ending,
       ...(this.turnReceipts.length ? { turnReceipts: this.turnReceipts } : {}),
+      tally: this.tallied,
       ...(this.forkProvenance ? { fork: this.forkProvenance } : {}),
       unparsedRecords: this.unparsed,
       bytes: this.sources.reduce((sum, s) => sum + s.bytes, 0),
