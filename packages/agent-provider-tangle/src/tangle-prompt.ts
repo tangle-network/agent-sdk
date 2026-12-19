@@ -302,7 +302,7 @@ export type SandboxProfileHarnessCoverage = Exhaustive<
   Exclude<SandboxProfileHarness, (typeof SANDBOX_PROFILE_HARNESS_LIST)[number]>
 >;
 
-const SANDBOX_PROFILE_HARNESSES: ReadonlySet<string> = new Set(SANDBOX_PROFILE_HARNESS_LIST);
+const SANDBOX_PROFILE_HARNESSES: ReadonlySet<HarnessType> = new Set<HarnessType>(SANDBOX_PROFILE_HARNESS_LIST);
 
 type AgentProfileSeat = NonNullable<AgentProfile["seats"]>[number];
 
@@ -325,13 +325,24 @@ export class TangleHarnessNotHostableError extends Error {
   }
 }
 
+function isSandboxProfileHarness(harness: HarnessType): harness is SandboxProfileHarness {
+  return SANDBOX_PROFILE_HARNESSES.has(harness);
+}
+
+function sandboxHostableHarness(harness: HarnessType): SandboxProfileHarness {
+  if (!isSandboxProfileHarness(harness)) throw new TangleHarnessNotHostableError(harness);
+  return harness;
+}
+
 function sandboxHostableProfile(profile: AgentProfile): SandboxProfile {
-  for (const harness of [profile.harness, ...(profile.seats ?? []).map((seat) => seat.harness)]) {
-    if (harness !== undefined && !SANDBOX_PROFILE_HARNESSES.has(harness)) {
-      throw new TangleHarnessNotHostableError(harness);
-    }
-  }
-  return profile as SandboxProfile;
+  const { harness, seats, ...rest } = profile;
+  return {
+    ...rest,
+    ...(harness === undefined ? {} : { harness: sandboxHostableHarness(harness) }),
+    ...(seats === undefined
+      ? {}
+      : { seats: seats.map((seat) => ({ ...seat, harness: sandboxHostableHarness(seat.harness) })) }),
+  };
 }
 
 type SandboxPromptBackend = Omit<NonNullable<PromptOptions["backend"]>, "profile"> & { profile?: SandboxProfile };
