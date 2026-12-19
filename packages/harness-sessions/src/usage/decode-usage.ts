@@ -18,6 +18,22 @@ export interface HarnessUsage {
 /** A record is its harness's usage carrier and its numbers cannot be read or contradict each other. */
 export class UsageDecodeError extends Error {
   override name = 'UsageDecodeError'
+  /** The message without the wire prefix, so a caller can name the record in its own words. */
+  readonly detail: string
+  readonly wire: UsageWire
+  constructor(wire: UsageWire, detail: string) {
+    super(`${wire}: ${detail}`)
+    this.wire = wire
+    this.detail = detail
+  }
+}
+
+function describe(value: unknown): string {
+  if (value === null) return 'null'
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value)
+  if (typeof value === 'string') return JSON.stringify(value)
+  if (Array.isArray(value)) return 'an array'
+  return typeof value
 }
 
 /** What one stream (one session or process) has already counted. One state per stream; `decodeUsage` updates it. */
@@ -151,7 +167,7 @@ function counter(source: Record<string, unknown>, names: readonly string[], spec
     if (value === undefined || value === null) continue
     const number = spec.decimalStrings && typeof value === 'string' && /^\d+$/u.test(value) ? Number(value) : value
     if (typeof number !== 'number' || !Number.isSafeInteger(number) || number < 0) {
-      throw new UsageDecodeError(`${wire}: ${name} must be a non-negative safe integer`)
+      throw new UsageDecodeError(wire, `usage.${name} must be a non-negative safe integer, received ${describe(value)}`)
     }
     return number
   }
@@ -160,7 +176,7 @@ function counter(source: Record<string, unknown>, names: readonly string[], spec
 
 function costOf(value: unknown, wire: UsageWire): number | null {
   if (value === undefined || value === null) return null
-  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) throw new UsageDecodeError(`${wire}: cost must be a non-negative number`)
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) throw new UsageDecodeError(wire, `cost must be a non-negative number, received ${describe(value)}`)
   return value
 }
 
@@ -173,7 +189,7 @@ function sum(...values: (number | null)[]): number | null {
 /** Read one counters object into the inclusive convention. */
 function read(source: unknown, spec: Names, plan: Plan, cost: number | null = null): HarnessUsage {
   const wire = plan.row.wire
-  if (!isRecord(source)) throw new UsageDecodeError(`${wire}: usage must be an object`)
+  if (!isRecord(source)) throw new UsageDecodeError(wire, `usage must be an object, received ${describe(source)}`)
   const fields: Fields = {
     input: counter(source, spec.input, spec, wire),
     output: counter(source, spec.output, spec, wire),
@@ -182,8 +198,8 @@ function read(source: unknown, spec: Names, plan: Plan, cost: number | null = nu
     reasoning: counter(source, spec.reasoning, spec, wire),
   }
   if (spec.subsets) {
-    if (fields.input !== null && fields.cacheRead !== null && fields.cacheRead > fields.input) throw new UsageDecodeError(`${wire}: cached input exceeds input`)
-    if (fields.output !== null && fields.reasoning !== null && fields.reasoning > fields.output) throw new UsageDecodeError(`${wire}: reasoning output exceeds output`)
+    if (fields.input !== null && fields.cacheRead !== null && fields.cacheRead > fields.input) throw new UsageDecodeError(wire, `${spec.cacheRead[0]} exceeds ${spec.input[0]}`)
+    if (fields.output !== null && fields.reasoning !== null && fields.reasoning > fields.output) throw new UsageDecodeError(wire, `${spec.reasoning[0]} exceeds ${spec.output[0]}`)
   }
   return {
     ...fields,
@@ -209,14 +225,14 @@ const WIRES: Record<UsageWire, Decoder> = {
     const usage = at(record, plan.path)
     if (usage === undefined) return null
     const id = idAt(record, plan.dedup)
-    if (id === undefined) throw new UsageDecodeError('claude-assistant: missing response identity')
+    if (id === undefined) throw new UsageDecodeError('claude-assistant', 'missing response identity')
     return one({ usage: read(usage, CLAUDE, plan), id })
   },
   'claude-usage-delta': (record, plan) => {
     if (record.type !== 'assistant.usage') return null
-    if (typeof record.message_id !== 'string' || record.message_id.length === 0) throw new UsageDecodeError('claude-usage-delta: missing response identity')
+    if (typeof record.message_id !== 'string' || record.message_id.length === 0) throw new UsageDecodeError('claude-usage-delta', 'missing response identity')
     const usage = at(record, plan.path)
-    if (isRecord(usage) && usage.error !== undefined) throw new UsageDecodeError(`claude-usage-delta: ${String(usage.error)}`)
+    if (isRecord(usage) && usage.error !== undefined) throw new UsageDecodeError('claude-usage-delta', String(usage.error))
     return one({ usage: read(usage, { ...CLAUDE, absentIsZero: true }, plan) })
   },
   'codex-turn-completed': (record, plan) => {
@@ -354,7 +370,7 @@ function account(row: UsageRow, readings: Reading[], state: UsageState): Harness
       const { usage, id } = readings[0]!
       const previous = state.calls.get(id!) ?? null
       const { delta, regressed } = minus(usage, previous)
-      if (regressed) throw new UsageDecodeError(`${row.wire}: usage decreased within response ${id}`)
+      if (regressed) throw new UsageDecodeError(row.wire, `usage decreased within response ${id}`)
       state.calls.set(id!, usage)
       return unchanged(delta) ? null : delta
     }
@@ -375,7 +391,7 @@ function account(row: UsageRow, readings: Reading[], state: UsageState): Harness
       // Totals that fall restart the thread's count (a compaction or a new thread): the last request is the spend.
       if (regressed) return last
       if (unchanged(delta)) return null
-      if (last !== null && !agrees(delta, last)) throw new UsageDecodeError(`${row.wire}: thread total advanced by other than its last request`)
+      if (last !== null && !agrees(delta, last)) throw new UsageDecodeError(row.wire, 'thread total advanced by other than its last request')
       return delta
     }
   }
