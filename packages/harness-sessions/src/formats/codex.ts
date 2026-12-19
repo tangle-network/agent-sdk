@@ -113,6 +113,29 @@ function outputOf(output: unknown, tool: { name: string; input: string }): { out
 
 const MODEL_OUTPUT = new Set(['message', 'reasoning'])
 
+/**
+ * Tally keys for the session's own records (a fork's inherited prefix is not counted): `record:<type>`, and
+ * `<type>:<payload.type>` for `event_msg` and `response_item`, and `item:<type>` for an exec item event.
+ * Turns: `task_started` / `turn.started` start one, `task_complete` / `turn.completed` complete one,
+ * `turn_aborted` / `turn.failed` abort one. A `compacted` record is a compaction. A `patch_apply_end` event
+ * or a completed exec `file_change` item is a patch, with its outcome when the record states one.
+ */
+function tallyCodexRecord(builder: SessionBuilder, record: Record<string, unknown>, payload: Record<string, unknown>): void {
+  const type = typeof record.type === 'string' ? record.type : 'unknown'
+  builder.tallyRecord(`record:${type}`)
+  const payloadType = typeof payload.type === 'string' ? payload.type : null
+  if ((type === 'event_msg' || type === 'response_item') && payloadType !== null) builder.tallyRecord(`${type}:${payloadType}`)
+  const item = isRecord(record.item) ? record.item : null
+  if (item && typeof item.type === 'string') builder.tallyRecord(`item:${item.type}`)
+  const event = type === 'event_msg' ? payloadType : type
+  if (event === 'task_started' || event === 'turn.started') builder.turn('started')
+  else if (event === 'task_complete' || event === 'turn.completed') builder.turn('completed')
+  else if (event === 'turn_aborted' || event === 'turn.failed') builder.turn('aborted')
+  if (type === 'compacted') builder.compaction()
+  if (event === 'patch_apply_end') builder.patch(typeof payload.success === 'boolean' ? (payload.success ? 'succeeded' : 'failed') : null)
+  if (type === 'item.completed' && item?.type === 'file_change') builder.patch(item.status === 'completed' ? 'succeeded' : item.status === 'failed' ? 'failed' : null)
+}
+
 /** `codex exec --json` tool items, named as the same calls are in a rollout so one session reads one vocabulary. */
 const EXEC_TOOLS: Record<string, { name(item: Record<string, unknown>): string; input(item: Record<string, unknown>): unknown }> = {
   command_execution: { name: () => 'exec_command', input: (item) => ({ cmd: item.command ?? null }) },
@@ -205,6 +228,7 @@ export function createFold(ref: SessionRef, mode: BuildMode, stats: SourceStats)
       }
     }
     const at = builder.seen(record.timestamp)
+    tallyCodexRecord(builder, record, payload)
     switch (record.type) {
       case 'session_meta': {
         if (sawMeta) {

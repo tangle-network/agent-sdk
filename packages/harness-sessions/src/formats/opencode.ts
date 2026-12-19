@@ -65,6 +65,27 @@ interface SessionRow {
   time_updated: number
 }
 
+/**
+ * Tally keys: `role:<role>` per message, `finish:<finish>` per assistant message (`stop` completes a turn,
+ * `error` aborts one), `part:<type>` per part, `part:tool:<status>` per tool part. A `patch` part is a patch
+ * OpenCode applied, so it counts as a succeeded patch; a `compaction` part counts as a compaction.
+ */
+function tallyOpenCodeMessage(builder: SessionBuilder, data: Record<string, unknown>): void {
+  if (typeof data.role === 'string') builder.tallyRecord(`role:${data.role}`)
+  if (data.role !== 'assistant' || typeof data.finish !== 'string') return
+  builder.tallyRecord(`finish:${data.finish}`)
+  if (data.finish === 'stop') builder.turn('completed')
+  else if (data.finish === 'error') builder.turn('aborted')
+}
+
+function tallyOpenCodePart(builder: SessionBuilder, part: Record<string, unknown>): void {
+  if (typeof part.type !== 'string') return
+  builder.tallyRecord(`part:${part.type}`)
+  if (part.type === 'tool' && isRecord(part.state) && typeof part.state.status === 'string') builder.tallyRecord(`part:tool:${part.state.status}`)
+  if (part.type === 'patch') builder.patch('succeeded')
+  if (part.type === 'compaction') builder.compaction()
+}
+
 function foldRows(
   label: string,
   session: SessionRow,
@@ -100,12 +121,16 @@ function foldRows(
     const time = isRecord(data.time) ? data.time : {}
     const at = builder.seen(time.created ?? row.time_created)
     builder.seen(time.completed)
+    tallyOpenCodeMessage(builder, data)
     const parts: Array<{ id: string; data: Record<string, unknown> }> = []
     for (const partRow of partsOf(row.id)) {
       note(partRow)
       const part = parse(partRow.data)
       if (part === null) unparsed += 1
-      else parts.push({ id: partRow.id, data: part })
+      else {
+        parts.push({ id: partRow.id, data: part })
+        tallyOpenCodePart(builder, part)
+      }
     }
 
     if (data.role === 'user') {

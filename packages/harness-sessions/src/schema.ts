@@ -151,6 +151,20 @@ export interface SessionForkProvenance {
   inheritedEntries: number
 }
 
+/**
+ * What a session's own records counted, in the harness's terms; nothing here is inferred. `records` keys
+ * each native record or content block by kind as the harness names it (each fold documents its keys), so a
+ * consumer can reproduce a per-record count exactly while the messages count per response.
+ */
+export interface SessionTally {
+  records: Record<string, number>
+  turns: { started: number; completed: number; aborted: number }
+  compactions: number
+  patches: { attempts: number; succeeded: number; failed: number }
+  /** Background work the harness reported failing: a task notification that timed out or exited nonzero. */
+  backgroundFailures: number
+}
+
 export interface HarnessSession {
   schema: 'tangle.harness-session.v1'
   harness: string
@@ -170,6 +184,7 @@ export interface HarnessSession {
   usage: TokenUsage | null
   ending: SessionEnding
   turnReceipts?: NativeTurnReceipt[]
+  tally: SessionTally
   /** Present when the session header itself proves this session continues another recorded session. */
   fork?: SessionForkProvenance
   children: Array<{ nativeSessionId: string; toolCallId: string | null }>
@@ -190,6 +205,7 @@ export interface SessionSummary {
   usage: TokenUsage | null
   ending: SessionEnding
   turnReceipts?: NativeTurnReceipt[]
+  tally: SessionTally
   fork?: SessionForkProvenance
   unparsedRecords: number
   bytes: number

@@ -19,6 +19,7 @@ export type {
   SessionMessage,
   SessionRef,
   SessionSummary,
+  SessionTally,
   SessionToolCall,
   SessionToolDefinition,
   SessionToolDefinitionSnapshot,
