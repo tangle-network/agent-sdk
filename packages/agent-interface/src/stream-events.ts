@@ -77,6 +77,69 @@ export type ChildTaskEvent = {
   raw?: Record<string, unknown>;
 };
 
+/** How much of the run a `usage` event counts. */
+export type UsageScope = "call" | "turn" | "session";
+
+/**
+ * Token usage a driver read from the harness while the run was live.
+ *
+ * Every counter is the harness's own number. A counter the harness did not
+ * report is absent, never zero, so a consumer can tell "none" from "unknown".
+ * `scope` says what the counters cover: one model call, the whole turn, or
+ * the session so far. Usage is never estimated; a producer that only has an
+ * estimate emits no `usage` event.
+ */
+export type UsageEvent = {
+  type: "usage";
+  inputTokens?: number;
+  cachedInputTokens?: number;
+  cacheWriteTokens?: number;
+  outputTokens?: number;
+  reasoningTokens?: number;
+  /** Billed cost in USD as the harness reported it. */
+  costUsd?: number;
+  scope: UsageScope;
+  estimated: false;
+};
+
+export type TodoStatus = "pending" | "in_progress" | "completed";
+
+export type TodoItem = {
+  id: string;
+  text: string;
+  status: TodoStatus;
+};
+
+/**
+ * The agent's whole todo list as it stands now. Each event replaces the
+ * previous list; items keep their `id` across events.
+ */
+export type TodoEvent = {
+  type: "todo";
+  items: TodoItem[];
+};
+
+/** The harness started or finished compacting the session's context. */
+export type CompactionEvent = {
+  type: "compaction";
+  phase: "started" | "completed";
+  /** The harness's summary of the compacted context, when it reports one. */
+  summary?: string;
+};
+
+/**
+ * One observed update of work the harness runs in the background of the
+ * session, such as a background shell or a detached task. Every update of
+ * one piece of work repeats the same `id`. `kind` and `status` are the
+ * harness's own words.
+ */
+export type BackgroundEvent = {
+  type: "background";
+  id: string;
+  kind: string;
+  status: string;
+};
+
 export type StreamEvent =
   | NativeSessionObservedEvent
   | MessagePartUpdatedEvent
@@ -133,4 +196,8 @@ export type StreamEvent =
       type: "plan.submitted";
       plan: DurablePlan;
     }
-  | ChildTaskEvent;
+  | ChildTaskEvent
+  | UsageEvent
+  | TodoEvent
+  | CompactionEvent
+  | BackgroundEvent;
