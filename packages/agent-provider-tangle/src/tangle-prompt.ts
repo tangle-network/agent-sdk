@@ -304,8 +304,13 @@ export type SandboxProfileHarnessCoverage = Exhaustive<
 
 const SANDBOX_PROFILE_HARNESSES: ReadonlySet<string> = new Set(SANDBOX_PROFILE_HARNESS_LIST);
 
-/** A profile whose harness, when named, is one the Sandbox can host. */
-type SandboxProfile = AgentProfile & { harness?: SandboxProfileHarness };
+type AgentProfileSeat = NonNullable<AgentProfile["seats"]>[number];
+
+/** A profile whose every named harness, its own and each seat's, is one the Sandbox can host. */
+type SandboxProfile = Omit<AgentProfile, "harness" | "seats"> & {
+  harness?: SandboxProfileHarness;
+  seats?: (Omit<AgentProfileSeat, "harness"> & { harness: SandboxProfileHarness })[];
+};
 
 /** Refused before the profile reaches the Sandbox: the Sandbox does not run this harness. */
 export class TangleHarnessNotHostableError extends Error {
@@ -321,8 +326,10 @@ export class TangleHarnessNotHostableError extends Error {
 }
 
 function sandboxHostableProfile(profile: AgentProfile): SandboxProfile {
-  if (profile.harness !== undefined && !SANDBOX_PROFILE_HARNESSES.has(profile.harness)) {
-    throw new TangleHarnessNotHostableError(profile.harness);
+  for (const harness of [profile.harness, ...(profile.seats ?? []).map((seat) => seat.harness)]) {
+    if (harness !== undefined && !SANDBOX_PROFILE_HARNESSES.has(harness)) {
+      throw new TangleHarnessNotHostableError(harness);
+    }
   }
   return profile as SandboxProfile;
 }
