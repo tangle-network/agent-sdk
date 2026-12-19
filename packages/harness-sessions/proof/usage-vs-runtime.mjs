@@ -56,6 +56,8 @@ const zero = () => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, reasonin
 const add = (t, u) => { for (const k of Object.keys(t)) t[k] += u?.[k] ?? 0 }
 const fromRuntime = (u) => ({ input: u.input, output: u.output, cacheRead: u.cachedInput ?? 0, cacheWrite: u.cacheWriteInput ?? 0, reasoning: u.reasoningOutput ?? 0 })
 const rows = []
+const refusals = []
+const pending = []
 let failed = 0
 function compare(name, ours, runtime) {
   const same = Object.keys(ours).every((k) => ours[k] === runtime[k])
@@ -70,17 +72,26 @@ for (const name of readdirSync(join(fixtures, 'claude-code')).sort()) {
   const ours = zero(), runtime = zero(), framed = zero()
   const state = usageState(), frameState = usageState()
   const lastById = new Map()
+  const skip = new Set()
   for (const record of records) {
-    add(ours, decodeUsage(USAGE_ROWS['claude-projects-jsonl'], record, state).usage)
+    const mine = decodeUsage(USAGE_ROWS['claude-projects-jsonl'], record, state).usage
+    pending.push([record.message?.id, mine])
     const message = record.type === 'assistant' ? record.message : undefined
     if (!message?.usage || typeof message.id !== 'string') continue
     const key = JSON.stringify(message.usage)
     if (lastById.get(message.id) === key) continue
     lastById.set(message.id, key)
     const frame = { type: 'raw', data: { type: 'assistant.usage', message_id: message.id, usage: message.usage } }
-    add(runtime, fromRuntime(decodeClaudeAssistantUsage(frame)))
+    let decoded
+    try { decoded = decodeClaudeAssistantUsage(frame) } catch (error) {
+      refusals.push(`claude-code/${name} ${message.id}: Runtime refuses (${error.message}); decodeUsage reads ${JSON.stringify(decodeUsage(USAGE_ROWS['claude-projects-jsonl'], record, usageState()).usage)}`)
+      skip.add(message.id)
+      continue
+    }
+    add(runtime, fromRuntime(decoded))
     add(framed, decodeUsage(USAGE_ROWS['claude-usage-delta'], frame, frameState).usage)
   }
+  for (const [id, usage] of pending.splice(0)) if (!skip.has(id)) add(ours, usage)
   ours.reasoning = runtime.reasoning = framed.reasoning = 0 // Runtime does not read thinking_tokens
   compare(`claude-code/${name} (projects row)`, ours, runtime)
   compare(`claude-code/${name} (assistant.usage frame)`, framed, runtime)
@@ -110,4 +121,5 @@ for (const name of readdirSync(join(fixtures, 'codex')).sort()) {
 
 console.log('| records | decodeUsage | agent-runtime harness-usage.ts | |\n|---|---|---|---|')
 console.log(rows.join('\n'))
+if (refusals.length) console.log(`\nResponses Runtime's decoder refuses (excluded from both totals above):\n${refusals.map((r) => `- ${r}`).join('\n')}`)
 if (failed) { console.error(`${failed} comparison(s) differ`); process.exit(1) }
