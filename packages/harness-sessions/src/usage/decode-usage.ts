@@ -159,7 +159,8 @@ const OPENCODE: Names = { input: ['input'], output: ['output'], cacheRead: ['cac
 // Grok names two of ACP's counters differently.
 const ACP: Names = { input: ['inputTokens'], output: ['outputTokens'], cacheRead: ['cachedReadTokens'], cacheWrite: ['cachedWriteTokens', 'cacheCreationTokens'], reasoning: ['thoughtTokens', 'reasoningTokens'] }
 const DSH: Names = { input: ['uncachedInputTokens'], output: ['outputTokens'], cacheRead: ['cacheReadTokens'], cacheWrite: ['cacheWriteTokens'], reasoning: [] }
-const OTEL: Names = { input: ['input_tokens'], output: ['output_tokens'], cacheRead: [], cacheWrite: [], reasoning: [], decimalStrings: true }
+// nanocode's spans carry Codex's counter names (cached_input_tokens, reasoning_output_tokens) as OTLP decimal strings.
+const OTEL: Names = { ...CODEX_SNAKE, decimalStrings: true }
 
 function counter(source: Record<string, unknown>, names: readonly string[], spec: Names, wire: UsageWire): number | null {
   for (const name of names) {
