@@ -72,8 +72,11 @@ export function createFold(ref: SessionRef, mode: BuildMode, stats: SourceStats)
     }
     const type = record.type
     if (type === 'result') {
-      const kind = str(record.subtype) ?? 'result'
-      reported = { failed: record.is_error === true || kind.startsWith('error'), kind, message: str(record.result) ?? kind, at: builder.seen(record.timestamp) }
+      const subtype = str(record.subtype) ?? 'result'
+      const failed = record.is_error === true || subtype.startsWith('error')
+      // An `is_error` result under a `success` subtype is an error the CLI turned into its answer (an API error).
+      const kind = failed && !subtype.startsWith('error') ? 'error_result' : subtype
+      reported = { failed, kind, message: str(record.result) ?? subtype, at: builder.seen(record.timestamp) }
       return
     }
     if (type !== 'user' && type !== 'assistant' && type !== 'system' && type !== 'attachment') return
