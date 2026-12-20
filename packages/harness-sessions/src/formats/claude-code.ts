@@ -34,11 +34,13 @@ const INTERRUPTED = /^\[Request interrupted by user/u
 /**
  * Tally keys for every record as written, sidechain and repeated records included: `record:<type>`
  * (`user`, `assistant`, `pr-link`, `file-history-snapshot`, ...), `content:<block type>` for each block of
- * `message.content`, and `content:tool_result:error` for a block with `is_error: true`. A
+ * `message.content`, `content:tool_result:error` for a block with `is_error: true`, and
+ * `system:<subtype>` for each system record (`stop_hook_summary`, `turn_duration`, ...). A
  * `compact_boundary` system record counts as a compaction.
  */
 function tallyClaudeRecord(builder: SessionBuilder, record: Record<string, unknown>): void {
   builder.tallyRecord(`record:${typeof record.type === 'string' ? record.type : 'unknown'}`)
+  if (record.type === 'system' && typeof record.subtype === 'string') builder.tallyRecord(`system:${record.subtype}`)
   if (record.type === 'system' && record.subtype === 'compact_boundary') builder.compaction()
   const message = isRecord(record.message) ? record.message : null
   if (!message || !Array.isArray(message.content)) return
@@ -57,6 +59,9 @@ export function createFold(ref: SessionRef, mode: BuildMode, stats: SourceStats)
   let errors = 0
   let identified = false
   let toolDefinitionSnapshotId: string | undefined
+  // The end a `claude -p --output-format stream-json` run reported in its last `result` record, cleared
+  // by any later conversation record (a stream fed several prompts reports one result per prompt).
+  let reported: { failed: boolean; kind: string; message: string | null; at: string | null } | null = null
   const seenUuids = new Set<string>()
 
   const observe = (record: Record<string, unknown>): void => {
@@ -66,7 +71,13 @@ export function createFold(ref: SessionRef, mode: BuildMode, stats: SourceStats)
       return
     }
     const type = record.type
+    if (type === 'result') {
+      const kind = str(record.subtype) ?? 'result'
+      reported = { failed: record.is_error === true || kind.startsWith('error'), kind, message: str(record.result) ?? kind, at: builder.seen(record.timestamp) }
+      return
+    }
     if (type !== 'user' && type !== 'assistant' && type !== 'system' && type !== 'attachment') return
+    if (type === 'user' || type === 'assistant') reported = null
     if (typeof record.uuid === 'string') {
       if (seenUuids.has(record.uuid)) return
       seenUuids.add(record.uuid)
@@ -226,6 +237,11 @@ export function createFold(ref: SessionRef, mode: BuildMode, stats: SourceStats)
     if (sidechainSkipped > 0) builder.gap(`${sidechainSkipped} sidechain records in the main transcript belong to subagents and were not read as this session`)
     if (errors > 0 && builder.modelCalls.every((c) => c.error)) builder.gap('every model call in the session failed')
     builder.inferEnding(aborted ? { at: aborted.at, error: null } : undefined)
+    // The CLI's own report decides a failure (`error_max_turns`, `error_during_execution`, or an
+    // `is_error` result such as an API error), and closes a session the records alone leave open.
+    const end = reported
+    if (end?.failed) builder.end({ status: 'error', error: sessionError(end.kind, end.message, end.at), at: end.at })
+    else if (end && builder.endingStatus === 'open') builder.end({ status: 'completed', error: null, at: end.at })
     return builder
   }
   return { builder, observe, finish }
