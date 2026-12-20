@@ -15,6 +15,7 @@ const {
   mapLiveCreateInput,
   permissionPrompt,
   proveLiveModelConfig,
+  verifySyntheticKey,
 } = await import(new URL("./tangle-live-control.mjs", import.meta.url).href);
 
 it("adapts the public Sandbox control surface and rejects a paid route before dispatch", async () => {
@@ -29,6 +30,7 @@ it("adapts the public Sandbox control surface and rejects a paid route before di
     interactions: { responseDedupe: false },
   };
   const requests: string[] = [];
+  let allowedModels: string[] | null = null;
   const nativeModel = { provider: LIVE_MODEL_POLICY.provider, model: LIVE_MODEL_POLICY.id };
   let effectiveModel = { ...LIVE_MODEL_POLICY.effective };
   let baseUrl = "", created: Record<string, unknown> | undefined;
@@ -48,7 +50,10 @@ it("adapts the public Sandbox control surface and rejects a paid route before di
     response.setHeader("content-type", "application/json");
     const chunks: Buffer[] = [];
     for await (const chunk of request) chunks.push(Buffer.from(chunk));
-    if (path === "/v1/backends") {
+    if (path === "/v1/keys/sandbox-router-models" && request.method === "GET" &&
+        request.headers.authorization === "Bearer fixture-api-key") {
+      response.end(JSON.stringify({ data: { allowedModels } }));
+    } else if (path === "/v1/backends") {
       response.end(JSON.stringify({ backends: [{ type: "opencode", name: "opencode",
         description: "HTTP fixture", callerCredentialOnly: false,
         capabilities: { streaming: true, toolUse: true, reasoning: false,
@@ -74,6 +79,14 @@ it("adapts the public Sandbox control surface and rejects a paid route before di
     const address = server.address();
     if (!address || typeof address === "string") throw new Error("missing HTTP address");
     baseUrl = `http://127.0.0.1:${address.port}`;
+    // The hosted key is checked before the Sandbox SDK gets a chance to create anything.
+    for (const unsafe of [null, [], ["glm-5.3", LIVE_MODEL_POLICY.id], ["glm-5.3"]]) {
+      allowedModels = unsafe;
+      await expect(verifySyntheticKey("fixture-api-key", baseUrl)).rejects.toThrow("synthetic-only");
+    }
+    allowedModels = [LIVE_MODEL_POLICY.id];
+    await verifySyntheticKey("fixture-api-key", baseUrl);
+    expect(requests).toEqual(Array(5).fill("GET /v1/keys/sandbox-router-models"));
     const client: SandboxClientLike = new Sandbox({ baseUrl, platformUrl: baseUrl,
       apiKey: "fixture-api-key", trustLocalCliAuth: false, directExec: false });
     // Ephemeral is a public capability ceiling even with the complete SDK surface.
@@ -124,7 +137,7 @@ it("adapts the public Sandbox control surface and rejects a paid route before di
       .rejects.toThrow("Effective sandbox model must be the evidence key's scripted model");
     expect(requests.every((request) => !/agents\/run/.test(request))).toBe(true);
     // The permission leg is scripted for the evidence key's model, and the
-    // workflow's own model variables are recorded, never used.
+    // historical workflow's model variables are recorded, never used.
     expect(permissionPrompt(HELD_COMMANDS.granted.command)).toBe(
       'Call the tool bash with exactly {"command":"echo UP09_PERMISSION_$((6*7))","description":"Run the UP-09 permission marker"}',
     );
