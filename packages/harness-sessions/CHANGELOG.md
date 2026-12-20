@@ -1,5 +1,11 @@
 # @tangle-network/harness-sessions
 
+## 1.0.35
+
+### Patch Changes
+
+- 26adc85: Read nanocode's cached input and reasoning tokens from its OTEL spans (cached_input_tokens, reasoning_output_tokens).
+
 ## 1.0.34
 
 ### Patch Changes
