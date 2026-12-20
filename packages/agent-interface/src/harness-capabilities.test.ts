@@ -17,7 +17,7 @@ import {
   snapHarnessToModel,
   snapModelToHarness,
 } from "./harness-capabilities.js";
-import { harnessTypeSchema } from "./harness.js";
+import { type HarnessType, harnessTypeSchema } from "./harness.js";
 import { REASONING_EFFORTS } from "./agent-profile.js";
 
 const CATALOG = [
@@ -237,6 +237,13 @@ describe("reasoning effort support", () => {
     ]);
     // kimi: binary toggle (none = off, high = on)
     expect(harnessReasoningEfforts("kimi-code")).toEqual(["none", "high"]);
+    // nanocode 0.7.0 has no `minimal`; goose 1.64.0 also reads `xhigh` as its `max`.
+    expect(harnessReasoningEfforts("nanocode")).toEqual([
+      "none", "low", "medium", "high", "xhigh", "ultracode",
+    ]);
+    expect(harnessReasoningEfforts("goose")).toEqual([
+      "none", "low", "medium", "high", "ultracode",
+    ]);
     // pass-through / router-driven: full ladder (narrowed later by the model)
     expect(harnessReasoningEfforts("opencode")).toContain("ultracode");
   });
@@ -278,19 +285,21 @@ describe("per-turn selector support", () => {
     for (const h of ["amp", "openclaw", "nanoclaw"] as const) {
       expect(harnessHonorsModel(h)).toBe(false);
     }
-    expect(harnessHonorsModel("factory-droids")).toBe(true); // honors model, not effort
+    expect(harnessHonorsModel("factory-droids")).toBe(true);
   });
 
   it("flags harnesses that drop the reasoning effort", () => {
-    for (const h of ["amp", "factory-droids", "hermes", "nanoclaw", "acp"] as const) {
+    for (const h of ["amp", "hermes", "nanoclaw", "acp"] as const) {
       expect(harnessHonorsEffort(h)).toBe(false);
     }
     expect(harnessHonorsEffort("openclaw")).toBe(true); // honors effort, not model
+    // droid 1.21.0 takes `-r` and a `reasoningEffort` session setting.
+    expect(harnessHonorsEffort("factory-droids")).toBe(true);
   });
 
   it("harnessHonorsSelectors is the AND of both", () => {
     expect(harnessHonorsSelectors("amp")).toBe(false);
-    expect(harnessHonorsSelectors("factory-droids")).toBe(false); // model yes, effort no
+    expect(harnessHonorsSelectors("factory-droids")).toBe(true);
     expect(harnessHonorsSelectors("openclaw")).toBe(false); // effort yes, model no
   });
 
@@ -344,6 +353,22 @@ describe("system-prompt intents", () => {
   });
 });
 
+/** Harnesses whose CLI takes a native effort control. */
+const CONTROLLED = [
+  "claude-code",
+  "codex",
+  "pi",
+  "prime",
+  "openclaw",
+  "kimi-code",
+  "opencode",
+  "factory-droids",
+  "grok",
+  "github-copilot",
+  "nanocode",
+  "goose",
+] as const satisfies readonly HarnessType[];
+
 describe("nativeReasoningControl", () => {
   it("maps the ladder onto each harness's own control token", () => {
     // Pinned against the argv builders that spawn each CLI. A rung renamed upstream must be
@@ -365,6 +390,18 @@ describe("nativeReasoningControl", () => {
     expect(REASONING_EFFORTS.map((e) => nativeReasoningControl("opencode", e))).toEqual([
       null, "minimal", "low", "medium", "high", "xhigh", "xhigh",
     ]);
+    // droid 1.21.0, grok 1.0.92 and copilot 1.0.116 take none…max and refuse anything else.
+    for (const harness of ["factory-droids", "grok", "github-copilot"] as const) {
+      expect(REASONING_EFFORTS.map((e) => nativeReasoningControl(harness, e))).toEqual([
+        "none", "minimal", "low", "medium", "high", "xhigh", "max",
+      ]);
+    }
+    // nanocode 0.7.0 `-t` and goose 1.64.0 GOOSE_THINKING_EFFORT have no `minimal`.
+    for (const harness of ["nanocode", "goose"] as const) {
+      expect(REASONING_EFFORTS.map((e) => nativeReasoningControl(harness, e))).toEqual([
+        "none", "low", "low", "medium", "high", "xhigh", "max",
+      ]);
+    }
   });
 
   it("resolves opencode's ultracode to the model's own ceiling", () => {
@@ -379,7 +416,7 @@ describe("nativeReasoningControl", () => {
     // gemini derives thinking from the model, and the rest plumb no thinking flag. Asserting a
     // token for them refuses a legitimate run, which is why the default is `null`, not the request.
     for (const harness of harnessTypeSchema.options) {
-      if (["claude-code", "codex", "pi", "prime", "openclaw", "kimi-code", "opencode"].includes(harness)) continue;
+      if ((CONTROLLED as readonly string[]).includes(harness)) continue;
       for (const effort of REASONING_EFFORTS) {
         expect(nativeReasoningControl(harness, effort)).toBeNull();
       }
@@ -389,7 +426,7 @@ describe("nativeReasoningControl", () => {
   it("applies a native control for every effort above none that a controlled harness admits", () => {
     // An admitted rung that reaches the process as no control runs at the CLI's default effort.
     // opencode `none` alone omits its flag (the sandbox adapter's production behavior).
-    for (const harness of ["claude-code", "codex", "pi", "prime", "openclaw", "kimi-code", "opencode"] as const) {
+    for (const harness of CONTROLLED) {
       for (const effort of harnessReasoningEfforts(harness)) {
         if (harness === "opencode" && effort === "none") continue;
         expect(nativeReasoningControl(harness, effort), `${harness} ${effort}`).not.toBeNull();

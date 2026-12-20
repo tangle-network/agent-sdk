@@ -300,12 +300,18 @@ export function snapHarnessToModel(
  *     to `max`.
  *   - kimi-code: `--thinking` is binary. Canonical `none` emits `--no-thinking`; any non-none level
  *     emits `--thinking`, represented here by `high`.
+ *   - nanocode: `-t` accepts `none|low|medium|high|xhigh|max` (nanocode 0.7.0 `--help`) and refuses
+ *     `minimal`, which clamps to `low`.
+ *   - goose: `GOOSE_THINKING_EFFORT` parses `off|disabled|none`, `low`, `medium|med`, `high` and
+ *     `max|xhigh` as one rung (goose 1.64.0 `ThinkingEffort::from_str`); `minimal` clamps to `low`.
  */
 const harnessReasoningEffortsOverride: Partial<
   Record<HarnessType, readonly ReasoningEffort[]>
 > = {
   "claude-code": ["low", "medium", "high", "xhigh", "ultracode"],
   "kimi-code": ["none", "high"],
+  nanocode: ["none", "low", "medium", "high", "xhigh", "ultracode"],
+  goose: ["none", "low", "medium", "high", "ultracode"],
 };
 
 /**
@@ -373,12 +379,22 @@ export function reasoningEffortsFor(
  *   - opencode — `--variant <value>`; `none` omits the flag. The sourced model KB owns native
  *     effort translations (Flash uses low/high/max). Otherwise `ultracode` becomes `max` for GLM
  *     and `xhigh` for other/unknown models; other rungs pass through.
+ *   - factory-droids, grok and github-copilot — droid 1.21.0 `-r` and its `reasoningEffort`
+ *     setting, grok 1.0.92 `--effort`, copilot 1.0.116 `--effort`: each takes
+ *     `none|minimal|low|medium|high|xhigh|max` and refuses any other value (copilot at argument
+ *     parsing, droid with -32602), so `ultracode` becomes `max` and every other rung passes through.
+ *   - nanocode (`-t`, 0.7.0) and goose (`GOOSE_THINKING_EFFORT`, 1.64.0) — no `minimal`, which
+ *     becomes `low`; `ultracode` becomes `max`. goose silently ignores a value it cannot parse.
  * Unlisted harnesses apply no native control (see {@link harnessHonorsEffort}).
  */
 const thinkingRung = (effort: ReasoningEffort) => {
   if (effort === "none") return "off";
   return effort === "ultracode" ? "max" : effort;
 };
+const maxRung = (effort: ReasoningEffort) =>
+  effort === "ultracode" ? "max" : effort;
+const noMinimalRung = (effort: ReasoningEffort) =>
+  effort === "minimal" ? "low" : maxRung(effort);
 
 const harnessNativeReasoningControl: Partial<
   Record<HarnessType, (effort: ReasoningEffort, model?: string) => string | null>
@@ -391,6 +407,11 @@ const harnessNativeReasoningControl: Partial<
   pi: thinkingRung,
   prime: thinkingRung,
   openclaw: thinkingRung,
+  "factory-droids": maxRung,
+  grok: maxRung,
+  "github-copilot": maxRung,
+  nanocode: noMinimalRung,
+  goose: noMinimalRung,
   "kimi-code": (effort) => {
     if (effort === "medium") return null;
     return effort === "none" || effort === "minimal" || effort === "low"
@@ -425,8 +446,8 @@ export function nativeReasoningControl(
  *
  *   - model dropped:  `amp` (own agent picks the model), `openclaw` (dispatcher routes by its own
  *     config), `nanoclaw` (socket-bridge runner is config/env-driven).
- *   - effort dropped: `amp`, `factory-droids`, `hermes`, `nanoclaw`, and `acp` (no thinking flag is
- *     plumbed to the underlying CLI — the runner reads no `reasoningEffort`).
+ *   - effort dropped: `amp`, `hermes`, `nanoclaw`, and `acp` (no thinking flag is plumbed to the
+ *     underlying CLI — the runner reads no `reasoningEffort`).
  *
  * This is distinct from {@link reasoningEffortsFor} (which levels a harness can EXPRESS): a picker uses
  * these to trim or mark harnesses up front, so a user's model/effort choice is never silently ignored.
@@ -438,7 +459,6 @@ const harnessIgnoresModel: ReadonlySet<HarnessType> = new Set([
 ]);
 const harnessIgnoresEffort: ReadonlySet<HarnessType> = new Set([
   "amp",
-  "factory-droids",
   "hermes",
   "nanoclaw",
   "acp",
