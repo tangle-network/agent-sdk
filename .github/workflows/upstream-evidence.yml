@@ -11,8 +11,8 @@
 # It does not claim a live provider or use a mock Bridge HTTP server.
 #
 # UP-09 and UP-14 use the public Sandbox control plane with TANGLE_API_KEY and
-# explicit staging URL and model variables. The dispatch input binds this live
-# spend to one exact release commit.
+# a fixed scripted model. The packed client requires a synthetic-only Platform
+# policy before creating a Sandbox. Older pinned jobs' model settings are ignored.
 
 name: Upstream Evidence
 

@@ -53,8 +53,6 @@ jobs:
         env:
           TANGLE_API_KEY: ${{ secrets.TANGLE_API_KEY }}
           TANGLE_SANDBOX_URL: ${{ vars.TANGLE_SANDBOX_URL }}
-          TANGLE_MODEL_PROVIDER: tangle-router
-          TANGLE_MODEL: tangle-router/glm-5.3
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.check }}-evidence

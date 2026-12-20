@@ -28,8 +28,8 @@ export const LIVE_MODEL_POLICY = Object.freeze({
   credentialSource: "api-key",
   // What the sandbox reports for this request (production, 2026-12-07).
   effective: Object.freeze({ mode: "api", provider: "openai-compat", model: "tangle/canary-echo" }),
-  // The calling workflow still sets these; the fixture never reads them, and
-  // the evidence record shows their values beside the model the turns used.
+  // Older pinned workflows set these. They cannot select the model.
+  // Record any legacy values beside the effective model in the evidence.
   ignoredEnvironment: ["TANGLE_MODEL_PROVIDER", "TANGLE_MODEL"],
 });
 const effectiveModels = [];
@@ -108,9 +108,27 @@ export function liveModelRates() {
   };
 }
 
+// The released SDK controls its own dispatches. Also restrict the child key
+// Platform will mint, so a changed runtime cannot fall back to a paid model.
+export async function verifySyntheticKey(apiKey, origin = "https://id.tangle.tools") {
+  if (origin !== "https://id.tangle.tools" && !/^http:\/\/127\.0\.0\.1:\d+$/.test(origin)) {
+    throw new Error("Unexpected Platform origin");
+  }
+  const response = await fetch(`${origin}/v1/keys/sandbox-router-models`, {
+    headers: { authorization: `Bearer ${apiKey}` },
+    redirect: "error",
+    signal: AbortSignal.timeout(10_000),
+  });
+  const allowed = response.ok ? (await response.json())?.data?.allowedModels : undefined;
+  if (!Array.isArray(allowed) || allowed.length !== 1 || allowed[0] !== LIVE_MODEL_POLICY.id) {
+    throw new Error("Sandbox evidence requires a synthetic-only key");
+  }
+}
+
 function sandboxClient() {
   return new Sandbox({
     apiKey: requiredEnvironment("TANGLE_API_KEY"),
+    trustLocalCliAuth: false,
     baseUrl: requiredEnvironment("TANGLE_SANDBOX_URL"),
     timeoutMs: DEFAULT_TIMEOUT_MS,
   });
@@ -966,6 +984,7 @@ async function main() {
   if (mode !== "retained" && mode !== "workspace") {
     throw new Error(`Unknown Tangle evidence mode ${mode}`);
   }
+  await verifySyntheticKey(requiredEnvironment("TANGLE_API_KEY"));
   const modelRates = liveModelRates();
   const result =
     mode === "retained"
