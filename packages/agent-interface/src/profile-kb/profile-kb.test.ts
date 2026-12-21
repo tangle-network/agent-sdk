@@ -4,6 +4,7 @@ import {
   type AgentProfile,
 } from "../agent-profile.js";
 import { canonicalAgentProfileDigest as canonicalProfileDigest } from "../agent-execution-preparation.js";
+import { nativeReasoningControl } from "../harness-capabilities.js";
 import { harnessTypeSchema } from "../harness.js";
 import { agentProfileSchema } from "../profile-schema.js";
 import {
@@ -121,6 +122,20 @@ describe("model lookup", () => {
     ]) {
       expect(composedModel(name), name).toBe("claude-opus-5-5");
     }
+  });
+
+  it("uses DeepSeek V4's actual OpenCode variants on routed and versioned IDs", () => {
+    for (const model of [
+      "deepseek/deepseek-v4-pro", "together/deepseek-ai/DeepSeek-V4-Pro-0813",
+      "fireworks/accounts/fireworks/models/deepseek-v4-flash", "deepseek-flash",
+      "router/deepseek/deepseek-v4.1-flash", "fireworks/deepseek-v4p1-flash",
+      "deepseek-v4.1-flash-1214",
+    ]) {
+      expect(nativeReasoningControl("opencode", "ultracode", model), model).toBe("max");
+      expect(nativeReasoningControl("opencode", "xhigh", model), model).toBe("high");
+      expect(nativeReasoningControl("opencode", "none", model), model).toBeNull();
+    }
+    expect(nativeReasoningControl("opencode", "ultracode", "deepseek-r1")).toBe("xhigh");
   });
 
   it("never matches a different version", () => {
