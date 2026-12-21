@@ -30,6 +30,14 @@ const deepseekThinking = source(
   "https://api-docs.deepseek.com/guides/thinking_mode/",
   "Thinking mode toggle and effort control; tool calls",
 );
+const deepseekV4Efforts = {
+  minimal: "low",
+  low: "low",
+  medium: "high",
+  high: "high",
+  xhigh: "high",
+  ultracode: "max",
+} as const;
 const glmModel = source(
   "https://docs.z.ai/guides/llm/glm-5.3#feature-changes",
   "Feature changes",
@@ -392,19 +400,50 @@ export const profileKbModels: readonly ProfileKbModel[] = [
     ],
   }),
   kbEntry({
+    id: "deepseek-v4-pro",
+    name: "DeepSeek V4 Pro",
+    vendor: "DeepSeek",
+    surfaces: ["api", "router", "opencode"],
+    aliases: ["deepseek-v4-pro-0813"],
+    nativeEfforts: deepseekV4Efforts,
+    claims: [
+      claim("The API serves DeepSeek V4 Pro under deepseek-v4-pro.", { ...deepseekModel, checkedAt: "2026-12-20" }),
+      claim("V4 Pro takes low, high and max. Ultra maps to max and xhigh maps to high.",
+        { ...deepseekThinking, checkedAt: "2026-12-20" }),
+    ],
+  }),
+  kbEntry({
+    id: "deepseek-v4-flash",
+    name: "DeepSeek V4 Flash",
+    vendor: "DeepSeek",
+    surfaces: ["api", "router", "opencode"],
+    aliases: ["deepseek-v4-flash-0731"],
+    nativeEfforts: deepseekV4Efforts,
+    claims: [
+      claim("The original V4 Flash API model ID was deepseek-v4-flash.", {
+        url: "https://api-docs.deepseek.com/news/news260424/",
+        locator: "API access",
+        checkedAt: "2026-12-20",
+        authority: "primary",
+      }),
+      claim("V4 Pro and V4 Flash take low, high and max.", {
+        url: "https://api-docs.deepseek.com/news/news260813/",
+        locator: "Flexible reasoning effort",
+        checkedAt: "2026-12-20",
+        authority: "primary",
+      }),
+    ],
+  }),
+  kbEntry({
     id: "deepseek-v4.1-flash",
     name: "DeepSeek V4.1 Flash",
     vendor: "DeepSeek",
     surfaces: ["api", "router", "opencode"],
-    aliases: ["deepseek-flash", "deepseek/deepseek-v4.1-flash", "opencode/deepseek-v4.1-flash-free"],
-    nativeEfforts: {
-      minimal: "low",
-      low: "low",
-      medium: "high",
-      high: "high",
-      xhigh: "high",
-      ultracode: "max",
-    },
+    aliases: [
+      "deepseek-flash", "deepseek/deepseek-v4.1-flash", "opencode/deepseek-v4.1-flash-free",
+      "deepseek-v4p1-flash", "deepseek-v4.1-flash-1017", "deepseek-v4.1-flash-1214",
+    ],
+    nativeEfforts: deepseekV4Efforts,
     claims: [
       claim(
         "DeepSeek API ID deepseek-flash denotes V4.1-Flash: 1M context, 384K output, vision and tools; non-thinking mode is available. Router naming is a separate contract.",
