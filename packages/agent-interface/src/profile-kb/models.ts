@@ -417,7 +417,7 @@ export const profileKbModels: readonly ProfileKbModel[] = [
     name: "DeepSeek V4 Flash",
     vendor: "DeepSeek",
     surfaces: ["api", "router", "opencode"],
-    aliases: [],
+    aliases: ["deepseek-v4-flash-0731"],
     nativeEfforts: deepseekV4Efforts,
     claims: [
       claim("The original V4 Flash API model ID was deepseek-v4-flash.", {
@@ -426,8 +426,12 @@ export const profileKbModels: readonly ProfileKbModel[] = [
         checkedAt: "2026-12-20",
         authority: "primary",
       }),
-      claim("Use max for the highest effort. DeepSeek translates xhigh to high.",
-        { ...deepseekThinking, checkedAt: "2026-12-20" }),
+      claim("V4 Pro and V4 Flash take low, high and max.", {
+        url: "https://api-docs.deepseek.com/news/news260813/",
+        locator: "Flexible reasoning effort",
+        checkedAt: "2026-12-20",
+        authority: "primary",
+      }),
     ],
   }),
   kbEntry({

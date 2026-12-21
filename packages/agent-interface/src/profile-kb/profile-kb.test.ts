@@ -129,7 +129,7 @@ describe("model lookup", () => {
       "deepseek/deepseek-v4-pro", "together/deepseek-ai/DeepSeek-V4-Pro-0813",
       "fireworks/accounts/fireworks/models/deepseek-v4-flash", "deepseek-flash",
       "router/deepseek/deepseek-v4.1-flash", "fireworks/deepseek-v4p1-flash",
-      "deepseek-v4.1-flash-1214",
+      "deepseek-v4.1-flash-1214", "deepseek/deepseek-v4-flash-0731",
     ]) {
       expect(nativeReasoningControl("opencode", "ultracode", model), model).toBe("max");
       expect(nativeReasoningControl("opencode", "xhigh", model), model).toBe("high");
