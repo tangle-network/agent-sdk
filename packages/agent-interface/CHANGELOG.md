@@ -1,5 +1,11 @@
 # @tangle-network/agent-interface
 
+## 5.10.57
+
+### Patch Changes
+
+- 7297b4e: Send the Max reasoning setting as `max` on OpenCode for DeepSeek V4 Pro, V4 Flash and the hosted V4.1 Flash model IDs. DeepSeek treats `xhigh` as High.
+
 ## 5.10.56
 
 ### Patch Changes
