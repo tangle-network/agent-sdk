@@ -1,6 +1,6 @@
 {
   "name": "@tangle-network/agent-interface",
-  "version": "5.10.59",
+  "version": "5.10.60",
   "type": "module",
   "sideEffects": false,
   "license": "MIT",
