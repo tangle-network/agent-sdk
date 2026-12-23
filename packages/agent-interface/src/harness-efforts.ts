@@ -21,7 +21,8 @@ export interface HarnessEffortRule {
   readonly version: string;
   /**
    * The token for each level the CLI takes. A level left out is not offered; asked for anyway, it
-   * runs as the next one up. `null`: the level is taken by sending nothing.
+   * runs as the next one up, and above the CLI's highest as that. `null`: the level is taken by
+   * sending nothing.
    */
   readonly tokens: Readonly<Partial<Record<ReasoningEffort, string | null>>>;
   /** The CLI hands the token to the model as it is, so a level the model lacks is resolved here. */
@@ -62,6 +63,17 @@ export const harnessEfforts: Readonly<Partial<Record<HarnessType, HarnessEffortR
     tokens: { none: "off", low: "low", high: "high", ultracode: "max" },
     followsModel: true,
   },
+  // The `modelConfigs` thinking level, an enum with these four. Gemini 2.5 and older take a token
+  // budget in its place.
+  gemini: {
+    control: "thinkingConfig.thinkingLevel",
+    version: "0.71.1",
+    tokens: { minimal: "minimal", low: "low", medium: "medium", high: "high" },
+    followsModel: true,
+    models: /^(?!(?:.*\/)?gemini-[12]\.)/iu,
+  },
+  // The model's own `effort` parameter: `--model '<model>[effort=high]'`, or its ACP thought level.
+  cursor: { control: "--model [effort]", version: "2026.11.22-e9042b2", tokens: { none: "none", ...fromLow }, followsModel: true },
   // goose parses `xhigh` as `max`, and ignores a value it cannot parse. Its OpenAI provider, the one
   // that takes a caller's endpoint, knows only these names to reason.
   goose: {
@@ -133,7 +145,8 @@ export function seatHonorsEffort(harness: HarnessType, effort: ReasoningEffort, 
 
 /**
  * The exact token the harness process receives for a level, shared by argv builders and receipt
- * verification. A level the harness lacks runs as its next one up; `null` means no control is sent.
+ * verification. A level the harness lacks runs as its next one up, or as its highest; `null` means
+ * no control is sent.
  */
 export function nativeReasoningControl(
   harness: HarnessType,
@@ -154,7 +167,8 @@ export function nativeReasoningControl(
   }
   // Kimi's own word for thinking without a depth.
   if (harness === "kimi-code" && listed?.onOff && sent !== "none") return "on";
-  const level = REASONING_EFFORTS.slice(REASONING_EFFORTS.indexOf(sent)).find((e) => e in rule.tokens);
+  const at = REASONING_EFFORTS.indexOf(sent);
+  const level = [...REASONING_EFFORTS.slice(at), ...REASONING_EFFORTS.slice(0, at).reverse()].find((e) => e in rule.tokens);
   return level === undefined ? null : (rule.tokens[level] ?? null);
 }
 
