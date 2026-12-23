@@ -70,7 +70,6 @@ describe("harness ↔ model compatibility", () => {
     expect(harnessSupportsModel("cursor", "anthropic/claude-sonnet-4-6")).toBe(true);
     expect(snapHarnessToModel("cursor", "zai/glm-4.7")).toBe("cursor");
     expect(harnessHonorsModel("cursor")).toBe(true);
-    // Cursor takes an effort only inside its model id (`model[effort=high]`), which no launcher writes.
     expect(harnessHonorsSelectors("cursor")).toBe(true);
   });
 
