@@ -71,7 +71,7 @@ describe("harness ↔ model compatibility", () => {
     expect(snapHarnessToModel("cursor", "zai/glm-4.7")).toBe("cursor");
     expect(harnessHonorsModel("cursor")).toBe(true);
     // Cursor takes an effort only inside its model id (`model[effort=high]`), which no launcher writes.
-    expect(harnessHonorsSelectors("cursor")).toBe(false);
+    expect(harnessHonorsSelectors("cursor")).toBe(true);
   });
 
   it("prime is router-backed and expresses the pi line's full thinking set", () => {
@@ -217,8 +217,10 @@ describe("reasoning efforts", () => {
       nanocode: fromLow,
       "deepseek-harness": ["off", "low", "low", "high", "high", "max", "max"],
       goose: ["none", "low", "low", "medium", "high", "max", "max"],
+      gemini: ["minimal", "minimal", "low", "medium", "high", "high", "high"],
+      cursor: fromLow,
       ...Object.fromEntries(
-        ["nanoclaw", "gemini", "cursor", "exo", "acp", "cli-base", "qwen-code"]
+        ["nanoclaw", "exo", "acp", "cli-base", "qwen-code"]
           .map((h) => [h, full.map(() => null)]),
       ),
     });
@@ -234,6 +236,9 @@ describe("reasoning efforts", () => {
     expect(sent("opencode", "deepseek-v4p1-flash")).toEqual([null, "low", "low", "high", "high", "high", "max"]);
     expect(sent("kimi-code", "moonshotai/kimi-k3")).toEqual(["low", "low", "low", "high", "high", "max", "max"]);
     expect(sent("kimi-code", "moonshotai/kimi-k2.6")).toEqual(["off", "on", "on", "on", "on", "on", "on"]);
+    // Gemini CLI has no budget control for the models that take one.
+    expect(sent("gemini", "gemini-3.8-pro")).toEqual(["low", "low", "low", "medium", "high", "high", "high"]);
+    expect(sent("gemini", "google/gemini-2.5-pro").every((token) => token === null)).toBe(true);
     // Codex runs `ultra` as medium for a model outside its own catalog.
     expect(sent("codex", "zai/glm-5.3").at(-1)).toBe("max");
     expect(sent("codex", "gpt-6.2-sol").at(-1)).toBe("ultra");
@@ -281,7 +286,7 @@ describe("per-turn selector support", () => {
   });
 
   it("flags harnesses that drop the reasoning effort", () => {
-    for (const h of ["nanoclaw", "acp", "gemini"] as const) {
+    for (const h of ["nanoclaw", "acp", "exo"] as const) {
       expect(harnessHonorsEffort(h)).toBe(false);
     }
     for (const h of ["openclaw", "factory-droids", "hermes"] as const) {
