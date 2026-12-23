@@ -72,6 +72,20 @@ map. The executor projects the selected maps before materialization and must
 refuse a stage whose native harness cannot honor them. A missing grant map does
 not prove which built-in tools the harness actually exposes.
 
+## Reasoning levels
+
+`src/harness-efforts.ts` and `src/model-efforts.ts` are the only tables of which reasoning
+level each coding agent and each model takes. Read them through:
+
+- `reasoningEffortsFor(harness, { id })`: the levels a picker offers.
+- `nativeReasoningControl(harness, effort, model)`: the token the agent's process receives.
+- `reasoningCell(harness, effort, model)`: whether the pair takes the level, that token, and
+  the level the model runs at. When `offered` is false, say what runs instead.
+- `findModelEfforts(model)`: the levels a model's vendor documents, or undefined for a model
+  the table has not read. An unread model is not narrowed.
+
+A CLI pin that moves needs its row's `version` and tokens read again; a new model needs a rule.
+
 ## Profile measurements
 
 `measureAgentProfile(profile)` returns the canonical profile digest and JSON byte size,
