@@ -30,14 +30,6 @@ const deepseekThinking = source(
   "https://api-docs.deepseek.com/guides/thinking_mode/",
   "Thinking mode toggle and effort control; tool calls",
 );
-const deepseekV4Efforts = {
-  minimal: "low",
-  low: "low",
-  medium: "high",
-  high: "high",
-  xhigh: "high",
-  ultracode: "max",
-} as const;
 const glmModel = source(
   "https://docs.z.ai/guides/llm/glm-5.3#feature-changes",
   "Feature changes",
@@ -405,7 +397,6 @@ export const profileKbModels: readonly ProfileKbModel[] = [
     vendor: "DeepSeek",
     surfaces: ["api", "router", "opencode"],
     aliases: ["deepseek-v4-pro-0813"],
-    nativeEfforts: deepseekV4Efforts,
     claims: [
       claim("The API serves DeepSeek V4 Pro under deepseek-v4-pro.", { ...deepseekModel, checkedAt: "2026-12-20" }),
       claim("V4 Pro takes low, high and max. Ultra maps to max and xhigh maps to high.",
@@ -418,7 +409,6 @@ export const profileKbModels: readonly ProfileKbModel[] = [
     vendor: "DeepSeek",
     surfaces: ["api", "router", "opencode"],
     aliases: ["deepseek-v4-flash-0731"],
-    nativeEfforts: deepseekV4Efforts,
     claims: [
       claim("The original V4 Flash API model ID was deepseek-v4-flash.", {
         url: "https://api-docs.deepseek.com/news/news260424/",
@@ -443,7 +433,6 @@ export const profileKbModels: readonly ProfileKbModel[] = [
       "deepseek-flash", "deepseek/deepseek-v4.1-flash", "opencode/deepseek-v4.1-flash-free",
       "deepseek-v4p1-flash", "deepseek-v4.1-flash-1017", "deepseek-v4.1-flash-1214",
     ],
-    nativeEfforts: deepseekV4Efforts,
     claims: [
       claim(
         "DeepSeek API ID deepseek-flash denotes V4.1-Flash: 1M context, 384K output, vision and tools; non-thinking mode is available. Router naming is a separate contract.",
@@ -526,14 +515,6 @@ export const profileKbModels: readonly ProfileKbModel[] = [
     vendor: "Moonshot AI",
     surfaces: ["opencode"],
     aliases: ["kimi-code/k3.1-pro", "kimi-code-plan-cn/k3.1-pro", "kimi-for-coding/k3.1-pro"],
-    nativeEfforts: {
-      minimal: "low",
-      low: "low",
-      medium: "high",
-      high: "high",
-      xhigh: "high",
-      ultracode: "max",
-    },
     claims: [
       claim(
         "Kimi Code membership serves k3.1-pro with low, high and max thinking effort.",

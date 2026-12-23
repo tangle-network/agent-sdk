@@ -4,7 +4,10 @@ import {
   type ReasoningEffort,
 } from "./agent-profile.js";
 import { resolveHarnessType, type HarnessType } from "./harness.js";
-import { findProfileKbModel } from "./profile-kb/models.js";
+import { harnessHonorsEffort, harnessReasoningEfforts } from "./harness-efforts.js";
+
+export * from "./harness-efforts.js";
+export * from "./model-efforts.js";
 
 /** Canonical harness/model, effort and prompt controls. Model-specific capability comes from the serving catalog. */
 
@@ -279,179 +282,24 @@ export function snapHarnessToModel(
   return preferredHarnessForModel(modelId) ?? "opencode";
 }
 
-// ── Reasoning-effort support ──────────────────────────────────────────────────
-
-/**
- * The explicit reasoning-effort set a harness's runtime accepts when it ISN'T a plain `none…ceiling`
- * slice — measured against the pinned CLI binaries, NOT inferred from the canonical ladder:
- *   - codex: `model_reasoning_effort` accepts `none|minimal|low|medium|high|xhigh|max`, plus `ultra`
- *     which the API's own enumeration omits but accepts end-to-end; canonical `ultracode` maps to
- *     native `ultra`. Per-model catalog data narrows this list.
- *   - claude-code: `--effort` accepts `low|medium|high|xhigh|max`; canonical `ultracode` maps to
- *     native `max`. It cannot express `none` or `minimal`, and an unsupported value is warned about
- *     and silently replaced with the default rather than rejected — so the set must not overstate.
- *   - pi: `--thinking` accepts `off|minimal|low|medium|high|xhigh|max` (pi 1.4.0
- *     `cli/args.js`); canonical `none` maps to `off` and `ultracode` to `max`.
- *   - prime: the prime fork of the pi line accepts the same `--thinking` set
- *     (`off|minimal|low|medium|high|xhigh|max`); canonical `none` maps to `off` and `ultracode` to
- *     `max`.
- *   - openclaw: `--thinking` accepts `off|minimal|low|medium|high|xhigh|max` (and `adaptive`, which
- *     defers the choice rather than naming a rung); canonical `none` maps to `off` and `ultracode`
- *     to `max`.
- *   - kimi-code: `--thinking` is binary. Canonical `none` emits `--no-thinking`; any non-none level
- *     emits `--thinking`, represented here by `high`.
- */
-const harnessReasoningEffortsOverride: Partial<
-  Record<HarnessType, readonly ReasoningEffort[]>
-> = {
-  "claude-code": ["low", "medium", "high", "xhigh", "ultracode"],
-  "kimi-code": ["none", "high"],
-};
-
-/**
- * The ceiling for harnesses whose set IS a plain `none…ceiling` slice. Only the no-thinking runners
- * need an entry (`cli-base` has no agent; `nanoclaw` sends no thinking flag). Harnesses with a
- * provider-clamped or non-contiguous set live in {@link harnessReasoningEffortsOverride}; router /
- * model-driven harnesses (opencode, gemini, …) have no entry → default to the full ladder, narrowed
- * by the model's own capability.
- */
-const harnessReasoningCeiling: Partial<Record<HarnessType, ReasoningEffort>> = {
-  "cli-base": "none",
-  nanoclaw: "none",
-};
-
-/** The reasoning efforts a harness can express, independent of model — its explicit override set, or
- *  `none` up to its ceiling (default `ultracode` for router/model-driven harnesses). */
-export function harnessReasoningEfforts(
-  harness: HarnessType,
-): readonly ReasoningEffort[] {
-  const override = harnessReasoningEffortsOverride[harness];
-  if (override) return override;
-  const ceiling = harnessReasoningCeiling[harness] ?? "ultracode";
-  return reasoningLadder.slice(0, reasoningLadder.indexOf(ceiling) + 1);
-}
-
-/** What the caller knows about a model's own reasoning capability (from a model catalog). */
-export interface ModelReasoningCapability {
-  /** Does the model reason at all? `false` → only `none` is offered, on any harness. */
-  supportsReasoning?: boolean;
-  /** The model's own ceiling, if narrower than the harness's. */
-  maxEffort?: ReasoningEffort;
-}
-
-/**
- * The effective reasoning efforts for a (harness, model) pair: the harness clamp, further narrowed by
- * the model's own capability. A model that doesn't reason collapses to `['none']`; a model with a
- * lower ceiling caps the list there. Pass `model` from your catalog; omit it for the harness-only set.
- */
-export function reasoningEffortsFor(
-  harness: HarnessType,
-  model?: ModelReasoningCapability | null,
-): readonly ReasoningEffort[] {
-  if (model?.supportsReasoning === false) return ["none"];
-  let efforts = harnessReasoningEfforts(harness);
-  if (model?.maxEffort) {
-    const cap = reasoningLadder.indexOf(model.maxEffort);
-    if (cap >= 0)
-      efforts = efforts.filter((e) => reasoningLadder.indexOf(e) <= cap);
-  }
-  return efforts;
-}
-
-// ── Native reasoning control (the exact token the harness process receives) ───
-
-/**
- * CLI controls recorded as reasoningEffort.applied in materialization receipts:
- *   - claude-code — `--effort <value>`; it cannot express `none` or `minimal`, so both clamp to
- *     `low`, and `ultracode` becomes its ceiling `max`.
- *   - codex — `-c model_reasoning_effort="<value>"`; it takes the canonical rungs directly and
- *     names its ceiling `ultra`.
- *   - pi, prime and openclaw — `--thinking <value>`; `none` becomes `off` and `ultracode` reaches
- *     `max` (pi 1.4.0 `cli/args.js`, the prime fork's `cli/args.ts`, openclaw `agent --help`).
- *   - kimi-code — the control is the FLAG itself, `--thinking` or `--no-thinking`, because kimi's
- *     thinking switch is binary. `medium` is its default and passes no flag at all.
- *   - opencode — `--variant <value>`; `none` omits the flag. The sourced model KB owns native
- *     effort translations (Flash uses low/high/max). Otherwise `ultracode` becomes `max` for GLM
- *     and `xhigh` for other/unknown models; other rungs pass through.
- * Unlisted harnesses apply no native control (see {@link harnessHonorsEffort}).
- */
-const thinkingRung = (effort: ReasoningEffort) => {
-  if (effort === "none") return "off";
-  return effort === "ultracode" ? "max" : effort;
-};
-
-const harnessNativeReasoningControl: Partial<
-  Record<HarnessType, (effort: ReasoningEffort, model?: string) => string | null>
-> = {
-  "claude-code": (effort) => {
-    if (effort === "none" || effort === "minimal") return "low";
-    return effort === "ultracode" ? "max" : effort;
-  },
-  codex: (effort) => (effort === "ultracode" ? "ultra" : effort),
-  pi: thinkingRung,
-  prime: thinkingRung,
-  openclaw: thinkingRung,
-  "kimi-code": (effort) => {
-    if (effort === "medium") return null;
-    return effort === "none" || effort === "minimal" || effort === "low"
-      ? "--no-thinking"
-      : "--thinking";
-  },
-  opencode: (effort, model) => {
-    if (effort === "none") return null;
-    const native = findProfileKbModel(model)?.nativeEfforts?.[effort];
-    if (native !== undefined) return native;
-    if (effort !== "ultracode") return effort;
-    return /(?:^|\/)glm-/iu.test(model ?? "") ? "max" : "xhigh";
-  },
-};
-
-/** Native token shared by argv builders and receipt verification; null means no control. */
-export function nativeReasoningControl(
-  harness: HarnessType,
-  effort: ReasoningEffort | null,
-  model?: string,
-): string | null {
-  if (effort === null) return null;
-  return harnessNativeReasoningControl[harness]?.(effort, model) ?? null;
-}
-
 // ── Per-turn selector support (does the harness honor the chat pickers?) ──────
 
 /**
- * Harnesses whose runner DROPS a per-turn selector — grounded in the cli-bridge adapter audit, NOT a
- * guess. Most harnesses honor both selectors, so only the exceptions are listed; a harness absent from
- * a set honors that selector.
- *
- *   - model dropped:  `amp` (own agent picks the model), `openclaw` (dispatcher routes by its own
- *     config), `nanoclaw` (socket-bridge runner is config/env-driven).
- *   - effort dropped: `amp`, `factory-droids`, `hermes`, `nanoclaw`, and `acp` (no thinking flag is
- *     plumbed to the underlying CLI — the runner reads no `reasoningEffort`).
- *
- * This is distinct from {@link reasoningEffortsFor} (which levels a harness can EXPRESS): a picker uses
- * these to trim or mark harnesses up front, so a user's model/effort choice is never silently ignored.
+ * Harnesses whose runner DROPS a per-turn model — grounded in the cli-bridge adapter audit, NOT a
+ * guess: `amp` (own agent picks the model), `openclaw` (dispatcher routes by its own config) and
+ * `nanoclaw` (socket-bridge runner is config/env-driven).
+ * A picker uses this and {@link harnessHonorsEffort} to trim or mark harnesses up front, so a user's
+ * model or effort choice is never silently ignored.
  */
 const harnessIgnoresModel: ReadonlySet<HarnessType> = new Set([
   "amp",
   "openclaw",
   "nanoclaw",
 ]);
-const harnessIgnoresEffort: ReadonlySet<HarnessType> = new Set([
-  "amp",
-  "factory-droids",
-  "hermes",
-  "nanoclaw",
-  "acp",
-]);
 
 /** Whether the harness's runner honors a per-turn MODEL override (vs. picking the model itself). */
 export function harnessHonorsModel(harness: HarnessType): boolean {
   return !harnessIgnoresModel.has(harness);
-}
-
-/** Whether the harness's runner honors a reasoning-EFFORT override (vs. dropping it). */
-export function harnessHonorsEffort(harness: HarnessType): boolean {
-  return !harnessIgnoresEffort.has(harness);
 }
 
 /** Whether the harness honors BOTH chat selectors — i.e. the model and effort pickers are live. */
