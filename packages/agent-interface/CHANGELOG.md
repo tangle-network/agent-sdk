@@ -1,5 +1,11 @@
 # @tangle-network/agent-interface
 
+## 5.10.60
+
+### Patch Changes
+
+- b99685b: Grok takes the level its model lists, and goose offers a level only for the models it sends one for.
+
 ## 5.10.59
 
 ### Patch Changes
