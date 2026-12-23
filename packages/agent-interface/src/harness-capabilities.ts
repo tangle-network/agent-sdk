@@ -4,7 +4,7 @@ import {
   type ReasoningEffort,
 } from "./agent-profile.js";
 import { resolveHarnessType, type HarnessType } from "./harness.js";
-import { harnessHonorsEffort, harnessReasoningEfforts } from "./harness-efforts.js";
+import { harnessHonorsEffort, seatHonorsEffort } from "./harness-efforts.js";
 
 export * from "./harness-efforts.js";
 export * from "./model-efforts.js";
@@ -39,8 +39,8 @@ export function parseSeatSpec(value: string): SeatSpec {
   if (effort !== undefined && !REASONING_EFFORTS.includes(effort as ReasoningEffort))
     throw new SeatSpecError("SEAT_SYNTAX", `Unknown reasoning effort '${effort}'; use ${REASONING_EFFORTS.join(", ")}`);
   const reasoningEffort = effort as ReasoningEffort | undefined;
-  if (reasoningEffort !== undefined && (!harnessHonorsEffort(harness) || !harnessReasoningEfforts(harness).includes(reasoningEffort)))
-    throw new SeatSpecError("SEAT_EFFORT_UNSUPPORTED", `Harness ${harness} cannot honor reasoning effort '${reasoningEffort}'`);
+  if (reasoningEffort !== undefined && !seatHonorsEffort(harness, reasoningEffort, model))
+    throw new SeatSpecError("SEAT_EFFORT_UNSUPPORTED", `Harness ${harness} cannot honor reasoning effort '${reasoningEffort}' on ${model}`);
   const support = harnessModelSupport(harness, model, { reasoningEffort });
   if (!support.supported) throw new SeatSpecError("MODEL_PROVIDER_MISMATCH", support.message);
   return { harness, model, provider: support.provider, ...(reasoningEffort === undefined ? {} : { reasoningEffort }) };
