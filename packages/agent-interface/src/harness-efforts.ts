@@ -26,6 +26,8 @@ export interface HarnessEffortRule {
   readonly tokens: Readonly<Partial<Record<ReasoningEffort, string | null>>>;
   /** The CLI hands the token to the model as it is, so a level the model lacks is resolved here. */
   readonly followsModel?: true;
+  /** The CLI sends a level only for these models, and drops it without a word for any other. */
+  readonly models?: RegExp;
 }
 
 const own = { minimal: "minimal", low: "low", medium: "medium", high: "high", xhigh: "xhigh" };
@@ -45,10 +47,11 @@ export const harnessEfforts: Readonly<Partial<Record<HarnessType, HarnessEffortR
   pi: { control: "--thinking", version: "1.6.1", tokens: thinking },
   prime: { control: "--thinking", version: "0.10.5", tokens: thinking },
   openclaw: { control: "--thinking", version: "2026.11.10", tokens: thinking },
-  // Each of these four refuses any other value. Amp takes one only with a model, on a new thread.
+  // Each of these refuses any other value. Amp takes one only with a model, on a new thread.
   amp: { control: "--effort", version: "0.0.1795651259", tokens: full },
   "factory-droids": { control: "reasoningEffort", version: "1.21.0", tokens: full },
-  grok: { control: "--effort", version: "1.0.92", tokens: full },
+  // grok refuses a level its model's config entry does not list.
+  grok: { control: "--effort", version: "1.0.92", tokens: full, followsModel: true },
   "github-copilot": { control: "--effort", version: "1.0.116", tokens: full },
   hermes: { control: "agent.reasoning_effort", version: "0.23.4", tokens: full },
   nanocode: { control: "-t", version: "0.7.0", tokens: { none: "none", ...fromLow } },
@@ -59,13 +62,18 @@ export const harnessEfforts: Readonly<Partial<Record<HarnessType, HarnessEffortR
     tokens: { none: "off", low: "low", high: "high", ultracode: "max" },
     followsModel: true,
   },
-  // goose parses `xhigh` as `max`, and ignores a value it cannot parse.
+  // goose parses `xhigh` as `max`, and ignores a value it cannot parse. Its OpenAI provider, the one
+  // that takes a caller's endpoint, knows only these names to reason.
   goose: {
     control: "GOOSE_THINKING_EFFORT",
     version: "1.64.0",
     tokens: { none: "none", low: "low", medium: "medium", high: "high", ultracode: "max" },
+    models: /(?:^|[-/])(?:o\d+(?:$|-)|gpt-[56](?:$|[-.]))|^grok-(?:4\.[35]|3-mini)/iu,
   },
 };
+
+const reaches = (rule: HarnessEffortRule, model: string | null | undefined) =>
+  !rule.models || !model || rule.models.test(model);
 
 /** Codex sends `ultra` as `max` for a model in its own catalog, and as `medium` for any other. */
 const codexTop = (model: string | undefined) =>
@@ -101,6 +109,8 @@ export function reasoningEffortsFor(
   model?: ModelReasoningCapability | null,
 ): readonly ReasoningEffort[] {
   if (model?.supportsReasoning === false) return ["none"];
+  const rule = harnessEfforts[harness];
+  if (rule && !reaches(rule, model?.id)) return ["none"];
   const listed = findModelEfforts(model?.id)?.efforts;
   const cap = model?.maxEffort ? REASONING_EFFORTS.indexOf(model.maxEffort) : -1;
   const efforts = harnessReasoningEfforts(harness).filter(
@@ -131,7 +141,7 @@ export function nativeReasoningControl(
   model?: string,
 ): string | null {
   const rule = harnessEfforts[harness];
-  if (!rule || effort === null) return null;
+  if (!rule || effort === null || !reaches(rule, model)) return null;
   const listed = rule.followsModel ? findModelEfforts(model) : undefined;
   if (listed?.efforts.length === 0) return null;
   const sent = listed
@@ -170,7 +180,8 @@ export function reasoningCell(
 ): ReasoningCell {
   const native = nativeReasoningControl(harness, effort, model);
   const listed = findModelEfforts(model);
-  const offered = harnessHonorsEffort(harness) && harnessReasoningEfforts(harness).includes(effort)
+  const rule = harnessEfforts[harness];
+  const offered = rule !== undefined && effort in rule.tokens && reaches(rule, model)
     && (!listed || listed.efforts.includes(toModelEffort(effort)));
   if (native === null) return { offered, native, upstream: offered && effort === "none" ? "none" : null };
   const sent = upstreamOf[native] ?? (native as ModelEffort);
