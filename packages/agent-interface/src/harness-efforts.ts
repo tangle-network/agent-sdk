@@ -112,6 +112,16 @@ export function reasoningEffortsFor(
 }
 
 /**
+ * Whether an authored seat may name this level. A level the model rounds is allowed, and
+ * {@link reasoningCell} says what it runs as. A depth on a model whose thinking is only on or off
+ * is not: nothing runs near it.
+ */
+export function seatHonorsEffort(harness: HarnessType, effort: ReasoningEffort, model: string): boolean {
+  return harnessHonorsEffort(harness) && harnessReasoningEfforts(harness).includes(effort)
+    && (!findModelEfforts(model)?.onOff || reasoningCell(harness, effort, model).offered);
+}
+
+/**
  * The exact token the harness process receives for a level, shared by argv builders and receipt
  * verification. A level the harness lacks runs as its next one up; `null` means no control is sent.
  */

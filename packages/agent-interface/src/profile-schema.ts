@@ -41,10 +41,9 @@ import {
 import { harnessTypeSchema, recordedHarnessTypeSchema } from "./harness.js";
 import { AgentProfileValueError, assertAgentProfileValue, canonicalAgentProfileJson } from "./agent-profile-canonical.js";
 import {
-  harnessHonorsEffort,
+  seatHonorsEffort,
   harnessHonorsModel,
   harnessModelSupport,
-  harnessReasoningEfforts,
   harnessSystemPromptIntents,
   resolveModelProvider,
 } from "./harness-capabilities.js";
@@ -616,8 +615,7 @@ export const recordedAgentProfileSchema = z
         if (!support.supported) {
           context.addIssue({ code: "custom", path: ["seats", index, "model"], message: support.message });
         }
-        if (effort !== undefined && (!harnessHonorsEffort(live.data) ||
-            !harnessReasoningEfforts(live.data).includes(effort))) {
+        if (effort !== undefined && !seatHonorsEffort(live.data, effort, seat.model)) {
           context.addIssue({ code: "custom", path: ["seats", index, "reasoningEffort"], message: "seat harness cannot honor the stage reasoning effort" });
         }
         const prompt = harnessSystemPromptIntents(live.data);
