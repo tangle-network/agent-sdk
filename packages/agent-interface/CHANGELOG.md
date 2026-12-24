@@ -1,5 +1,11 @@
 # @tangle-network/agent-interface
 
+## 5.10.62
+
+### Patch Changes
+
+- 15d69ad: Qwen Code and the ACP backend's default agent, Hermes, take a reasoning level, and the table of levels now says which.
+
 ## 5.10.61
 
 ### Patch Changes
