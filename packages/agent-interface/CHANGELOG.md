@@ -1,5 +1,11 @@
 # @tangle-network/agent-interface
 
+## 5.10.63
+
+### Patch Changes
+
+- 09adbcc: The table of reasoning levels says what Qwen Code sends for its top one: `max` for the GPT models it knows to take it, `xhigh` for any other.
+
 ## 5.10.62
 
 ### Patch Changes
