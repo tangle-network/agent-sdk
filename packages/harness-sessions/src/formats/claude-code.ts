@@ -7,6 +7,8 @@ import { foldedReader, runFold, type SessionFold } from './fold.js'
 import { CLAUDE_CODE_STORES, EVIDENCE, LOCATE_READS, mapLimit, mtimeMs, storeGlob, walkFiles, withinPath } from '../stores.js'
 import { headRecord } from './head.js'
 import { claudeRecordIsMachine, claudeTypedPromptText } from './claude-records.js'
+import { decodeUsage, UsageDecodeError, usageState, type HarnessUsage } from '../usage/decode-usage.js'
+import { USAGE_ROWS } from '../usage/usage-row.js'
 
 const FORMAT = 'claude-code.projects-jsonl' as const
 const STORE = CLAUDE_CODE_STORES[0]
@@ -22,6 +24,69 @@ function usageOf(value: unknown): TokenUsage | null {
     cacheRead: count(value.cache_read_input_tokens),
     cacheWrite: count(value.cache_creation_input_tokens),
   })
+}
+
+/**
+ * The usage of a `claude -p --output-format stream-json` capture, whose `assistant` records carry only the counts
+ * their response opened with. The session's total is decoded from the whole stream. A response keeps its output
+ * count only when its own `message_delta` reported it, or when it is its turn's one response; otherwise it is null.
+ */
+function streamUsage(builder: SessionBuilder): { observe(record: Record<string, unknown>): void; finish(): void } {
+  const state = usageState()
+  const total: TokenUsage = { input: null, output: null, reasoning: null, cacheRead: null, cacheWrite: null }
+  const final = new Set<string>()
+  let streamed = false
+  let readable = true
+  let turnStart = 0
+  const add = (key: keyof TokenUsage, value: number | null): void => {
+    if (value !== null) total[key] = (total[key] ?? 0) + value
+  }
+  const tally = (usage: HarnessUsage): void => {
+    add('input', usage.input === null ? null : usage.input - (usage.cacheRead ?? 0) - (usage.cacheWrite ?? 0))
+    for (const key of ['output', 'reasoning', 'cacheRead', 'cacheWrite'] as const) add(key, usage[key])
+  }
+  return {
+    observe(record) {
+      if (record.type === 'system' && record.subtype === 'init') streamed = true
+      if (!streamed) return
+      try {
+        const { usage } = decodeUsage(USAGE_ROWS['claude-stream-json'], record, state)
+        if (usage !== null) tally(usage)
+      } catch (error) {
+        if (!(error instanceof UsageDecodeError)) throw error
+        readable = false
+      }
+      const event = record.type === 'stream_event' && isRecord(record.event) ? record.event : null
+      if (event?.type === 'message_delta') {
+        const id = str(record.api_message_id) ?? state.open.get(str(record.parent_tool_use_id) ?? '')
+        const call = id === undefined ? undefined : builder.getModelCall(id)
+        const usage = usageOf(event.usage)
+        if (call && usage) {
+          final.add(call.id)
+          call.usage = usage
+          call.stopReason = (isRecord(event.delta) ? str(event.delta.stop_reason) : null) ?? call.stopReason
+        }
+      }
+      if (record.type !== 'result') return
+      const calls = builder.modelCalls.slice(turnStart).filter((call) => call.usage !== null)
+      turnStart = builder.modelCalls.length
+      const only = calls.length === 1 ? calls[0]! : null
+      const usage = usageOf(record.usage)
+      if (only && usage && (usage.output ?? 0) >= (only.usage?.output ?? 0)) {
+        final.add(only.id)
+        only.usage = usage
+        only.stopReason ??= str(record.stop_reason)
+      }
+    },
+    finish() {
+      if (!streamed) return
+      const opened = builder.modelCalls.filter((call) => call.usage !== null && !final.has(call.id))
+      for (const call of opened) call.usage = { ...call.usage!, output: null, reasoning: null }
+      const cut = state.turn !== null && opened.some((call) => builder.modelCalls.indexOf(call) >= turnStart)
+      if (cut) builder.gap('the stream ended inside a turn, so its output tokens are not known')
+      builder.setSessionUsage(readable ? usageOrNull(cut ? { ...total, output: null, reasoning: null } : total) : null)
+    },
+  }
 }
 
 function firstText(parts: Part[]): string {
@@ -63,8 +128,13 @@ export function createFold(ref: SessionRef, mode: BuildMode, stats: SourceStats)
   // by any later conversation record (a stream fed several prompts reports one result per prompt).
   let reported: { failed: boolean; kind: string; message: string | null; at: string | null } | null = null
   const seenUuids = new Set<string>()
+  const streamed = streamUsage(builder)
 
   const observe = (record: Record<string, unknown>): void => {
+    foldRecord(record)
+    streamed.observe(record)
+  }
+  const foldRecord = (record: Record<string, unknown>): void => {
     tallyClaudeRecord(builder, record)
     if (!subagent && record.isSidechain === true) {
       sidechainSkipped += 1
@@ -236,6 +306,7 @@ export function createFold(ref: SessionRef, mode: BuildMode, stats: SourceStats)
   }
 
   const finish = (): SessionBuilder => {
+    streamed.finish()
     builder.source(stats)
     if (sidechainSkipped > 0) builder.gap(`${sidechainSkipped} sidechain records in the main transcript belong to subagents and were not read as this session`)
     if (errors > 0 && builder.modelCalls.every((c) => c.error)) builder.gap('every model call in the session failed')

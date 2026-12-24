@@ -1,0 +1,69 @@
+{
+  "claudeCode": "2.1.358",
+  "model": "claude-sonnet-5-5",
+  "command": "claude -p --output-format stream-json --verbose",
+  "redaction": "Every prompt, text, thinking, tool input and tool result is removed. Session, record, response and tool-call ids are replaced one for one across all files. Only the listed records and their token counters are kept.",
+  "files": {
+    "two.jsonl": {
+      "run": "two prompts to one process (--input-format stream-json)",
+      "sourceSha256": "c42a1fd340153ffa2befe3e3ab4d1470f7a93b92b9d0c7a334d93c8dcdcc554e",
+      "records": 6,
+      "dropped": {
+        "rate_limit_event": 1
+      }
+    },
+    "resume.jsonl": {
+      "run": "the session of two.jsonl resumed in a new process",
+      "sourceSha256": "ceeb803ab3e753fc04e82c4f37f9c3e718cb4998a3cbb1ab7b8867a24b43e43b",
+      "records": 3,
+      "dropped": {
+        "rate_limit_event": 1
+      }
+    },
+    "agent.jsonl": {
+      "run": "a tool call, a subagent, then an answer",
+      "sourceSha256": "5e1c4d0487f53503ae296d51090cb44a0f4c2e4adc9917ff50b3f385eed44a00",
+      "records": 10,
+      "dropped": {
+        "rate_limit_event": 1,
+        "system:task_started": 1,
+        "system:task_progress": 1,
+        "system:task_updated": 1,
+        "system:task_notification": 1
+      }
+    },
+    "agent-partial.jsonl": {
+      "run": "the same prompt with --include-partial-messages",
+      "sourceSha256": "acaa7d57941472378295b63126f5c7da5d02d13496db3b624d725826c5213a2f",
+      "records": 19,
+      "dropped": {
+        "system:status": 3,
+        "stream_event:content_block_start": 3,
+        "stream_event:content_block_delta": 149,
+        "stream_event:content_block_stop": 3,
+        "rate_limit_event": 1,
+        "system:task_started": 1,
+        "system:task_progress": 1,
+        "system:task_updated": 1,
+        "system:task_notification": 1
+      }
+    },
+    "interrupt.jsonl": {
+      "run": "an answer interrupted with a control request, then a second prompt",
+      "sourceSha256": "1d1437de55d396694ef017c7da206a395dda6c9a85d1e3b52ce859626479488b",
+      "records": 7,
+      "dropped": {
+        "control_response": 1,
+        "rate_limit_event": 1
+      }
+    },
+    "killed.jsonl": {
+      "run": "a process killed inside its second response",
+      "sourceSha256": "59b109f1d30a545b0a72534d007d8b71d8d55af1e5130c41651de2d403e97b65",
+      "records": 4,
+      "dropped": {
+        "rate_limit_event": 1
+      }
+    }
+  }
+}

@@ -46,10 +46,17 @@ export interface UsageState {
   session: string | null
   /** Set while a forked Codex rollout replays its parent's records: the child's id that ends the prefix. */
   inheritedUntil: string | null
+  /**
+   * What a Claude stream has counted since its last `result`, and whether a subagent's responses are part of it.
+   * `null` once a `result` settles the turn; a stream that ends with it set was cut off, and its counts are a floor.
+   */
+  turn: { counted: HarnessUsage; subagents: boolean } | null
+  /** The response each Claude conversation (the main one, or a subagent's by its tool call) has open. */
+  readonly open: Map<string, string>
 }
 
 export function usageState(): UsageState {
-  return { calls: new Map(), totals: null, session: null, inheritedUntil: null }
+  return { calls: new Map(), totals: null, session: null, inheritedUntil: null, turn: null, open: new Map() }
 }
 
 /**
@@ -73,6 +80,10 @@ interface Reading {
   id?: string
   /** The last request's counters beside a thread total. */
   last?: HarnessUsage | null
+  /** A response of a Claude subagent. */
+  subagent?: boolean
+  /** A Claude turn's total: `all` counts its subagents, `main` leaves them out. */
+  ends?: 'all' | 'main'
 }
 
 type Path = readonly { key: string; each: boolean }[]
@@ -153,6 +164,8 @@ interface Names {
 }
 
 const CLAUDE: Names = { input: ['input_tokens'], output: ['output_tokens'], cacheRead: ['cache_read_input_tokens'], cacheWrite: ['cache_creation_input_tokens'], reasoning: ['output_tokens_details.thinking_tokens'] }
+/** `result.model_usage_since_last_result`, by model. */
+const CLAUDE_MODEL: Names = { input: ['inputTokens'], output: ['outputTokens'], cacheRead: ['cacheReadInputTokens'], cacheWrite: ['cacheCreationInputTokens'], reasoning: ['thinkingTokens'] }
 const CODEX_SNAKE: Names = { input: ['input_tokens'], output: ['output_tokens'], cacheRead: ['cached_input_tokens'], cacheWrite: ['cache_write_input_tokens'], reasoning: ['reasoning_output_tokens'], subsets: true }
 const CODEX_CAMEL: Names = { input: ['inputTokens'], output: ['outputTokens'], cacheRead: ['cachedInputTokens'], cacheWrite: ['cacheWriteInputTokens'], reasoning: ['reasoningOutputTokens'], subsets: true }
 const OPENCODE: Names = { input: ['input'], output: ['output'], cacheRead: ['cache.read'], cacheWrite: ['cache.write'], reasoning: ['reasoning'], reasoningApart: true }
@@ -221,13 +234,24 @@ type Decoder = (record: Record<string, unknown>, plan: Plan, state: UsageState) 
 const one = (reading: Reading): Reading[] => [reading]
 
 const WIRES: Record<UsageWire, Decoder> = {
-  'claude-assistant': (record, plan) => {
-    if (record.type !== 'assistant') return null
-    const usage = at(record, plan.path)
+  'claude-assistant': (record, plan, state) => {
+    if (record.type === 'result') return claudeTurnTotal(record, plan)
+    const parent = typeof record.parent_tool_use_id === 'string' ? record.parent_tool_use_id : ''
+    const event = record.type === 'stream_event' && isRecord(record.event) ? record.event : null
+    if (event?.type === 'message_delta') {
+      if (event.usage === undefined) return null
+      const id = typeof record.api_message_id === 'string' ? record.api_message_id : state.open.get(parent)
+      if (id === undefined) throw new UsageDecodeError('claude-assistant', 'missing response identity')
+      return one({ usage: read(event.usage, CLAUDE, plan), id, subagent: parent !== '' })
+    }
+    const carrier = event?.type === 'message_start' ? event : record.type === 'assistant' ? record : null
+    if (carrier === null) return null
+    const usage = at(carrier, plan.path)
     if (usage === undefined) return null
-    const id = idAt(record, plan.dedup)
+    const id = idAt(carrier, plan.dedup)
     if (id === undefined) throw new UsageDecodeError('claude-assistant', 'missing response identity')
-    return one({ usage: read(usage, CLAUDE, plan), id })
+    if (event !== null) state.open.set(parent, id)
+    return one({ usage: read(usage, CLAUDE, plan), id, subagent: parent !== '' })
   },
   'claude-usage-delta': (record, plan) => {
     if (record.type !== 'assistant.usage') return null
@@ -320,6 +344,21 @@ const WIRES: Record<UsageWire, Decoder> = {
   },
 }
 
+/**
+ * A `result`'s total for the turn it ends. `model_usage_since_last_result` counts every model call, subagents'
+ * and interrupted ones included. An older CLI has only `usage`, the main conversation's responses, which reads
+ * zero after an interrupt. `modelUsage` is not read: it restores a resumed session's earlier turns.
+ */
+function claudeTurnTotal(record: Record<string, unknown>, plan: Plan): Reading[] | null {
+  const id = typeof record.uuid === 'string' ? record.uuid : undefined
+  const models = isRecord(record.model_usage_since_last_result) ? Object.values(record.model_usage_since_last_result) : []
+  if (models.length > 0) {
+    const total = models.reduce<HarnessUsage | null>((sofar, model) => plus(sofar, read(model, CLAUDE_MODEL, plan)), null)
+    return one({ usage: total!, id, ends: 'all' })
+  }
+  return isRecord(record.usage) ? one({ usage: read(record.usage, CLAUDE, plan), id, ends: 'main' }) : null
+}
+
 function threadReading(total: unknown, last: unknown, spec: Names, plan: Plan): Reading[] | null {
   const lastUsage = isRecord(last) ? read(last, spec, plan) : null
   if (!isRecord(total)) return lastUsage === null ? null : one({ usage: lastUsage })
@@ -346,6 +385,13 @@ function plus(a: HarnessUsage | null, b: HarnessUsage): HarnessUsage {
   return out
 }
 
+/** `usage` with each counter it does not report taken from the response's previous snapshot. */
+function filled(usage: HarnessUsage, previous: HarnessUsage | null): HarnessUsage {
+  const out = { ...usage }
+  for (const field of FIELDS) out[field] ??= previous?.[field] ?? null
+  return out
+}
+
 function unchanged(usage: HarnessUsage): boolean {
   return FIELDS.every((field) => usage[field] === null || usage[field] === 0)
 }
@@ -368,11 +414,22 @@ function account(row: UsageRow, readings: Reading[], state: UsageState): Harness
       return total
     }
     case 'per-response-dedup': {
-      const { usage, id } = readings[0]!
+      const { usage, id, subagent = false, ends } = readings[0]!
+      if (ends !== undefined) {
+        if (id !== undefined && state.calls.has(id)) return null
+        if (id !== undefined) state.calls.set(id, null)
+        const turn = state.turn
+        state.turn = null
+        if (ends === 'main' && turn?.subagents) throw new UsageDecodeError(row.wire, "the turn's total leaves out its subagents, whose responses carry no final counts")
+        const { delta, regressed } = minus(usage, turn?.counted ?? null)
+        if (regressed) throw new UsageDecodeError(row.wire, "the turn's total is below the responses it ends")
+        return unchanged(delta) ? null : delta
+      }
       const previous = state.calls.get(id!) ?? null
       const { delta, regressed } = minus(usage, previous)
       if (regressed) throw new UsageDecodeError(row.wire, `usage decreased within response ${id}`)
-      state.calls.set(id!, usage)
+      state.calls.set(id!, filled(usage, previous))
+      state.turn = { counted: plus(state.turn?.counted ?? null, delta), subagents: subagent || (state.turn?.subagents ?? false) }
       return unchanged(delta) ? null : delta
     }
     case 'cumulative': {

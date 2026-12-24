@@ -60,9 +60,14 @@ function row<const R extends UsageRow>(value: R): R {
 }
 
 export const USAGE_ROWS = {
-  /** `claude -p --output-format stream-json`: one `assistant` record per content block, each repeating its response's usage. */
+  /**
+   * `claude -p --output-format stream-json`. An `assistant` record carries the usage its response opened with, so
+   * its output count is a few tokens whatever was written. The final counts are on the response's `message_delta`
+   * (with `--include-partial-messages`) and, for the whole turn and its subagents, on the `result` that ends it:
+   * pass every record of the stream. Until a turn's `result`, its counts are a floor (`UsageState.turn`).
+   */
   'claude-stream-json': row({ wire: 'claude-assistant', source: 'stream', path: 'message.usage', inputIncludesCache: false, accounting: 'per-response-dedup', dedupKey: 'message.id' }),
-  /** The same `assistant` records as Claude Code writes them to its projects store. */
+  /** `assistant` records as Claude Code writes them to its projects store, once each response's counts are final. */
   'claude-projects-jsonl': row({ wire: 'claude-assistant', source: 'store', path: 'message.usage', inputIncludesCache: false, accounting: 'per-response-dedup', dedupKey: 'message.id' }),
   /** The sidecar's `assistant.usage` frame: the counters that changed since its response's previous snapshot. */
   'claude-usage-delta': row({ wire: 'claude-usage-delta', source: 'stream', path: 'usage', inputIncludesCache: false, accounting: 'per-call' }),
