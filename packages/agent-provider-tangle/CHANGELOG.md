@@ -1,5 +1,13 @@
 # @tangle-network/agent-provider-tangle
 
+## 5.0.45
+
+### Patch Changes
+
+- 375f615: Open the README with how to install and use the Sandbox MCP server.
+- Updated dependencies [15d69ad]
+  - @tangle-network/agent-interface@5.10.62
+
 ## 5.0.44
 
 ### Patch Changes
