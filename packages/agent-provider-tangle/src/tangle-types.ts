@@ -314,7 +314,11 @@ export interface SandboxForkAcknowledgementLike {
 /** A forked Sandbox child can be destroyed with an explicit outcome. */
 export interface SandboxDeleteAcknowledgementLike {
   sandboxId: string;
-  outcome: "destroyed" | "already_absent" | "unknown";
+  outcome: "accepted" | "destroyed" | "already_absent" | "unknown";
+  /** With `accepted`: resolves once the sandbox is deleted, and throws if it was not. */
+  operation?: {
+    wait(options?: { signal?: AbortSignal }): Promise<{ result?: { deleted?: boolean } }>;
+  };
 }
 
 /** Raw TEE evidence returned by Sandbox, before provider-key verification. */
