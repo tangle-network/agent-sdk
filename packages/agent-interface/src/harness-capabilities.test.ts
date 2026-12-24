@@ -219,7 +219,7 @@ describe("reasoning efforts", () => {
       gemini: ["minimal", "minimal", "low", "medium", "high", "high", "high"],
       cursor: fromLow,
       acp: full,
-      "qwen-code": fromLow,
+      "qwen-code": [...fromLow.slice(0, -1), "xhigh"],
       ...Object.fromEntries(
         ["nanoclaw", "exo", "cli-base"]
           .map((h) => [h, full.map(() => null)]),
