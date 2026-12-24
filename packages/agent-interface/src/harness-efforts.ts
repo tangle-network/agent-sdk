@@ -55,6 +55,10 @@ export const harnessEfforts: Readonly<Partial<Record<HarnessType, HarnessEffortR
   grok: { control: "--effort", version: "1.0.92", tokens: full, followsModel: true },
   "github-copilot": { control: "--effort", version: "1.0.116", tokens: full },
   hermes: { control: "agent.reasoning_effort", version: "0.23.4", tokens: full },
+  // The ACP backend runs Hermes unless a profile names another agent, and only Hermes takes a level from it.
+  acp: { control: "agent.reasoning_effort", version: "0.23.4", tokens: full },
+  // `model.generationConfig.reasoning`: `none` is `false`, which stops it asking the model to think.
+  "qwen-code": { control: "model.generationConfig.reasoning.effort", version: "0.31.0", tokens: { none: "none", ...fromLow } },
   nanocode: { control: "-t", version: "0.7.0", tokens: { none: "none", ...fromLow } },
   // An ACP config option; DeepSeek Harness serves DeepSeek models alone and refuses any other value.
   "deepseek-harness": {
