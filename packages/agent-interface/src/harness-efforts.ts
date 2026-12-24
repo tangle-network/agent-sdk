@@ -91,9 +91,12 @@ export const harnessEfforts: Readonly<Partial<Record<HarnessType, HarnessEffortR
 const reaches = (rule: HarnessEffortRule, model: string | null | undefined) =>
   !rule.models || !model || rule.models.test(model);
 
-/** Codex sends `ultra` as `max` for a model in its own catalog, and as `medium` for any other. */
+/**
+ * Codex sends `ultra` as `max` for a model in its own catalog, and as `medium` for any other. Its
+ * catalog stops the Luna models at `max` (0.180.0, `codex debug models`).
+ */
 const codexTop = (model: string | undefined) =>
-  model === undefined || /^(?:.*\/)?(?:gpt-|codex-|o\d)/iu.test(model) ? "ultra" : "max";
+  model === undefined || /^(?:.*\/)?(?:gpt-(?!.*-luna)|codex-|o\d)/iu.test(model) ? "ultra" : "max";
 
 /**
  * Qwen Code itself lowers `max` to `xhigh` on an OpenAI-compatible endpoint, but for the GPT models
