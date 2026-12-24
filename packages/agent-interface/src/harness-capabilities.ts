@@ -7,6 +7,7 @@ import { resolveHarnessType, type HarnessType } from "./harness.js";
 import { harnessHonorsEffort, seatHonorsEffort } from "./harness-efforts.js";
 
 export * from "./harness-efforts.js";
+export * from "./harness-modes.js";
 export * from "./model-efforts.js";
 
 /** Canonical harness/model, effort and prompt controls. Model-specific capability comes from the serving catalog. */
