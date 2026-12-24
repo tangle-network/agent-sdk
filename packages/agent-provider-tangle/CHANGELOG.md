@@ -1,5 +1,11 @@
 # @tangle-network/agent-provider-tangle
 
+## 5.0.44
+
+### Patch Changes
+
+- f884c9c: A fork or source destroy waits for the Sandbox delete to finish when Sandbox answers `accepted`, so it reports `deleted` only once the sandbox is gone.
+
 ## 5.0.43
 
 ### Patch Changes
