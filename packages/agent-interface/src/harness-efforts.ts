@@ -95,6 +95,13 @@ const reaches = (rule: HarnessEffortRule, model: string | null | undefined) =>
 const codexTop = (model: string | undefined) =>
   model === undefined || /^(?:.*\/)?(?:gpt-|codex-|o\d)/iu.test(model) ? "ultra" : "max";
 
+/**
+ * Qwen Code itself lowers `max` to `xhigh` on an OpenAI-compatible endpoint, but for the GPT models
+ * its own table gives `max` (0.31.0 core/reasoning-effort.ts, openaiContentGenerator/provider/default.ts).
+ */
+const qwenTop = (model: string | undefined) =>
+  /^(?:.*\/)?gpt-(?:5\.6(?:-(?:sol|terra|luna))?|6-astra)$/iu.test(model ?? "") ? "max" : "xhigh";
+
 /** Whether a launcher can hand this harness a reasoning level at all. */
 export function harnessHonorsEffort(harness: HarnessType): boolean {
   return harnessEfforts[harness] !== undefined;
@@ -166,6 +173,7 @@ export function nativeReasoningControl(
     : effort;
   if (sent === "ultracode") {
     if (harness === "codex") return codexTop(model);
+    if (harness === "qwen-code") return qwenTop(model);
     // A model outside the table may refuse `max`.
     if (harness === "opencode" && !listed) return "xhigh";
   }
