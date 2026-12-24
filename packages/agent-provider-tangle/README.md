@@ -1,5 +1,49 @@
 # @tangle-network/agent-provider-tangle
 
+Run untrusted code, test suites or coding agents (Claude Code, Codex, OpenCode or Pi) in an isolated cloud Linux machine instead of the user's computer. Each sandbox has a lifetime USD spending cap.
+
+This package contains two things: the Tangle Sandbox MCP server, for agents that need a sandbox as a tool, and the [`AgentEnvironmentProvider` adapter](#provider-adapter), for TypeScript applications.
+
+## Sandbox MCP server
+
+You need a Tangle API key on an account with prepaid credit. See [current prices](https://sandbox.tangle.tools/pricing).
+
+Add the server to your MCP client:
+
+```json
+{
+  "mcpServers": {
+    "tangle-sandbox": {
+      "command": "npx",
+      "args": ["-y", "@tangle-network/agent-provider-tangle"],
+      "env": { "TANGLE_API_KEY": "<your key>" }
+    }
+  }
+}
+```
+
+In Claude Code, the plugin installs the server and its skill together. Set `TANGLE_API_KEY` in the environment first:
+
+```bash
+claude plugin marketplace add tangle-network/agent-sdk
+claude plugin install tangle-sandbox@tangle-network
+```
+
+| Tool | What it does |
+| --- | --- |
+| `sandbox_create` | Creates a sandbox with a `maxSpendUsd` cap and a UUID `requestId`. Pass `agent` to include a coding agent. |
+| `sandbox_exec` | Runs a shell command. |
+| `sandbox_write` | Writes a UTF-8 text file. |
+| `sandbox_read` | Reads a UTF-8 text file. |
+| `sandbox_run_agent` | Sends a prompt to the coding agent chosen at creation. |
+| `sandbox_delete` | Deletes the sandbox permanently. |
+
+A typical task creates a sandbox, writes a file, runs it, reads the output and deletes the sandbox. Pass the returned `sandboxId` and the same `maxSpendUsd` on every later call. If creation times out, retry with the same `requestId` and arguments.
+
+The cap covers sandbox compute and Tangle Router model calls. Third-party services that your code calls may bill separately. Delete each sandbox when you finish with it. The [skill](./skills/tangle-sandbox/SKILL.md) gives agents the full procedure.
+
+## Provider adapter
+
 Wraps `@tangle-network/sandbox` as an `AgentEnvironmentProvider`.
 The Sandbox peer range is [`>=1.0.913 <2.0.0`](./package.json). Model send budgets require the request and receipt validator available in Sandbox 1.0.1105.
 
