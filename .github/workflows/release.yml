@@ -116,6 +116,13 @@ jobs:
           npm install -g npm@12.1.0
           test "$(npm --version)" = "12.1.0"
       - run: pnpm -r build
+      # A merge to main publishes with no other test run between, so a red here
+      # is the last thing that can stop a bad version. The job holds no model
+      # credential: every test that would need one skips.
+      - name: Test every package before its upload
+        if: inputs.inspect_publish_auth != true
+        timeout-minutes: 15
+        run: pnpm -r test
       - run: pnpm check:package-artifacts
       - run: pnpm check:control-artifacts
       - name: Inspect publish authentication without package upload
