@@ -332,20 +332,25 @@ function forkRequest(checkpoint: WorkspaceCheckpointRef): WorkspaceForkRequest {
 describe("Tangle workspace branching", () => {
   it("does not call a fork destroyed when its accepted delete fails", async () => {
     const { box, client } = createFakeSandbox();
+    // The fork is deleted through the sandbox its create returned.
+    const create = client.create;
+    client.create = async (options, requestOptions) => {
+      const child = await create(options, requestOptions);
+      child.delete = async () => ({
+        sandboxId: child.id,
+        outcome: "accepted" as const,
+        operation: {
+          wait: () => Promise.reject(new Error("DELETE_NOT_ADMITTED")),
+        },
+      });
+      return child;
+    };
     const operations = createTangleWorkspaceBranching({ box, client, provider });
     const checkpoint = await operations!.checkpoint(checkpointRequest());
     if (checkpoint.status !== "created") throw new Error("checkpoint setup failed");
     const fork = await operations!.fork(forkRequest(checkpoint.checkpoint));
     if (fork.status !== "created") throw new Error("fork setup failed");
     const targetId = fork.environment.environmentId;
-    const child = await client.get!(targetId);
-    child!.delete = async () => ({
-      sandboxId: targetId,
-      outcome: "accepted" as const,
-      operation: {
-        wait: () => Promise.reject(new Error("DELETE_NOT_ADMITTED")),
-      },
-    });
     const material = { kind: "fork" as const, targetId, provider };
     const cleanup = {
       ...material,
@@ -353,8 +358,11 @@ describe("Tangle workspace branching", () => {
       requestDigest: workspaceCleanupRequestDigest(material),
     };
     await expect(operations!.destroyFork(cleanup)).resolves.toMatchObject({
-      status: "unknown",
+      status: "transport_failure",
+      retryable: true,
+      message: expect.stringContaining("DELETE_NOT_ADMITTED"),
     });
+    expect(await client.get!(targetId)).not.toBeNull();
   });
 
   it("preserves required capture through an environment's checkpoint operations and cleans up an unproved restored child", async () => {
