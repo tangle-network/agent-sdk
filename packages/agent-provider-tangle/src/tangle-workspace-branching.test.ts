@@ -66,10 +66,24 @@ async function seedLegacyFork(
   });
 }
 
-function createFakeSandbox(): {
+/** `accepted`: a delete answers before the sandbox is gone, and its operation ends it. */
+type DeleteAnswer = "destroyed" | "accepted";
+
+function createFakeSandbox(answer: DeleteAnswer = "destroyed"): {
   box: SandboxInstanceLike;
   client: SandboxClientLike;
 } {
+  const deleted = (sandboxId: string, remove: () => void) => {
+    if (answer === "destroyed") {
+      remove();
+      return { sandboxId, outcome: "destroyed" as const };
+    }
+    const wait = async () => {
+      remove();
+      return { sandboxId, result: { deleted: true } };
+    };
+    return { sandboxId, outcome: "accepted" as const, operation: { wait } };
+  };
   const snapshots: Array<{
     snapshotId: string;
     sandboxId: string;
@@ -91,8 +105,9 @@ function createFakeSandbox(): {
       if (sourceDestroyed) {
         return { sandboxId: sourceEnvironmentId, outcome: "already_absent" as const };
       }
-      sourceDestroyed = true;
-      return { sandboxId: sourceEnvironmentId, outcome: "destroyed" as const };
+      return deleted(sourceEnvironmentId, () => {
+        sourceDestroyed = true;
+      });
     },
     async snapshot(options) {
       const key = options?.idempotencyKey ?? "without-key";
@@ -186,8 +201,7 @@ function createFakeSandbox(): {
         metadata: { ...(options?.metadata ?? {}), serverForkKey: key },
         async *streamPrompt() {},
         async delete() {
-          children.delete(childId);
-          return { sandboxId: childId, outcome: "destroyed" as const };
+          return deleted(childId, () => children.delete(childId));
         },
       };
       children.set(childId, child);
@@ -249,8 +263,7 @@ function createFakeSandbox(): {
         }),
         async *streamPrompt() {},
         async delete() {
-          children.delete(childId);
-          return { sandboxId: childId, outcome: "destroyed" as const };
+          return deleted(childId, () => children.delete(childId));
         },
       };
       children.set(childId, child);
@@ -317,6 +330,33 @@ function forkRequest(checkpoint: WorkspaceCheckpointRef): WorkspaceForkRequest {
 }
 
 describe("Tangle workspace branching", () => {
+  it("does not call a fork destroyed when its accepted delete fails", async () => {
+    const { box, client } = createFakeSandbox();
+    const operations = createTangleWorkspaceBranching({ box, client, provider });
+    const checkpoint = await operations!.checkpoint(checkpointRequest());
+    if (checkpoint.status !== "created") throw new Error("checkpoint setup failed");
+    const fork = await operations!.fork(forkRequest(checkpoint.checkpoint));
+    if (fork.status !== "created") throw new Error("fork setup failed");
+    const targetId = fork.environment.environmentId;
+    const child = await client.get!(targetId);
+    child!.delete = async () => ({
+      sandboxId: targetId,
+      outcome: "accepted" as const,
+      operation: {
+        wait: () => Promise.reject(new Error("DELETE_NOT_ADMITTED")),
+      },
+    });
+    const material = { kind: "fork" as const, targetId, provider };
+    const cleanup = {
+      ...material,
+      operationId: "cleanup-failed-delete",
+      requestDigest: workspaceCleanupRequestDigest(material),
+    };
+    await expect(operations!.destroyFork(cleanup)).resolves.toMatchObject({
+      status: "unknown",
+    });
+  });
+
   it("preserves required capture through an environment's checkpoint operations and cleans up an unproved restored child", async () => {
     const { box, client } = createFakeSandbox();
     const proof = { hostId: "host-1", containerId: "a".repeat(64), imageId: `sha256:${"b".repeat(64)}`, bundleRevision: "c".repeat(40), bundleChecksum: `sha256:${"d".repeat(64)}` };
@@ -357,8 +397,8 @@ describe("Tangle workspace branching", () => {
       )
     ).toBe(false);
   });
-  it("passes exact checkpoint, fork, recovery, conflict, and cleanup conformance", async () => {
-    const { box, client } = createFakeSandbox();
+  it.each<DeleteAnswer>(["destroyed", "accepted"])("passes exact checkpoint, fork, recovery, conflict, and cleanup conformance when a delete answers %s", async (answer) => {
+    const { box, client } = createFakeSandbox(answer);
     const operations = createTangleWorkspaceBranching({
       box,
       client,
@@ -631,8 +671,8 @@ describe("Tangle workspace branching", () => {
     expect(result).toMatchObject({ status: "created" });
   });
 
-  it("removes a newly created child when no durable recovery marker exists", async () => {
-    const { box, client } = createFakeSandbox();
+  it.each<DeleteAnswer>(["destroyed", "accepted"])("removes a newly created child when no durable recovery marker exists and a delete answers %s", async (answer) => {
+    const { box, client } = createFakeSandbox(answer);
     const operations = createTangleWorkspaceBranching({
       box,
       client,
@@ -840,8 +880,8 @@ describe("Tangle workspace branching", () => {
     });
   });
 
-  it("retryKeptSourceCleanup deletes marked checkpoints then destroys the kept source", async () => {
-    const { box, client } = createFakeSandbox();
+  it.each<DeleteAnswer>(["destroyed", "accepted"])("retryKeptSourceCleanup deletes marked checkpoints then destroys the kept source when a delete answers %s", async (answer) => {
+    const { box, client } = createFakeSandbox(answer);
     const operations = createTangleWorkspaceBranching({ box, client, provider });
     const first = await operations!.checkpoint(checkpointRequest());
     const secondMaterial = {

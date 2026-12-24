@@ -891,10 +891,7 @@ export function createTangleWorkspaceBranching(
 
     let result: SandboxDeleteAcknowledgementLike;
     try {
-      result = (await awaitWithSignal(
-        child.delete?.(),
-        operation?.signal
-      )) as SandboxDeleteAcknowledgementLike;
+      result = await settledDelete(child, operation?.signal);
     } catch (error) {
       operation?.signal?.throwIfAborted();
       return cleanupTransportFailure(
@@ -970,7 +967,7 @@ export function createTangleWorkspaceBranching(
     }
     let result: SandboxDeleteAcknowledgementLike;
     try {
-      result = (await awaitWithSignal(box.delete(), operation?.signal)) as SandboxDeleteAcknowledgementLike;
+      result = await settledDelete(box, operation?.signal);
     } catch (error) {
       operation?.signal?.throwIfAborted();
       return {
@@ -1265,6 +1262,29 @@ async function confidentialAttestationForChild(
 }
 
 
+/**
+ * Delete a sandbox and answer how that ended. Sandbox can answer `accepted`
+ * while the sandbox is still being deleted; its operation says when it is gone.
+ */
+async function settledDelete(
+  box: SandboxInstanceLike,
+  signal?: AbortSignal
+): Promise<SandboxDeleteAcknowledgementLike> {
+  const answer = (await awaitWithSignal(
+    box.delete?.(),
+    signal
+  )) as SandboxDeleteAcknowledgementLike;
+  if (answer?.outcome !== "accepted" || !answer.operation) return answer;
+  const { result } = await awaitWithSignal(
+    answer.operation.wait(signal ? { signal } : {}),
+    signal
+  );
+  return {
+    sandboxId: answer.sandboxId,
+    outcome: result?.deleted === true ? "destroyed" : "unknown",
+  };
+}
+
 type ForkCompensation =
   | "destroyed"
   | "already_absent"
@@ -1280,10 +1300,7 @@ async function compensateCreatedForkChild(
   if (outcome !== "created") return "not_attempted";
   if (typeof child.delete !== "function") return "unconfirmed";
   try {
-    const acknowledgement = (await awaitWithSignal(
-      child.delete(),
-      signal
-    )) as SandboxDeleteAcknowledgementLike;
+    const acknowledgement = await settledDelete(child, signal);
     if (
       acknowledgement?.sandboxId !== child.id ||
       (acknowledgement.outcome !== "destroyed" &&
