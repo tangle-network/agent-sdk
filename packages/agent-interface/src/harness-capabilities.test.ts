@@ -218,8 +218,10 @@ describe("reasoning efforts", () => {
       goose: ["none", "low", "low", "medium", "high", "max", "max"],
       gemini: ["minimal", "minimal", "low", "medium", "high", "high", "high"],
       cursor: fromLow,
+      acp: full,
+      "qwen-code": fromLow,
       ...Object.fromEntries(
-        ["nanoclaw", "exo", "acp", "cli-base", "qwen-code"]
+        ["nanoclaw", "exo", "cli-base"]
           .map((h) => [h, full.map(() => null)]),
       ),
     });
@@ -285,7 +287,7 @@ describe("per-turn selector support", () => {
   });
 
   it("flags harnesses that drop the reasoning effort", () => {
-    for (const h of ["nanoclaw", "acp", "exo"] as const) {
+    for (const h of ["nanoclaw", "cli-base", "exo"] as const) {
       expect(harnessHonorsEffort(h)).toBe(false);
     }
     for (const h of ["openclaw", "factory-droids", "hermes"] as const) {
