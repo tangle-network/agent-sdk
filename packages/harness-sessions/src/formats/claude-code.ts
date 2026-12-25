@@ -301,7 +301,8 @@ export function createFold(ref: SessionRef, mode: BuildMode, stats: SourceStats)
       if (builder.hasMessage(apiId)) builder.appendParts(apiId, parts)
       return
     }
-    builder.modelCall({ id: apiId, at, provider: null, servedModel: model, requestedModel: null, usage: usageOf(message.usage), costUsd: null, stopReason: str(message.stop_reason), error: null, ...(toolDefinitionSnapshotId === undefined ? {} : { toolDefinitionSnapshotId }) })
+    const effort = str(record.effort)
+    builder.modelCall({ id: apiId, at, provider: null, servedModel: model, requestedModel: null, ...(effort === null ? {} : { reasoningEffort: effort }), usage: usageOf(message.usage), costUsd: null, stopReason: str(message.stop_reason), error: null, ...(toolDefinitionSnapshotId === undefined ? {} : { toolDefinitionSnapshotId }) })
     builder.message({ id: apiId, role: 'assistant', actor: 'agent', at, modelCallId: apiId, parts })
   }
 

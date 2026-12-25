@@ -67,6 +67,7 @@ export function toOtlpSpans(session: HarnessSession, options: OtlpProjectionOpti
         ...(call.usage?.cacheRead != null ? { 'gen_ai.usage.cache_read.input_tokens': call.usage.cacheRead } : {}),
         ...(call.usage?.cacheWrite != null ? { 'gen_ai.usage.cache_creation.input_tokens': call.usage.cacheWrite } : {}),
         ...(call.usage?.reasoning != null ? { 'gen_ai.usage.reasoning_tokens': call.usage.reasoning } : {}),
+        ...(call.reasoningEffort ? { 'gen_ai.request.reasoning_effort': call.reasoningEffort } : {}),
         ...(call.stopReason ? { 'gen_ai.response.finish_reasons': [call.stopReason] } : {}),
         ...(call.error?.httpStatus != null ? { 'http.response.status_code': call.error.httpStatus } : {}),
         'tangle.harness_session.model_source': session.modelSource,

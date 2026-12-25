@@ -84,6 +84,8 @@ export interface ModelCall {
   provider: string | null
   servedModel: string | null
   requestedModel: string | null
+  /** The reasoning effort this call asked for, as the harness wrote it (`high`, `xhigh`); absent when its record names none. */
+  reasoningEffort?: string
   usage: TokenUsage | null
   costUsd: number | null
   stopReason: string | null
