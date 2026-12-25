@@ -1,5 +1,11 @@
 # @tangle-network/harness-sessions
 
+## 1.0.38
+
+### Patch Changes
+
+- 9e871e4: Keep a Claude response's input count when its last usage record reports output tokens alone.
+
 ## 1.0.37
 
 ### Patch Changes
