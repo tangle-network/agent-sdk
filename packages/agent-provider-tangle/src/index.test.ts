@@ -1422,6 +1422,23 @@ describe("createTangleProvider", () => {
     });
 
     await expect(exact.result()).rejects.toThrow(/success flag conflicts/);
+    // A finished run whose answer was cut is a result the caller can read, not a refused one.
+    const cut = {
+      success: false,
+      status: "unknown",
+      response: "Pushed the",
+      error: "The run finished, but the end of its answer did not arrive",
+      executionId: strictControlRef.executionId,
+      durationMs: 1,
+    };
+    result = cut as never;
+    await expect(exact.result()).rejects.toThrow(/invalid run status/);
+    result = { ...cut, errorCode: "ANSWER_INCOMPLETE" } as never;
+    await expect(exact.result()).resolves.toMatchObject({
+      text: "Pushed the",
+      success: false,
+      failure: { kind: "infra", code: "ANSWER_INCOMPLETE" },
+    });
     result = {
       success: true,
       status: "success",

@@ -685,6 +685,7 @@ function sameRequestedInteractions(
 type SandboxRunStatus =
   | "success"
   | "failed"
+  | "unknown"
   | "blocked_on_approval"
   | "awaiting_question"
   | "awaiting_interaction"
@@ -751,6 +752,8 @@ export function validatedSandboxPromptResult(
   const statuses = new Set<SandboxRunStatus>([
     "success",
     "failed",
+    // The run finished and the end of its answer did not arrive. No other result may be undecided.
+    ...(record.errorCode === "ANSWER_INCOMPLETE" ? ["unknown" as const] : []),
     "blocked_on_approval",
     "awaiting_question",
     "awaiting_interaction",

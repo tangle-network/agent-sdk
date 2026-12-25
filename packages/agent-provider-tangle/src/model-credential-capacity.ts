@@ -99,7 +99,7 @@ export function tangleTurnFailure(record: Record<string, unknown>): AgentTurnFai
   if (typeof code !== "string") return undefined;
   const kind = ["provider_quota_exhausted", "upstream_unavailable", "CAPACITY_EXHAUSTED", "HOST_PRESSURE", "PROVISIONING_PAUSED"].includes(code) ? "capacity"
     : ["model_credential_refused", "provider_refused_egress", "PROFILE_UNSUPPORTED", "INVALID_INPUT", "AUTH_FAILED"].includes(code) ? "caller"
-    : ["EXECUTION_INTERRUPTED", "NATIVE_CAPTURE_NOT_CONFIRMED", "TRANSPORT_LOST", "SANDBOX_UNREACHABLE"].includes(code) ? "infra" : undefined;
+    : ["EXECUTION_INTERRUPTED", "NATIVE_CAPTURE_NOT_CONFIRMED", "TRANSPORT_LOST", "SANDBOX_UNREACHABLE", "ANSWER_INCOMPLETE"].includes(code) ? "infra" : undefined;
   if (!kind) return undefined;
   return AgentTurnFailureSchema.parse({kind,code, ...(record.resetAt === undefined ? {} : {resetAt:record.resetAt}),
     ...(record.retryAfterMs === undefined ? {} : {retryAfterMs:record.retryAfterMs})});
