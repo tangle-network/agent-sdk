@@ -22,6 +22,7 @@ import {
 } from "./tangle-capabilities.js";
 import { sandboxInstanceAsEnvironment } from "./tangle-environment.js";
 import { tangleProfileValidator } from "./tangle-profile-validation.js";
+import { TangleCredentialRefusalError } from "./model-credential-capacity.js";
 import {
   confidentialVerifierOption,
   createTangleWorkspaceBranching,
@@ -254,7 +255,8 @@ export function createTangleProvider(
     const availableStaticCredentials = modelCredentials !== undefined &&
       (subscription || (!explicitCredentialIntent && !("cliAuth" in modelCredentials))) ? modelCredentials : undefined;
     if (subscription && availableStaticCredentials === undefined && resolveModelCredentials === undefined) {
-      throw new Error("Tangle subscription profile requires configured modelCredentials before creation");
+      // The same create fails the same way every time, so a caller ends the work instead of trying again.
+      throw new TangleCredentialRefusalError(undefined, "Tangle subscription profile requires configured modelCredentials before creation");
     }
     // Validate placement before contacting the account owner; managed profiles never contact it.
     const defaultOptions = mapCreateInput === undefined

@@ -103,7 +103,9 @@ describe("Tangle per-profile subscription creation", () => {
 
   it("refuses subscription intent without available credentials before provisioning", async () => {
     const { creates, client } = setup();
-    await expect(createTangleProvider({ client }).create({ profile })).rejects.toThrow(/requires configured modelCredentials/);
+    await expect(createTangleProvider({ client }).create({ profile })).rejects.toMatchObject({
+      message: expect.stringMatching(/requires configured modelCredentials/), code: "model_credential_refused", failure: { kind: "caller" },
+    });
     expect(creates).toEqual([]);
   });
 
