@@ -63,6 +63,60 @@ describe('claude-stream-json usage', () => {
     expect(turns(stream).total.output).toBe(85 + 208 + 428 + 85 + 296)
   })
 
+  describe('a response closed by its message_delta', () => {
+    type Counters = Record<string, unknown>
+    type Streamed = { type?: string; message?: { usage?: Counters }; usage?: Counters }
+    const recorded = records('agent-partial')
+    /** The recording, with the counters of each response's opening and closing record passed through `edit`. */
+    const edited = (edit: { opening?: (usage: Counters) => Counters; closing?: (usage: Counters) => Counters }) =>
+      structuredClone(recorded).map((record) => {
+        const event = record.event as Streamed | undefined
+        if (event?.message?.usage) event.message.usage = edit.opening?.(event.message.usage) ?? event.message.usage
+        else if (event?.type === 'message_delta' && event.usage) event.usage = edit.closing?.(event.usage) ?? event.usage
+        return record
+      })
+    /** What each closing record adds to its response. */
+    const closings = (stream: Record<string, unknown>[]) => {
+      const state = usageState()
+      return stream.flatMap((record) => {
+        const { usage } = decodeUsage(USAGE_ROWS['claude-stream-json'], record, state)
+        return (record.event as Streamed | undefined)?.type === 'message_delta' ? [usage] : []
+      })
+    }
+    const outputAlone = ({ output_tokens }: Counters) => ({ output_tokens })
+
+    it('is not counted twice when it repeats the input', () => {
+      expect(closings(recorded)).toEqual([
+        expect.objectContaining({ input: 0, output: 85 - 16 }), expect.objectContaining({ input: 0, output: 208 - 16 }), null,
+      ])
+    })
+
+    it('keeps the input it opened with when only its output is reported', () => {
+      const stream = edited({ closing: outputAlone })
+      // Null would say the response's input is unknown.
+      expect(closings(stream)).toEqual([
+        expect.objectContaining({ input: 0, cacheRead: 0, cacheWrite: 0, output: 85 - 16 }),
+        expect.objectContaining({ input: 0, cacheRead: 0, cacheWrite: 0, output: 208 - 16 }),
+        null,
+      ])
+      expect(turns(stream)).toEqual(turns(recorded))
+    })
+
+    it('leaves a reported zero a zero, and a counter no record reports unknown', () => {
+      const zero = (usage: Counters) => ({ ...usage, input_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 })
+      for (const closing of [zero, outputAlone]) {
+        const state = usageState()
+        const [opened, closed] = edited({ opening: zero, closing })
+          .filter(({ type }) => type === 'stream_event').slice(0, 2)
+          .map((record) => decodeUsage(USAGE_ROWS['claude-stream-json'], record, state).usage)
+        expect(opened).toMatchObject({ input: 0, output: 16 })
+        expect(closed).toMatchObject({ input: 0, output: 85 - 16 })
+      }
+      const silent = edited({ opening: outputAlone, closing: outputAlone }).filter(({ type }) => type === 'stream_event')
+      expect(closings(silent)[0]).toMatchObject({ input: null, output: 85 - 16 })
+    })
+  })
+
   it('counts an interrupted turn, or says it cannot', () => {
     expect(turns(records('interrupt')).ended).toEqual([
       expect.objectContaining({ output: 1_364 }), expect.objectContaining({ output: 1_364 + 99 }),

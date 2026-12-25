@@ -426,9 +426,11 @@ function account(row: UsageRow, readings: Reading[], state: UsageState): Harness
         return unchanged(delta) ? null : delta
       }
       const previous = state.calls.get(id!) ?? null
-      const { delta, regressed } = minus(usage, previous)
+      // A counter a later record leaves out stands as the response last reported it: nothing was added, not unknown.
+      const reported = filled(usage, previous)
+      const { delta, regressed } = minus(reported, previous)
       if (regressed) throw new UsageDecodeError(row.wire, `usage decreased within response ${id}`)
-      state.calls.set(id!, filled(usage, previous))
+      state.calls.set(id!, reported)
       state.turn = { counted: plus(state.turn?.counted ?? null, delta), subagents: subagent || (state.turn?.subagents ?? false) }
       return unchanged(delta) ? null : delta
     }
