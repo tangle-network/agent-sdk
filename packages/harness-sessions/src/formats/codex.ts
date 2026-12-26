@@ -149,6 +149,7 @@ export function createFold(ref: SessionRef, mode: BuildMode, stats: SourceStats)
   const builder = new SessionBuilder(HARNESS, FORMAT, EVIDENCE[FORMAT].servedModel, mode, ref.nativeSessionId, ref.parentNativeSessionId)
   let provider: string | null = null
   let model: string | null = null
+  let effort: string | null = null
   let open: ModelCall | null = null
   let openMessage: string | null = null
   let calls = 0
@@ -170,7 +171,7 @@ export function createFold(ref: SessionRef, mode: BuildMode, stats: SourceStats)
   const openCall = (at: string | null): ModelCall => {
     if (open) return open
     calls += 1
-    open = builder.modelCall({ id: `${builder.nativeSessionId}:response:${calls}`, at, provider, servedModel: model, requestedModel: model, usage: null, costUsd: null, stopReason: null, error: null })
+    open = builder.modelCall({ id: `${builder.nativeSessionId}:response:${calls}`, at, provider, servedModel: model, requestedModel: model, ...(effort === null ? {} : { reasoningEffort: effort }), usage: null, costUsd: null, stopReason: null, error: null })
     openMessage = null
     return open
   }
@@ -249,6 +250,7 @@ export function createFold(ref: SessionRef, mode: BuildMode, stats: SourceStats)
       }
       case 'turn_context': {
         model = str(payload.model) ?? model
+        effort = str(payload.effort) ?? effort
         break
       }
       case 'compacted': {

@@ -44,6 +44,9 @@ describe('Claude Code', () => {
       ['traceproof-scripted-model', SCRIPTED, 'tool_use'],
       ['traceproof-scripted-model', SCRIPTED, 'end_turn'],
     ])
+    // Each call keeps the reasoning effort the CLI recorded for it, and the projection carries it.
+    expect(s.modelCalls.map((c) => c.reasoningEffort)).toEqual(['medium', 'medium', 'medium'])
+    expect(toOtlpSpans(s).filter((span) => span.name === 'llm.call').map((span) => span.attributes['gen_ai.request.reasoning_effort'])).toEqual(['medium', 'medium', 'medium'])
     expect(s.toolCalls.map((t) => [t.name, t.status])).toEqual([['Bash', 'completed'], ['Bash', 'completed']])
     expect(String((s.toolCalls[0]!.input as { command: string }).command)).toContain('TRACEPROOF-WORKER-REAP-TOOL-OUTPUT')
     expect(s.toolCalls[0]!.result?.text).toContain('TRACEPROOF-WORKER-REAP-TOOL-OUTPUT')
