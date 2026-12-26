@@ -221,7 +221,7 @@ describe("reasoning efforts", () => {
       acp: full,
       "qwen-code": [...fromLow.slice(0, -1), "xhigh"],
       ...Object.fromEntries(
-        ["nanoclaw", "exo", "cli-base"]
+        ["nanoclaw", "exo", "cli-base", "antigravity", "bionic"]
           .map((h) => [h, full.map(() => null)]),
       ),
     });
