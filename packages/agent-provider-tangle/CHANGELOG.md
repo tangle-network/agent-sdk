@@ -1,5 +1,11 @@
 # @tangle-network/agent-provider-tangle
 
+## 5.0.46
+
+### Patch Changes
+
+- 1ba987e: Refuse a subscription profile on a provider without credentials as a credential refusal (`model_credential_refused`), so a caller ends the work at once instead of repeating a create that can never succeed.
+
 ## 5.0.45
 
 ### Patch Changes
