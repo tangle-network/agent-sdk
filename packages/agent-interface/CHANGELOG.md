@@ -1,5 +1,12 @@
 # @tangle-network/agent-interface
 
+## 5.10.65
+
+### Patch Changes
+
+- cacbd60: `HarnessType` names `antigravity`, Google's Antigravity CLI (`agy`). It takes no reasoning level until one is read from the program.
+- a876606: `HarnessType` names `bionic`, LM Studio's Bionic agent. It takes no reasoning level until one is read from the program.
+
 ## 5.10.64
 
 ### Patch Changes
