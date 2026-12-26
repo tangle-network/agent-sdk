@@ -30,6 +30,7 @@ export const harnessTypeSchema = z.enum([
   "qwen-code",
   "deepseek-harness",
   "goose",
+  "antigravity",
 ]);
 
 /** One declaration owns runtime validation and the compile-time vocabulary. */
@@ -73,6 +74,7 @@ const HARNESS_DISPLAY_NAMES: Readonly<Record<RecordedHarnessType, string>> = Obj
   "qwen-code": "Qwen Code",
   "deepseek-harness": "DeepSeek Harness",
   goose: "goose",
+  antigravity: "Antigravity CLI",
   forge: "Forge",
 });
 
