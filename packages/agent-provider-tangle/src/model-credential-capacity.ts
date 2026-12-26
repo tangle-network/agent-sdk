@@ -52,8 +52,8 @@ export class TangleCredentialRefusalError extends Error {
   readonly failure: AgentTurnFailure = { kind: "caller", code: this.code };
   declare readonly status?: number;
 
-  constructor(httpStatus?: number) {
-    super("Subscription credential route is unsupported");
+  constructor(httpStatus?: number, message = "Subscription credential route is unsupported") {
+    super(message);
     this.name = "TangleCredentialRefusalError";
     if (httpStatus !== undefined) {
       if (httpStatus !== 400) throw new Error("Credential refusal requires a real client-error response");
