@@ -135,6 +135,17 @@ export type CompactionEvent = {
  * harness's own words.
  */
 export type BackgroundEvent = {
+  child?: {
+    kind: "subagent" | "workflow" | "shell";
+    parent?: { kind: "session" | "child"; id: string };
+    name?: string;
+    model?: string;
+    inSession?: string;
+    turnId?: string;
+    sourceEventId?: string;
+    time?: { started?: number; updated?: number; ended?: number };
+  };
+  toolCallId?: string;
   type: "background";
   id: string;
   kind: string;
