@@ -2,10 +2,20 @@ import { createHash } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import type { InputPart } from "@tangle-network/agent-interface";
 import { createTangleProvider } from "./index.js";
+import { tangleTurnPrompt } from "./tangle-turn-attachments.js";
 import type { SandboxInstanceLike } from "./tangle-types.js";
 import { retainedDeployment, retainedSessionHandle } from "./retained-control-test-helpers.js";
 
 describe("Tangle attachment delivery", () => {
+  it("forwards a remote file URL without reading a host fallback path", async () => {
+    const read = vi.fn();
+    const prompt = tangleTurnPrompt({ id: "sbx-url", async *streamPrompt() {} }, read);
+    const url = "https://example.org/files/notes.txt?version=2";
+    expect(await prompt({ parts: [{ type: "file", url, path: "/caller/other.txt" }] }))
+      .toEqual([{ type: "file", filename: "notes.txt", url }]);
+    expect(read).not.toHaveBeenCalled();
+  });
+
   it("uploads the selected bytes before dispatch and sends a short file URL", async () => {
     const bytes = Buffer.alloc(1024 * 1024 + 5, 31);
     const digest = createHash("sha256").update(bytes).digest("hex");
