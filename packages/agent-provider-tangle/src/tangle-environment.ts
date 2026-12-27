@@ -313,6 +313,9 @@ export async function sandboxInstanceAsEnvironment(
               prepareOptions,
               request?.outputSchemaDigest,
             );
+            if (capabilities.sessions.commands !== false && typeof session.commands === "function") {
+              agentSession.commands = session.commands.bind(session);
+            }
             // Every concrete retained session must honor the advertised cancellation.
             if (
               capabilities.sessions.continue &&

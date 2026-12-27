@@ -188,7 +188,8 @@ export function createTangleProvider(
       );
     }
     const backend =
-      configured.interactions === undefined && configured.create?.runtimeAttachments === undefined
+      configured.interactions === undefined && configured.create?.runtimeAttachments === undefined &&
+      configured.turnInput === undefined && !configured.retainedControl?.steer && !configured.sessions.commands
         ? undefined
         : await resolveBackend(options.client, backendType);
     const narrowed = narrowTangleCapabilitiesToBackend(configured, backend, backendType !== undefined);

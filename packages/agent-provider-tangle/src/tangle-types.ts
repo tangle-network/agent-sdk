@@ -38,6 +38,7 @@ import type {
 import type {
   AgentEnvironmentCapabilities,
   AgentEnvironmentProvider,
+  AgentSession,
   CreateAgentEnvironmentInput,
   ProxySecretBinding,
   ProxySecretCapabilities,
@@ -792,6 +793,7 @@ export type TangleRawEvidenceLike =
 
 export interface SandboxSessionLike {
   readonly id: string;
+  commands?: AgentSession["commands"];
   messages?(options?: { limit?: number; offset?: number; since?: number }): Promise<unknown[]>;
   /** The SDK returns generic records. Validate their shape before retaining any bytes. */
   rawEvidence?(): Promise<unknown>;

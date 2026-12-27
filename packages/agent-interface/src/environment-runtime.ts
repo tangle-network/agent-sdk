@@ -311,9 +311,19 @@ export interface AgentEnvironmentEvent {
   providerEvent?: unknown;
 }
 
+/** A slash command advertised by one native session. Send `/name` as a turn to invoke it. */
+export interface AgentSessionCommand {
+  readonly name: string;
+  readonly description?: string;
+  readonly source?: string;
+  readonly argumentHint?: string;
+}
+
 export interface AgentSession extends InteractionStateReader {
   readonly id: string;
   readonly controlRef?: AgentRunControlRef;
+  /** List the commands this session accepts, following the environment's sessions.commands declaration. */
+  commands?(options?: { signal?: AbortSignal }): Promise<readonly AgentSessionCommand[]>;
   status(options?: { signal?: AbortSignal }): Promise<AgentSessionStatus | null>;
   events(options?: {
     /** Exclusive stable event id previously emitted by this session. */
@@ -508,6 +518,8 @@ export interface AgentEnvironmentCapabilities {
      * the image some other way, such as a path named in the prompt, and may never look at it.
      */
     image: boolean;
+    /** Part types accepted on this route, including attachments delivered through the workspace. */
+    parts?: InputPart["type"][];
   };
   /** Present only when retained-run identity and cancellation are complete. */
   retainedControl?: {
@@ -515,6 +527,8 @@ export interface AgentEnvironmentCapabilities {
     resultIdentity: boolean;
     eventIdentity: boolean;
     cancellationIdempotency: boolean;
+    /** The running execution accepts digest-bound steering through its exact session. */
+    steer?: true;
     /** The provider can prohibit all tools for one turn without changing sessions. */
     toolChoiceNone?: true;
     /** The receiver compares and claims the prior execution during admission. */
@@ -667,13 +681,17 @@ export const AgentEnvironmentCapabilitiesSchema = z
       messages: z.boolean(),
       commands: z.boolean().optional(),
     }),
-    turnInput: z.strictObject({ image: z.boolean() }).optional(),
+    turnInput: z.strictObject({
+      image: z.boolean(),
+      parts: z.array(z.enum(["text", "file", "image"])).optional(),
+    }).optional(),
     retainedControl: z
       .strictObject({
         exactRunIdentity: z.boolean(),
         resultIdentity: z.boolean(),
         eventIdentity: z.boolean(),
         cancellationIdempotency: z.boolean(),
+        steer: z.literal(true).optional(),
         toolChoiceNone: z.literal(true).optional(),
         previousRun: z.literal(true).optional(),
       })

@@ -69,7 +69,8 @@ export function defaultTangleSandboxCapabilities(
     // are all-or-nothing by design: this adapter implements the identities
     // together over one Sandbox surface, and the capability schema refuses
     // a partial block, so they stand or fall on the same fact set.
-    sessions: { continue: true, list: false, messages: false },
+    sessions: { continue: true, list: false, messages: false, commands: true },
+    turnInput: { image: true, parts: ["text", "file", "image"] },
     // Same-session continuation is declared as intent and stripped by
     // narrowing with retained control, because it is built on the same
     // facts: an exact run identity to bind the boundary to, and a session
@@ -105,6 +106,7 @@ export function defaultTangleSandboxCapabilities(
       resultIdentity: true,
       eventIdentity: true,
       cancellationIdempotency: true,
+      steer: true,
     },
     structuredOutput: { jsonSchema: true },
     workspace: {
@@ -182,16 +184,44 @@ export function defaultTangleSandboxCapabilities(
 }
 
 /**
- * Keep only interaction kinds the selected Sandbox backend advertises.
- *
- * The backend catalog is the authority for harness-specific interactions.
- * An absent entry means the provider cannot prove any interaction support.
+ * Intersect the adapter's declaration with the selected deployment's backend catalog.
+ * Older catalogs can still report native image delivery and list commands on demand.
  */
 export function narrowTangleCapabilitiesToBackend(
   declared: AgentEnvironmentCapabilities,
   backend: BackendRegistryEntry | undefined,
   backendSelected = true,
 ): AgentEnvironmentCapabilities {
+  const features = backend?.capabilities;
+  if (declared.retainedControl?.steer &&
+      !(features && "steer" in features && features.steer === true)) {
+    const { steer: _unsupported, ...retainedControl } = declared.retainedControl;
+    declared = { ...declared, retainedControl };
+  }
+  if (declared.sessions.commands === true) {
+    const { commands: _ceiling, ...sessions } = declared.sessions;
+    declared = {
+      ...declared,
+      sessions: features && "commands" in features
+        ? { ...sessions, commands: features.commands === true }
+        : sessions,
+    };
+  }
+  if (declared.turnInput !== undefined) {
+    const accepted = declared.turnInput.parts?.filter((part) => {
+      if (part === "text") return true;
+      if (features === undefined) return false;
+      if (part === "file") return "fileInput" in features && features.fileInput === true;
+      return "attachedImage" in features ? features.attachedImage === true : features.imageInput;
+    });
+    declared = {
+      ...declared,
+      turnInput: {
+        image: declared.turnInput.image && features?.imageInput === true,
+        ...(accepted === undefined ? {} : { parts: accepted }),
+      },
+    };
+  }
   if (backendSelected && backend?.capabilities.runtimeAttachments?.mcp !== true && declared.create?.runtimeAttachments !== undefined) {
     const { runtimeAttachments: _runtimeAttachments, ...create } = declared.create;
     declared = { ...declared, create };
@@ -241,6 +271,8 @@ export interface SandboxCapabilitySupport {
   placement: boolean;
   destroy: boolean;
   cancelRun: boolean;
+  steerRun?: boolean;
+  commands?: boolean;
   /** The session handle exposes the digest-bound interaction command route. */
   respondToInteraction: boolean;
   /** Per-surface sources for the normalized observation. */
@@ -284,6 +316,8 @@ export function sandboxCapabilitySupport(
     placement: typeof client.describePlacement === "function",
     destroy: typeof box.delete === "function",
     cancelRun: typeof session?.cancelRun === "function",
+    steerRun: typeof session?.steerRun === "function",
+    commands: typeof session?.commands === "function",
     respondToInteraction: typeof session?.respondToInteraction === "function",
     observation: observationSurfaceSupport(box, client, requestedResources),
     interactiveTerminal: sandboxBacksInteractiveTerminal(box),
@@ -479,6 +513,7 @@ export function narrowedTangleCapabilities(
     },
     sessions: {
       ...declared.sessions,
+      ...(!supportsRetainedControl || !support.commands ? { commands: false } : {}),
       continue: supportsRetainedControl ? declared.sessions.continue : false,
       list: false,
       messages: false,
@@ -534,7 +569,8 @@ export function narrowedTangleCapabilities(
     delete narrowed.interactions;
   }
   if (narrowed.retainedControl) {
-    const { previousRun: _unmeasured, ...existing } = narrowed.retainedControl;
+    const { previousRun: _unmeasured, steer, ...rest } = narrowed.retainedControl;
+    const existing = steer && support.steerRun ? { ...rest, steer } : rest;
     narrowed.retainedControl = deployment.previousRun ? { ...existing, previousRun: true } : existing;
   }
   if (narrowed.create?.modelSendBudget && !support.modelSendBudget) {
