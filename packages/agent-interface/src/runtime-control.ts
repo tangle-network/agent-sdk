@@ -402,7 +402,7 @@ const ChildTaskEventSchema = z
     status: z.enum(["started", "running", "completed", "failed", "cancelled"]),
     title: boundedStringSchema.optional(),
     time: z.strictObject({
-      started: epochMillisecondsSchema,
+      started: epochMillisecondsSchema.optional(),
       updated: epochMillisecondsSchema,
       ended: epochMillisecondsSchema.optional(),
     }),
@@ -429,14 +429,14 @@ const ChildTaskEventSchema = z
         message: "only a terminal child task status may carry a terminal reason",
       });
     }
-    if (event.time.updated < event.time.started) {
+    if (event.time.started !== undefined && event.time.updated < event.time.started) {
       refinement.addIssue({
         code: "custom",
         path: ["time", "updated"],
         message: "a child task update time cannot precede its start time",
       });
     }
-    if (event.time.ended !== undefined && event.time.ended < event.time.started) {
+    if (event.time.started !== undefined && event.time.ended !== undefined && event.time.ended < event.time.started) {
       refinement.addIssue({
         code: "custom",
         path: ["time", "ended"],

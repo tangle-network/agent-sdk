@@ -43,7 +43,8 @@ export type ChildTaskStatus =
  * Certainty rules:
  * - `time.ended` and `terminalReason` are present only with a terminal status
  *   (`completed`, `failed`, `cancelled`).
- * - `time.updated` and `time.ended` are never earlier than `time.started`.
+ * - `time.updated` and `time.ended` are never earlier than `time.started`, if there is one.
+ * - The same child can run again after its end.
  *
  * Dedupe example for a consumer that rebuilds the child tree from a replayed
  * stream. Live and replayed streams produce the same tree because identity
@@ -67,7 +68,7 @@ export type ChildTaskEvent = {
   status: ChildTaskStatus;
   title?: string;
   /** Epoch milliseconds reported by the provider. */
-  time: { started: number; updated: number; ended?: number };
+  time: { started?: number; updated: number; ended?: number };
   /** Runner that executes the child, for example `claude-code`. */
   runner?: string;
   model?: string;

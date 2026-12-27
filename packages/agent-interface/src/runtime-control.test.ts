@@ -256,6 +256,8 @@ describe("child-task lifecycle event", () => {
   it("accepts a root child, a nested terminal child, and a run-parented update", () => {
     expect(CanonicalStreamEventSchema.parse(started)).toEqual(started);
     expect(CanonicalStreamEventSchema.parse(completed)).toEqual(completed);
+    const late = { ...completed, time: { updated: 1_900, ended: 1_900 } };
+    expect(CanonicalStreamEventSchema.parse(late)).toEqual(late);
     const running = {
       ...started,
       status: "running",
