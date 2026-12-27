@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { extname } from "node:path";
+import { basename, extname } from "node:path";
 import type { InputPart } from "@tangle-network/agent-interface";
 import type { AgentTurnInput } from "@tangle-network/agent-interface/environment-provider";
 import type { SandboxInstanceLike, TangleProviderOptions } from "./tangle-types.js";
@@ -16,10 +16,21 @@ export function tangleTurnAttachmentUrl(sha256: string): string {
 
 export type TangleTurnPrompt = (input: AgentTurnInput) => Promise<string | InputPart[]>;
 
+function remotePart(part: Exclude<InputPart, { type: "text" }>): InputPart {
+  if (!part.url) return part;
+  const { path: _hostFallback, ...reference } = part;
+  if (reference.type !== "file" || reference.filename) return reference;
+  const url = URL.canParse(part.url) ? new URL(part.url) : undefined;
+  const filename = url && ["https:", "http:", "file:"].includes(url.protocol)
+    ? basename(url.pathname) : undefined;
+  return { ...reference, filename: filename || "attachment" };
+}
+
 /** Resolve private bytes only at the SDK boundary. Runtime hashes the short content references. */
 export function tangleTurnPrompt(
   box: SandboxInstanceLike,
   read: TangleProviderOptions["readTurnAttachment"],
+  accepted?: readonly InputPart["type"][],
 ): TangleTurnPrompt {
   return async (input) => {
     const prompt = promptFromTurnInput(input);
@@ -29,9 +40,11 @@ export function tangleTurnPrompt(
     let inline = INLINE_BYTES;
     for (const part of prompt) {
       if (part.type === "text" || !part.url?.startsWith("urn:sha256:")) {
-        parts.push(part);
+        parts.push(part.type === "text" ? part : remotePart(part));
         continue;
       }
+      if (accepted && !accepted.includes(part.type))
+        throw new Error(`This Sandbox backend no longer accepts ${part.type} attachments`);
       const sha256 = part.url.slice("urn:sha256:".length);
       if (tangleTurnAttachmentUrl(sha256) !== part.url || !read)
         throw new Error("No source is available for this Tangle attachment");
@@ -44,23 +57,25 @@ export function tangleTurnPrompt(
         throw new Error("The Tangle attachment no longer matches the selected bytes");
       remaining -= bytes.byteLength;
       const filename = part.filename || "attachment";
+      const suffix = extname(filename);
+      const imageType = part.type === "image" && /^\.(png|jpe?g|gif|webp|avif)$/iu.test(suffix)
+        ? `image/${suffix.slice(1).toLowerCase().replace(/^jpg$/u, "jpeg")}` : undefined;
+      const mediaType = part.mediaType?.split(";", 1)[0]?.trim() || imageType || "application/octet-stream";
+      if (!/^[\w.+-]+\/[\w.+-]+$/.test(mediaType))
+        throw new Error("A local Tangle attachment needs a valid media type");
       let url: string;
       if (bytes.byteLength <= inline) {
         inline -= bytes.byteLength;
-        const mediaType = part.mediaType || "application/octet-stream";
-        if (!/^[\w.+-]+\/[\w.+-]+$/.test(mediaType))
-          throw new Error("A local Tangle attachment needs a valid media type");
         url = `data:${mediaType};base64,${Buffer.from(bytes).toString("base64")}`;
       } else {
         if (!box.fs?.uploadData) throw new Error("This Sandbox SDK cannot upload large turn attachments");
-        const suffix = extname(filename);
         const path = `/home/agent/.agent-inputs/uploads/${sha256}${/^\.[a-z0-9]{1,16}$/i.test(suffix) ? suffix : ""}`;
         const receipt = await box.fs.uploadData(path, bytes, { mode: 0o600, signal: input.signal });
         if (receipt.size !== bytes.byteLength || receipt.hash !== sha256)
           throw new Error("Sandbox could not verify the uploaded attachment");
         url = `file://${path}`;
       }
-      parts.push({ type: part.type, filename, ...(part.mediaType ? { mediaType: part.mediaType } : {}), url });
+      parts.push({ type: part.type, filename, mediaType, url });
     }
     return parts;
   };

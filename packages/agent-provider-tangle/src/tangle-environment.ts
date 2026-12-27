@@ -231,7 +231,7 @@ export async function sandboxInstanceAsEnvironment(
     return preparePromptOptions(box, options, providerName,
       request?.proxySecrets ?? options.backend?.profile?.proxySecrets, deployment.previousRun);
   };
-  const prompt = tangleTurnPrompt(box, request?.readTurnAttachment);
+  const prompt = tangleTurnPrompt(box, request?.readTurnAttachment, capabilities.turnInput?.parts);
   const dispatchRun =
     capabilities.streaming.detach && box.dispatchPrompt
       ? dispatchEnvironmentRun(box, providerName, environmentId, prepareOptions, prompt)

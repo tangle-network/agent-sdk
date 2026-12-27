@@ -41,12 +41,27 @@ describe("Tangle attachment delivery", () => {
       expect(sha256).toBe(digest);
       return bytes;
     } };
-    const provider = createTangleProvider({ ...source, client: { create: async () => box, get: async () => box } });
+    let acceptsFile = true;
+    const provider = createTangleProvider({ ...source, client: {
+      create: async () => box, get: async () => box,
+      getBackend: async (type) => ({
+        type, name: type, description: "", callerCredentialOnly: false,
+        capabilities: { streaming: true, toolUse: true, reasoning: true, multimodal: false,
+          imageInput: false, contextWindow: 10, mcp: false, sessions: true,
+          configurable: false, interactions: [], executionCorrelation: false, fileInput: acceptsFile },
+      }),
+    } });
     const environment = await provider.create({ profile: { name: "worker" } });
     await environment.dispatch!({
       parts: [{ type: "file", filename: "notes.txt", mediaType: "text/plain", url: `urn:sha256:${digest}` }],
       sessionId: "session-input", turnId: "turn-input", detach: true,
     });
+    acceptsFile = false;
+    const unsupported = await provider.create({ profile: { name: "worker" } });
+    await expect(unsupported.dispatch!({
+      parts: [{ type: "file", filename: "notes.txt", url: `urn:sha256:${digest}` }],
+      sessionId: "session-refused", turnId: "turn-refused", detach: true,
+    })).rejects.toThrow("no longer accepts file attachments");
     expect(uploads).toHaveLength(1);
     expect(sent).toEqual([{ type: "file", filename: "notes.txt", mediaType: "text/plain", url: new URL(uploads[0]!, "file:///").href }]);
   });
