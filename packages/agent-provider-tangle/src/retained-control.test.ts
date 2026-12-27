@@ -131,12 +131,12 @@ describe("Tangle retained control", () => {
     expect(disabled.capabilities?.turnInput).toMatchObject({ parts: ["text"] });
   });
 
-  it("keeps native authored output bound to the provisioned Claude execution on reconnect", async () => {
+  it.each(["claude-code", "opencode"] as const)("keeps native authored output bound to the provisioned %s execution on reconnect", async (harness) => {
     const schema = { type: "object" as const, properties: { answer: { type: "integer" } } };
     const digest = canonicalCandidateDigest(schema);
     const value = { answer: 42 };
-    const deployment = { ...RETAINED_DEPLOYMENT_DOCUMENT, structuredOutput: { jsonSchema: ["claude-code"] } };
-    let backend = "claude-code";
+    const deployment = { ...RETAINED_DEPLOYMENT_DOCUMENT, structuredOutput: { jsonSchema: [harness] } };
+    let backend: string = harness;
     let returnedDigest = digest;
     let wrapped = false;
     let foreignRun = false;
@@ -176,7 +176,7 @@ describe("Tangle retained control", () => {
       }),
     });
     const environment = await provider.create({
-      profile: { name: "worker", harness: "claude-code" },
+      profile: { name: "worker", harness },
       providerOptions: { outputSchema: schema },
     });
     expect(environment.capabilities?.structuredOutput).toEqual({ jsonSchema: true });
@@ -184,7 +184,7 @@ describe("Tangle retained control", () => {
       prompt: "Return 42",
       turnId: "structured-turn",
       detach: true,
-      profile: { name: "worker", harness: "claude-code" },
+      profile: { name: "worker", harness },
     });
     const controlRef = admission.controlRef as AgentExactRunControlRef;
     const reconnected = await provider.get!(environment.id);
@@ -195,7 +195,7 @@ describe("Tangle retained control", () => {
       const observed = await collect(session.events());
       expect(exactReplay).toMatchObject({ sessionId: controlRef.sessionId, executionId: controlRef.executionId, runControlRef: controlRef });
       expect(observed).toEqual([expect.objectContaining({
-        normalized: { type: "raw", backend: "claude-code", event: { type: "structured_output", data: { schemaDigest: digest, value } } },
+        normalized: { type: "raw", backend: harness, event: { type: "structured_output", data: { schemaDigest: digest, value } } },
         data: expect.objectContaining({ runId: controlRef.runId, executionId: controlRef.executionId, sessionId: controlRef.sessionId }),
       })]);
     }
@@ -205,15 +205,15 @@ describe("Tangle retained control", () => {
     foreignRun = true;
     await expect(collect(session.events())).rejects.toThrow(/disagreed with its retained runId/);
     await expect(reconnected!.dispatch!({ prompt: "Other schema", turnId: "other-schema", detach: true,
-      profile: { harness: "claude-code", outputSchema: { type: "object" } } })).rejects.toThrow(/preserve its retained outputSchema/);
+      profile: { harness, outputSchema: { type: "object" } } })).rejects.toThrow(/preserve its retained outputSchema/);
     await expect(reconnected!.dispatch!({ prompt: "Missing schema", turnId: "missing-schema", detach: true,
-      profile: { name: "worker", harness: "claude-code" } })).rejects.toThrow(/requires its exact outputSchema/);
+      profile: { name: "worker", harness } })).rejects.toThrow(/requires its exact outputSchema/);
     expect(dispatches).toBe(1);
     supportsSchema = false;
-    await expect(provider.get!(environment.id)).rejects.toThrow(/does not prove retained Claude Code JSON-schema support/);
+    await expect(provider.get!(environment.id)).rejects.toThrow(/does not prove retained .*JSON-schema support/);
     supportsSchema = true;
-    backend = "opencode";
-    await expect(provider.get!(environment.id)).rejects.toThrow(/without its native Claude Code backend/);
+    backend = harness === "claude-code" ? "opencode" : "claude-code";
+    await expect(provider.get!(environment.id)).rejects.toThrow(/without its native .*backend/);
   });
 
   it("claims retained control from probed deployment facts", async () => {
