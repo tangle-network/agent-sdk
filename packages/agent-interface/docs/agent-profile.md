@@ -2,7 +2,7 @@
 
 An `AgentProfile` is one JSON object that holds a whole agent. When the agent starts, its harness (the program that runs it: Claude Code, Codex, OpenCode and others) receives each part in the harness's own form. A skill becomes a skill file, a check becomes a hook, a helper becomes a subagent.
 
-So the prompt stays short: it says who the agent is. Everything else has a field of its own.
+So the prompt stays short: it says who the agent is. Everything else has a field of its own, and each thing is written once. The task you give it and when it runs are not part of the profile.
 
 ## A whole agent
 
@@ -65,15 +65,15 @@ validateProfileForCreate(profile, "claude-code"); // @tangle-network/sandbox/pro
 | You want | Field | What the harness does with it |
 |---|---|---|
 | To say who it is | `prompt.appendSystemPrompt`. On `codex`, `prompt.instructions` | Adds it to its own system prompt |
-| Rules for every task | `prompt.instructions` | Reads them every turn, from its `CLAUDE.md` or `AGENTS.md`. Every harness takes them |
+| Rules for every task | `prompt.instructions`, a list | Reads them every turn, from its `CLAUDE.md` or `AGENTS.md`. Every harness takes them |
 | To teach it how to do something | `resources.skills` | Shows the agent each skill's name and description. The agent opens the one it needs. Refused by `exo` and `nanocode` |
-| A script or page for a skill | `resources.files`, with `resource.name` set to `<skill>/<file>` | Puts it beside that skill's `SKILL.md` |
+| A script or page for a skill | `resources.files`, with `resource.name` and the end of `path` both `<skill>/<file>` | Puts it beside that skill's `SKILL.md`, in its own skills folder |
 | A check that always runs | `hooks`, under the harness's own event names | [Depends on how the agent is started](#hooks) |
 | A helper it can call | `subagents` | Offers it to the agent by its description. Refused by `amp`, `exo`, `hermes`, `nanocode`, `openclaw`, `pi` and `prime` |
 | A tool from outside | `mcp` | Connects to the server. Refused by `amp`, `nanoclaw` and `nanocode` |
 | A connected account | `connections` | Receives it as MCP servers |
 | Data to work with | `resources.files` | Finds each file at its `path` |
-| Limits | `tools`, `permissions` | Turns a tool off, or asks first |
+| Limits | `"tools": { "websearch": false }`, `"permissions": { "edit": "deny" }` | Runs without that tool. `allow` and `ask` work too, for a permission |
 
 A refused part stops the start with an error that names it. With `resources.failOnError: false` the agent starts without that part.
 
@@ -99,7 +99,7 @@ A hook runs outside the tool permissions. In agent-runtime, an agent that anothe
 +   "content": "---\nname: reproduce-first\ndescription: Turn a bug report into a failing test. Open it before ...\n---\n..." }] }
 ```
 
-Always write the `description`. It is all the agent sees until it opens the skill.
+Always write the `description`. It is all the agent sees until it opens the skill. Don't repeat the steps in the prompt.
 
 **A check written as a request.** An agent can forget a sentence. It can't skip a hook.
 
@@ -108,7 +108,7 @@ Always write the `description`. It is all the agent sees until it opens the skil
 + "hooks": { "Stop": [{ "command": "grep -q '\"stop_hook_active\": *true' || npm test >&2 || exit 2" }] }
 ```
 
-Where the harness takes no hooks, run the check yourself after the turn.
+Where the harness takes no hooks, let the script that starts the agent run the check after the turn.
 
 **A helper described in the prompt.** One agent then plays both parts, and the reviewer already believes the author.
 
