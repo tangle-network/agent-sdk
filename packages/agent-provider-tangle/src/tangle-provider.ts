@@ -120,6 +120,12 @@ function ephemeralCapabilityCeiling(capabilities: AgentEnvironmentCapabilities, 
   };
 }
 
+function retainedOutputBackend(metadata: SandboxInstanceLike["metadata"]) {
+  // Before backend selection was recorded, every authored output used Claude Code.
+  const key = metadata?.[AUTHORED_OUTPUT_BACKEND_METADATA_KEY];
+  return key === undefined ? "claude-code" : key;
+}
+
 // Provider-boundary document: client-stage facts only, validated before create or get effects.
 function narrowedProviderCapabilities(
   declared: AgentEnvironmentCapabilities,
@@ -351,7 +357,7 @@ export function createTangleProvider(
           ...(selectedProxySecrets === undefined ? {} : { [PROXY_SECRETS_METADATA_KEY]: selectedProxySecrets }),
           ...(outputSchemaDigest === undefined || schemaBackend === undefined ? {} : {
             [AUTHORED_OUTPUT_METADATA_KEY]: outputSchemaDigest,
-            [AUTHORED_OUTPUT_BACKEND_METADATA_KEY]: schemaBackend,
+            ...(schemaBackend === "claude-code" ? {} : { [AUTHORED_OUTPUT_BACKEND_METADATA_KEY]: schemaBackend }),
           }),
         },
       }),
@@ -480,7 +486,7 @@ export function createTangleProvider(
       if (outputSchemaDigest !== undefined) {
         const backend = await awaitWithSignal(box.backend?.status(), input.signal);
         if (backend?.type !== createOptions.backend?.type ||
-            backend?.type !== box.metadata?.[AUTHORED_OUTPUT_BACKEND_METADATA_KEY]) {
+            backend?.type !== retainedOutputBackend(box.metadata)) {
           throw new Error("Tangle selected sandbox does not retain the selected native outputSchema backend");
         }
       }
@@ -646,9 +652,7 @@ export function createTangleProvider(
               }
             }
             let captureCapabilities;
-            // Older sandboxes stored only the digest and admitted Claude Code exclusively.
-            const recordedOutputBackend = box.metadata?.[AUTHORED_OUTPUT_BACKEND_METADATA_KEY];
-            if (outputSchemaDigest !== undefined && backendType !== (recordedOutputBackend === undefined ? "claude-code" : recordedOutputBackend)) {
+            if (outputSchemaDigest !== undefined && backendType !== retainedOutputBackend(box.metadata)) {
               throw new Error(
                 "Tangle cannot reconnect the retained outputSchema without its native outputSchema backend",
                 backendReadError === undefined ? undefined : { cause: backendReadError },

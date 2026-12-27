@@ -151,6 +151,8 @@ describe("Tangle retained control", () => {
         get: async () => supportsSchema ? box : retainedDeployment(box),
         create: async (options) => {
           expect(sandboxOutputSchema(options?.backend?.profile)).toEqual(schema);
+          // Repeating a legacy Claude create must preserve its idempotent request metadata.
+          if (harness === "claude-code") expect(options?.metadata).not.toHaveProperty("tangleAuthoredOutputBackend");
           box = retainedDeployment({
             id: "sbx-retained-schema",
             metadata: options?.metadata,
