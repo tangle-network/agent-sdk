@@ -171,6 +171,8 @@ Provider-specific payload and capability limits still apply.
 
 `AgentRunControlRef` identifies a retained run without depending on a live JavaScript object and may carry the provider's admission digest so reconstruction can reject changed-input reuse.
 `RuntimeEventEnvelope` adds stable run, event, sequence, cursor, and timestamp fields around the existing `StreamEvent` union, and its runtime schema validates every canonical event variant.
+A classified `background` row is keyed by its owning session and native id. When `child.unobserved` is true, the status is the last confirmed observation. A later native report clears the marker. A sandbox generation change ends liveness for rows from the old generation without supplying a child end time.
+
 The `child-task` event reports one update of a provider-native child task (a subagent, worker, or delegated task) with a stable `childId`, an optional `parentChildId`, a lifecycle status, an update time, the start time when known, and the runner, model, usage, and terminal reason when the provider reports them.
 Its `sourceEventId` identifies the exact update, so a consumer applies the first event with a given `sourceEventId` and ignores later copies during replay or reconnect.
 Identity never depends on the bounded `raw` payload, and a provider that cannot report a stable `childId` emits no `child-task` event.

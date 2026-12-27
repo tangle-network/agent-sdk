@@ -32,6 +32,8 @@ export type ChildTaskStatus =
  * - `childId` is the provider's stable identifier for the child task. Every
  *   update of one child repeats the same `childId`. A provider that cannot
  *   report a stable `childId` emits no `child-task` event.
+ * - A classified background.id and child-task.childId name the same row within
+ *   the owning session. Merge their evidence by id, including across resume.
  * - `parentChildId` names the parent child task. It is absent when the parent
  *   is the run itself.
  * - `sourceEventId` is the provider's identifier for this exact update. Two
@@ -132,7 +134,10 @@ export type CompactionEvent = {
  * One observed update of work the harness runs in the background of the
  * session, such as a background shell or a detached task. Every update of
  * one piece of work repeats the same `id`. `kind` and `status` are the
- * harness's own words.
+ * harness's own words. Classified background jobs continue on this stream
+ * through their terminal update. The container emits only background until
+ * the published child-task contract accepts an unknown start. inSession
+ * overrides the reporting session for row identity.
  */
 export type BackgroundEvent = {
   child?: {
@@ -142,6 +147,8 @@ export type BackgroundEvent = {
     model?: string;
     inSession?: string;
     turnId?: string;
+    /** The observer lost contact. Status is the last confirmed native state. */
+    unobserved?: true;
     sourceEventId?: string;
     time?: { started?: number; updated?: number; ended?: number };
   };
