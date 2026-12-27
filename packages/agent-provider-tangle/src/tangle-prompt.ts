@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { normalizeRuntimeBackendConfig } from "@tangle-network/sandbox";
+import { normalizeRuntimeBackendConfig, parseBackendType } from "@tangle-network/sandbox";
 import { projectAgentTerminalRecord } from "@tangle-network/sandbox/runtime";
 import {
   assertCliAuthReferenceSupported,
@@ -281,28 +281,17 @@ type FieldDifference<T, Fields extends readonly PropertyKey[]> =
   | Exclude<keyof T, Fields[number]>
   | Exclude<Fields[number], keyof T>;
 
-// Each SDK field set must match its runtime allowlist in both directions.
+// The older SDK in our peer range accepts a model token budget. Keep validating
+// that legacy input while checking every field declared by the installed SDK.
+type SupportedSandboxBackendModel = SandboxBackendModel & { maxThinkingTokens?: number };
 export type SandboxBackendFieldCoverage = Exhaustive<
   | FieldDifference<Omit<BackendConfig, Exclude<(typeof SANDBOX_BACKEND_MODEL_FIELD_LIST)[number], "model"> | "modelId">, typeof SANDBOX_BACKEND_FIELD_LIST>
-  | FieldDifference<SandboxBackendModel, typeof SANDBOX_BACKEND_MODEL_FIELD_LIST>
+  | FieldDifference<SupportedSandboxBackendModel, typeof SANDBOX_BACKEND_MODEL_FIELD_LIST>
   | FieldDifference<SandboxAuthFile, typeof SANDBOX_AUTH_FILE_FIELD_LIST>
 >;
 
 /** Harness ids the Sandbox SDK's backend profile can name. */
 type SandboxProfileHarness = NonNullable<NonNullable<BackendConfig["profile"]>["harness"]>;
-
-// The SDK exports no runtime list of profile harnesses, so this one is checked against its
-// type in both directions: an id the SDK adds or drops fails the build instead of drifting.
-const SANDBOX_PROFILE_HARNESS_LIST = [
-  "claude-code", "nanoclaw", "codex", "opencode", "kimi-code", "pi", "prime", "gemini", "hermes",
-  "openclaw", "amp", "factory-droids", "cursor", "grok", "nanocode", "exo", "acp", "cli-base",
-] as const satisfies readonly SandboxProfileHarness[];
-
-export type SandboxProfileHarnessCoverage = Exhaustive<
-  Exclude<SandboxProfileHarness, (typeof SANDBOX_PROFILE_HARNESS_LIST)[number]>
->;
-
-const SANDBOX_PROFILE_HARNESSES: ReadonlySet<HarnessType> = new Set<HarnessType>(SANDBOX_PROFILE_HARNESS_LIST);
 
 type AgentProfileSeat = NonNullable<AgentProfile["seats"]>[number];
 
@@ -325,13 +314,12 @@ export class TangleHarnessNotHostableError extends Error {
   }
 }
 
-function isSandboxProfileHarness(harness: HarnessType): harness is SandboxProfileHarness {
-  return SANDBOX_PROFILE_HARNESSES.has(harness);
-}
-
 function sandboxHostableHarness(harness: HarnessType): SandboxProfileHarness {
-  if (!isSandboxProfileHarness(harness)) throw new TangleHarnessNotHostableError(harness);
-  return harness;
+  try {
+    return parseBackendType(harness);
+  } catch {
+    throw new TangleHarnessNotHostableError(harness);
+  }
 }
 
 function sandboxHostableProfile(profile: AgentProfile): SandboxProfile {

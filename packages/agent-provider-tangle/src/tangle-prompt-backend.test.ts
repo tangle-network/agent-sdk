@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
-import type { PromptOptions } from "@tangle-network/sandbox";
+import { ALL_BACKEND_TYPES, type PromptOptions } from "@tangle-network/sandbox";
 import { createTangleProvider, type SandboxInstanceLike } from "./index.js";
 import { hasReplayPayload, sessionPromptRequestDigest } from "./tangle-environment-control.js";
 import {
+  backendFromTurnProviderOptions,
   backendRequestIdentity,
   promptOptionsFromTurnInput,
 } from "./tangle-prompt.js";
@@ -63,6 +64,13 @@ function recordingBox(recorded: PromptOptions[]): SandboxInstanceLike {
 }
 
 describe("Tangle per-turn backend options", () => {
+  it("accepts the harnesses exposed by the installed Sandbox SDK", () => {
+    for (const harness of ALL_BACKEND_TYPES) {
+      const profile = { name: "worker", harness };
+      expect(backendFromTurnProviderOptions({ backend: { profile } })?.profile).toMatchObject(profile);
+    }
+  });
+
   it("carries a session credential bundle to the Sandbox prompt call", async () => {
     const recorded: PromptOptions[] = [];
     const provider = createTangleProvider({
