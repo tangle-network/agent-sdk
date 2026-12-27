@@ -97,6 +97,40 @@ function sdkShapedClient<T extends SandboxClientLike>(client: T) {
 }
 
 describe("Tangle retained control", () => {
+  it("projects the selected backend's accepted parts and steering into each environment", async () => {
+    let accepts = true;
+    const box = retainedDeployment({
+      id: "sbx-turn-controls",
+      async *streamPrompt() {},
+      dispatchPrompt: vi.fn(),
+      session: (id) => ({ ...retainedSessionHandle(id), steerRun: vi.fn() }),
+    });
+    const provider = createTangleProvider({
+      defaultBackend: "opencode",
+      client: {
+        create: async () => box, get: async () => box,
+        getBackend: async (type) => ({
+          type, name: type, description: "", callerCredentialOnly: false,
+          capabilities: {
+            streaming: true, toolUse: true, reasoning: true, multimodal: false,
+            imageInput: false, contextWindow: 10, mcp: false, sessions: true,
+            configurable: false, interactions: [], executionCorrelation: false,
+            steer: accepts, attachedImage: accepts, fileInput: accepts,
+          },
+        }),
+      },
+    });
+    expect((await provider.capabilities()).turnInput).toEqual({
+      image: false, parts: ["text", "file", "image"],
+    });
+    const enabled = await provider.create({ profile: { name: "worker", harness: "opencode" } });
+    expect(enabled.capabilities?.retainedControl).toHaveProperty("steer", true);
+    accepts = false;
+    const disabled = await provider.create({ profile: { name: "worker", harness: "opencode" } });
+    expect(disabled.capabilities?.retainedControl).not.toHaveProperty("steer", true);
+    expect(disabled.capabilities?.turnInput).toMatchObject({ parts: ["text"] });
+  });
+
   it("keeps native authored output bound to the provisioned Claude execution on reconnect", async () => {
     const schema = { type: "object" as const, properties: { answer: { type: "integer" } } };
     const digest = canonicalCandidateDigest(schema);
