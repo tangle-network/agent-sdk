@@ -5,6 +5,9 @@ agents, the sidecar, and provider adapters: capabilities, agent profiles,
 message parts, and harness descriptors. This is the canonical home for those
 shapes; higher-level packages import from here rather than redefining them.
 
+Making an agent? Read [Write an AgentProfile](docs/agent-profile.md): a whole
+example, the field for each part, and what each harness does with it.
+
 `AgentCandidateSearchAdmission` identifies one candidate, task, and repetition
 in the train or selection part of a search. The evaluator seals the authorized
 coordinates with `sealAgentCandidateSearchAdmission`. The receiver verifies them

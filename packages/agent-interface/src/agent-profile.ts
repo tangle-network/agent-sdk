@@ -503,6 +503,7 @@ export type AgentProfilePrivilege = (typeof AGENT_PROFILE_PRIVILEGES)[number];
 
 /**
  * Public provider-neutral agent profile contract.
+ * How to write one, with a whole example: docs/agent-profile.md in this package.
  */
 export interface AgentProfile {
   /** Requested durable workspace in the target sandbox; the launcher verifies execution authority. */
