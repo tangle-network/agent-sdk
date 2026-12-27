@@ -20,8 +20,8 @@ export interface DeploymentCapabilitySupport {
   readonly claudeTokenContinuations: boolean;
   readonly codexCredentialContinuations: boolean;
   readonly opencodeCredentialContinuations: boolean;
-  /** Native Claude carries exact authored output receipts. */
-  readonly claudeJsonSchema: boolean;
+  /** The selected harness carries exact authored output receipts. */
+  readonly jsonSchema: boolean;
   /**
    * Run requests carry the caller's exact `runControlRef`, and admission
    * echoes the executionId. Detached dispatch needs both: it sends the
@@ -59,7 +59,7 @@ export const UNPROVEN_DEPLOYMENT: DeploymentCapabilitySupport = {
   claudeTokenContinuations: false,
   codexCredentialContinuations: false,
   opencodeCredentialContinuations: false,
-  claudeJsonSchema: false,
+  jsonSchema: false,
   exactDispatch: false,
   canonicalCancellation: false,
   eventReplay: false,
@@ -88,7 +88,7 @@ export const ADAPTER_CEILING_DEPLOYMENT: DeploymentCapabilitySupport = {
   claudeTokenContinuations: true,
   codexCredentialContinuations: true,
   opencodeCredentialContinuations: true,
-  claudeJsonSchema: true,
+  jsonSchema: true,
   exactDispatch: true,
   canonicalCancellation: true,
   eventReplay: true,
@@ -103,6 +103,7 @@ export const ADAPTER_CEILING_DEPLOYMENT: DeploymentCapabilitySupport = {
  */
 export function deploymentCapabilitySupport(
   document: SandboxRuntimeCapabilityDocument | null | undefined,
+  backendType?: string,
 ): DeploymentCapabilitySupport {
   if (!document || typeof document !== "object") return UNPROVEN_DEPLOYMENT;
   return {
@@ -110,8 +111,8 @@ export function deploymentCapabilitySupport(
     claudeTokenContinuations: document.claudeTokenContinuations === true,
     codexCredentialContinuations: document.codexCredentialContinuations === true,
     opencodeCredentialContinuations: document.opencodeCredentialContinuations === true,
-    claudeJsonSchema: Array.isArray(document.structuredOutput?.jsonSchema) &&
-      document.structuredOutput.jsonSchema.includes("claude-code"),
+    jsonSchema: backendType !== undefined && Array.isArray(document.structuredOutput?.jsonSchema) &&
+      document.structuredOutput.jsonSchema.includes(backendType),
     exactDispatch:
       document.dispatch?.runControlRef === true &&
       document.dispatch?.executionIdOnAdmission === true,
@@ -153,6 +154,7 @@ export function deploymentCapabilitySupport(
 export async function readDeploymentCapabilitySupport(
   box: SandboxInstanceLike,
   options?: { signal?: AbortSignal },
+  backendType?: string,
 ): Promise<DeploymentCapabilitySupport> {
   if (typeof box.capabilities !== "function") return UNPROVEN_DEPLOYMENT;
   if (statusFromUnknown(box.status) !== "running") return UNPROVEN_DEPLOYMENT;
@@ -169,7 +171,7 @@ export async function readDeploymentCapabilitySupport(
     return UNPROVEN_DEPLOYMENT;
   }
   options?.signal?.throwIfAborted();
-  return deploymentCapabilitySupport(document);
+  return deploymentCapabilitySupport(document, backendType);
 }
 
 /**

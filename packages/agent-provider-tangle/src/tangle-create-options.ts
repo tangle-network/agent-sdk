@@ -39,6 +39,7 @@ import type { TangleCreateSandboxOptions, TangleModelCredentials } from "./tangl
 
 /** Immutable create evidence used to bind a later native resume to its restored snapshot. */
 export const NATIVE_RESUME_CHECKPOINT_METADATA_KEY = "tangleNativeResumeCheckpointId";
+export const AUTHORED_OUTPUT_BACKEND_METADATA_KEY = "tangleAuthoredOutputBackend";
 export const AUTHORED_OUTPUT_METADATA_KEY = "tangleAuthoredOutputSchemaDigest";
 export const MODEL_SEND_BUDGET_METADATA_KEY = "tangleModelSendBudget";
 

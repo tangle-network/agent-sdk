@@ -34,3 +34,5 @@ export { profileCredentialSource } from "./model-credential-source.js";
 export type { ProfileCredentialSource } from "./model-credential-source.js";
 
 export { TangleCredentialCapacityError, TangleCredentialRefusalError, TangleCredentialCommandError, TangleModelEgressRefusedError } from "./model-credential-capacity.js";
+
+export { MAX_TANGLE_TURN_ATTACHMENT_BYTES, tangleTurnAttachmentUrl } from "./tangle-turn-attachments.js";

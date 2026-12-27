@@ -224,6 +224,7 @@ export function environmentEventFromSandboxEvent(
     streamBound?: boolean;
     controlRef?: AgentExactRunControlRef;
     outputSchemaDigest?: string;
+    backendType?: string;
   } = {},
 ): AgentEnvironmentEvent {
   if (!event || typeof event !== "object") {
@@ -354,8 +355,8 @@ export function environmentEventFromSandboxEvent(
       (terminal ? "cumulative" : undefined);
   const receipt = record.type === "raw" ? nativeStructuredReceipt(data) : undefined;
   // Preserve the public resume key without promoting it to native attribution.
-  const normalized: StreamEvent | undefined = receipt
-    ? { type: "raw", backend: "claude-code", event: { type: "structured_output", data: receipt } }
+  const normalized: StreamEvent | undefined = receipt && expected.backendType !== undefined
+    ? { type: "raw", backend: expected.backendType, event: { type: "structured_output", data: receipt } }
     : normalizeSandboxEvent(record.type, data, identity);
   let eventData = receipt ? bindStructuredReceipt(data, receipt.schemaDigest, expected) : data;
   if (record.type === "stream.terminal" && typeof record.id === "string") {
@@ -395,9 +396,14 @@ function nativeStructuredReceipt(data: EventRecord) {
 function bindStructuredReceipt(
   data: EventRecord,
   schemaDigest: string,
-  expected: { controlRef?: AgentExactRunControlRef; outputSchemaDigest?: string },
+  expected: { controlRef?: AgentExactRunControlRef; outputSchemaDigest?: string; backendType?: string },
 ): EventRecord {
-  const { controlRef: control, outputSchemaDigest } = expected;
+  const { controlRef: control, outputSchemaDigest, backendType } = expected;
+  const { properties, info } = sessionEnvelope(data, "raw");
+  if (backendType !== undefined && [data.backend, properties?.backend, info?.backend]
+      .some((claim) => claim !== undefined && claim !== backendType)) {
+    throw new Error("Tangle structured output disagreed with its retained backend");
+  }
   if (outputSchemaDigest !== undefined && schemaDigest !== outputSchemaDigest) {
     throw new Error("Tangle structured output differs from the retained outputSchema digest");
   }
@@ -405,7 +411,6 @@ function bindStructuredReceipt(
   // The exact replay endpoint is opened with the accepted run control ref.
   // Its raw frame omits the normal data envelope; any explicit claim must agree.
   const identity = { runId: control.runId, executionId: control.executionId, sessionId: control.sessionId };
-  const { properties, info } = sessionEnvelope(data, "raw");
   for (const [key, value] of Object.entries(identity)) {
     if ([data[key], properties?.[key], info?.[key]].some((claim) => claim !== undefined && claim !== value)) {
       throw new Error(`Tangle structured output disagreed with its retained ${key}`);

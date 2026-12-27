@@ -125,9 +125,11 @@ describe("Tangle retained control", () => {
     });
     const enabled = await provider.create({ profile: { name: "worker", harness: "opencode" } });
     expect(enabled.capabilities?.retainedControl).toHaveProperty("steer", true);
+    expect(enabled.session!("session-control").steerRun).toBeTypeOf("function");
     accepts = false;
     const disabled = await provider.create({ profile: { name: "worker", harness: "opencode" } });
     expect(disabled.capabilities?.retainedControl).not.toHaveProperty("steer", true);
+    expect(disabled.session!("session-control").steerRun).toBeUndefined();
     expect(disabled.capabilities?.turnInput).toMatchObject({ parts: ["text"] });
   });
 

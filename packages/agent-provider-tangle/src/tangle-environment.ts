@@ -43,7 +43,6 @@ import type {
 import { environmentEventFromSandboxEvent, exactReplayRefusalCheck } from "./tangle-events.js";
 import {
   executionIdFromTurnInput,
-  promptFromTurnInput,
   promptOptionsFromTurnInput,
   preparePromptOptions, proxySecretReceiptFromSandbox,
 } from "./tangle-prompt.js";
@@ -89,6 +88,8 @@ import {
 } from "./tangle-workspace-branching.js";
 import type { TangleConfidentialAttestationVerifier } from "./tangle-types.js";
 import { bindTangleEvidenceEnvironment, clearTangleControlRef, noteTangleSession } from "./tangle-session-control.js";
+import { tangleTurnPrompt, type TangleTurnPrompt } from "./tangle-turn-attachments.js";
+import type { TangleProviderOptions } from "./tangle-types.js";
 import { retainTangleFileOutput } from "./tangle-retained-file.js";
 import { assertNativeCaptureHarness } from "./tangle-native-capture-proof.js";
 
@@ -100,6 +101,7 @@ export async function sandboxInstanceAsEnvironment(
   declaredCapabilities: AgentEnvironmentCapabilities,
   operation?: { signal?: AbortSignal },
   request?: {
+    readTurnAttachment?: TangleProviderOptions["readTurnAttachment"];
     resources?: ResourceProfile;
     retain?: { paths: readonly string[] };
     proxySecrets?: ProxySecretBinding[];
@@ -114,6 +116,7 @@ export async function sandboxInstanceAsEnvironment(
     resolveModelCredentials?: TangleModelCredentialResolver;
     captureCapabilities?: SandboxRuntimeCapabilityDocument;
     captureHarness?: string;
+    backendType?: string;
     outputSchema?: AgentOutputSchema;
     outputSchemaDigest?: string;
   },
@@ -129,8 +132,8 @@ export async function sandboxInstanceAsEnvironment(
   const budget = await environmentModelSendBudget(box, operation?.signal);
   const support = sandboxCapabilitySupport(box, client, request?.resources);
   const deployment = request?.captureCapabilities === undefined
-    ? await readDeploymentCapabilitySupport(box, operation)
-    : deploymentCapabilitySupport(request.captureCapabilities);
+    ? await readDeploymentCapabilitySupport(box, operation, request?.backendType)
+    : deploymentCapabilitySupport(request.captureCapabilities, request.backendType);
   const recordedProxySecrets = box.metadata?.[PROXY_SECRETS_METADATA_KEY];
   const persistedProxySecrets = recordedProxySecrets === undefined ? undefined : captureProxySecrets(recordedProxySecrets);
   if (request?.proxySecrets !== undefined && persistedProxySecrets !== undefined &&
@@ -206,11 +209,11 @@ export async function sandboxInstanceAsEnvironment(
       const profile = backend?.profile;
       const supplied = sandboxOutputSchema(profile);
       if (
-        (backend?.type !== undefined && backend.type !== "claude-code") ||
-        (profile?.harness !== undefined && profile.harness !== "claude-code") ||
+        (backend?.type !== undefined && backend.type !== request?.backendType) ||
+        (profile?.harness !== undefined && profile.harness !== request?.backendType) ||
         (supplied !== undefined && canonicalCandidateDigest(supplied) !== expectedOutput)
       ) {
-        throw new Error("Tangle turn must preserve its retained outputSchema and Claude Code backend");
+        throw new Error("Tangle turn must preserve its retained outputSchema and selected native backend");
       }
       // Runtime lowers the schema into create options. Its subscription turns
       // repeat the selected profile without that field, replacing SDK defaults.
@@ -228,9 +231,10 @@ export async function sandboxInstanceAsEnvironment(
     return preparePromptOptions(box, options, providerName,
       request?.proxySecrets ?? options.backend?.profile?.proxySecrets, deployment.previousRun);
   };
+  const prompt = tangleTurnPrompt(box, request?.readTurnAttachment);
   const dispatchRun =
     capabilities.streaming.detach && box.dispatchPrompt
-      ? dispatchEnvironmentRun(box, providerName, environmentId, prepareOptions)
+      ? dispatchEnvironmentRun(box, providerName, environmentId, prepareOptions, prompt)
       : undefined;
   const dispatch = dispatchRun === undefined ? undefined : async (input: AgentTurnInput) => {
     return dispatchRun(await prepareTurn(input));
@@ -272,8 +276,8 @@ export async function sandboxInstanceAsEnvironment(
       await awaitWithSignal(box.refresh?.(options?.signal), options?.signal);
       return statusFromUnknown(box.status);
     },
-    stream: environmentTurnStream(box, providerName, environmentId, prepareTurn, prepareOptions,
-      (sessionId, executionId) => noteTangleSession(environment, sessionId, executionId), usageLog),
+    stream: environmentTurnStream(box, providerName, environmentId, prepareTurn, prepareOptions, prompt,
+      (sessionId, executionId) => noteTangleSession(environment, sessionId, executionId), usageLog, request?.backendType),
     ...(dispatch ? { async dispatch(input: AgentTurnInput) {
       clearTangleControlRef(environment);
       const ref = await dispatch(input);
@@ -312,6 +316,9 @@ export async function sandboxInstanceAsEnvironment(
               (executionId) => noteTangleSession(environment, id, executionId),
               prepareOptions,
               request?.outputSchemaDigest,
+              request?.backendType,
+              prompt,
+              capabilities.retainedControl?.steer === true,
             );
             if (capabilities.sessions.commands !== false && typeof session.commands === "function") {
               agentSession.commands = session.commands.bind(session);
@@ -753,8 +760,10 @@ function environmentTurnStream(
   box: SandboxInstanceLike, providerName: string, environmentId: string,
   prepareTurn: (input: AgentTurnInput) => Promise<AgentTurnInput>,
   prepareOptions: (options: PromptOptions) => Promise<PromptOptions>,
+  prompt: TangleTurnPrompt,
   onSession: (sessionId: string, executionId?: string) => void,
   usageLog: ReturnType<typeof createExecutionUsageLog>,
+  backendType?: string,
 ): AgentEnvironment["stream"] {
   return async function* (input) {
     AgentTurnInputSchema.parse(input);
@@ -770,7 +779,7 @@ function environmentTurnStream(
     const stepUsage =
       input.lastEventId === undefined ? createStepUsageFold() : undefined;
     const iterator = box.streamPrompt(
-      promptFromTurnInput(input),
+      await prompt(input),
       promptOptions,
     )[Symbol.asyncIterator]();
     // The SDK replays, rather than prompts, when both are set.
@@ -794,6 +803,7 @@ function environmentTurnStream(
         const converted = environmentEventFromSandboxEvent(next.value, {
           executionId: expectedExecutionId,
           sessionId: expectedSessionId,
+          ...(backendType === undefined ? {} : { backendType }),
           ...(expectedExecutionId !== undefined || expectedSessionId !== undefined
             ? { streamBound: true }
             : {}),

@@ -5,7 +5,6 @@ import type {
 import type { PromptOptions } from "@tangle-network/sandbox";
 import type { SandboxInstanceLike } from "./tangle-types.js";
 import {
-  promptFromTurnInput,
   promptOptionsFromTurnInput,
 } from "./tangle-prompt.js";
 import {
@@ -19,11 +18,14 @@ import {
   interruptAfterAbort,
   sessionPromptRequestDigest,
 } from "./tangle-environment-control.js";
+import type { TangleTurnPrompt } from "./tangle-turn-attachments.js";
+
 export function dispatchEnvironmentRun(
   box: SandboxInstanceLike,
   provider: string,
   environmentId: string,
   prepare: (options: PromptOptions) => Promise<PromptOptions>,
+  prompt: TangleTurnPrompt,
 ): (input: AgentTurnInput) => Promise<AgentSessionRef> {
   return async (input) => {
     input.signal?.throwIfAborted();
@@ -70,7 +72,7 @@ export function dispatchEnvironmentRun(
       callerControlRef?.runId,
     );
     const promise = box.dispatchPrompt?.(
-      promptFromTurnInput(input),
+      await prompt(input),
       await prepare({
         ...options,
         sessionId: expectedSessionId,

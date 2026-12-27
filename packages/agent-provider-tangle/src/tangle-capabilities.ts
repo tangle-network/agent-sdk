@@ -582,7 +582,7 @@ export function narrowedTangleCapabilities(
     delete narrowed.retainedControl;
     delete narrowed.nativeContinuation;
   }
-  if (!supportsRetainedControl || !deployment.claudeJsonSchema) {
+  if (!supportsRetainedControl || !deployment.jsonSchema) {
     delete narrowed.structuredOutput;
   }
   if (

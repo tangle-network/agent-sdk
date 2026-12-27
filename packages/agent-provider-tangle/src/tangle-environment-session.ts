@@ -38,6 +38,7 @@ import type {
   NativeContextContinuationRequest,
 } from "@tangle-network/agent-interface";
 import type { SandboxEvent, PromptOptions } from "@tangle-network/sandbox";
+import type { TangleTurnPrompt } from "./tangle-turn-attachments.js";
 import type { SandboxSessionLike } from "./tangle-types.js";
 import type { ExecutionUsageLog } from "./tangle-usage-log.js";
 import { createStepUsageFold } from "./tangle-step-usage.js";
@@ -100,6 +101,9 @@ export function sandboxSessionAsAgentSession(
   onExecution?: (executionId: string) => void,
   prepareOptions: (options: PromptOptions) => Promise<PromptOptions> = async (options) => options,
   outputSchemaDigest?: string,
+  backendType?: string,
+  resolvePrompt: TangleTurnPrompt = async (input) => promptFromTurnInput(input),
+  allowSteer = true,
 ): AgentSession {
   const measured = (
     executionId: string | undefined,
@@ -120,7 +124,7 @@ export function sandboxSessionAsAgentSession(
           environmentId,
         })
       : undefined;
-  const steerRun = retainedControl ? session.steerRun?.bind(session) : undefined;
+  const steerRun = retainedControl && allowSteer ? session.steerRun?.bind(session) : undefined;
   const changeRunModel = retainedControl ? session.changeRunModel?.bind(session) : undefined;
   function assertActiveTarget(run: AgentExactRunControlRef) {
     if (!activeControlRef || !sameRunControlRef(run, activeControlRef)) {
@@ -270,6 +274,7 @@ export function sandboxSessionAsAgentSession(
             ...(useExactExecutionStream ? { streamBound: true } : {}),
             ...(streamControlRef ? { controlRef: streamControlRef } : {}),
             ...(outputSchemaDigest === undefined ? {} : { outputSchemaDigest }),
+            ...(backendType === undefined ? {} : { backendType }),
           });
           // Id-less frames have no replay-buffer position: deliver without moving the cursor.
           // `stream.terminal` reuses the last delivered id as its position (Sandbox SDK
@@ -305,7 +310,7 @@ export function sandboxSessionAsAgentSession(
       );
     },
     prompt: sessionPrompt(session, provider, environmentId, dispatch, beforePrompt, onExecution,
-      measured, prepareOptions, () => activeControlRef, (ref) => { activeControlRef = ref; }),
+      measured, prepareOptions, resolvePrompt, () => activeControlRef, (ref) => { activeControlRef = ref; }),
     async cancel(options?: { signal?: AbortSignal }): Promise<void> {
       assertOptionKeys(options, ["signal"], "Tangle session cancel");
       const executionId = activeControlRef?.executionId;
@@ -519,6 +524,7 @@ function sessionPrompt(
   onExecution: ((executionId: string) => void) | undefined,
   measured: (executionId: string | undefined, result: AgentTurnResult) => AgentTurnResult,
   prepareOptions: (options: PromptOptions) => Promise<PromptOptions>,
+  resolvePrompt: TangleTurnPrompt,
   getControlRef: () => AgentExactRunControlRef | undefined,
   setControlRef: (ref: AgentExactRunControlRef) => void,
 ): AgentSession["prompt"] {
@@ -703,7 +709,7 @@ function sessionPrompt(
             executionId,
             controlRef: targetControlRef,
           };
-      const prompt = promptFromTurnInput(input);
+      const prompt = await resolvePrompt(input);
       const promptOptions = await prepareOptions(promptOptionsFromTurnInput(promptInput, {
         provider,
         environmentId,

@@ -557,6 +557,9 @@ export interface SandboxInstanceLike {
   fs?: {
     supportsWriteMode?: true;
     supportsBoundedDownload?: true;
+    uploadData?(remotePath: string, data: Uint8Array, options?: { mode?: number; signal?: AbortSignal }): Promise<{
+      path: string; size: number; hash: string;
+    }>;
     download?(
       remotePath: string,
       localPath: string,
@@ -896,6 +899,8 @@ export type TangleModelCredentialResolver = ((
 };
 
 export interface TangleProviderOptions {
+  /** Private bytes for a selected content-addressed input part. Never used for remote URLs or replay. */
+  readTurnAttachment?: (sha256: string, signal?: AbortSignal) => Uint8Array | Promise<Uint8Array>;
   client: SandboxClientLike;
   name?: string;
   /** Overrides an inline profile's harness when create() names no backend. */
