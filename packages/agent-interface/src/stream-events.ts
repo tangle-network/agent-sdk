@@ -135,8 +135,7 @@ export type CompactionEvent = {
  * session, such as a background shell or a detached task. Every update of
  * one piece of work repeats the same `id`. `kind` and `status` are the
  * harness's own words. Classified background jobs continue on this stream
- * through their terminal update. The container emits only background until
- * the published child-task contract accepts an unknown start. inSession
+ * through their terminal update. inSession
  * overrides the reporting session for row identity.
  */
 export type BackgroundEvent = {
