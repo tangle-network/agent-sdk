@@ -311,6 +311,30 @@ describe("Tangle retained control", () => {
     ).resolves.toMatchObject({ status: "accepted", run: controlRef });
   });
 
+  it("reads a retained session's native commands when its catalog has no list declaration", async () => {
+    const signal = new AbortController().signal;
+    const box = retainedDeployment({
+      id: "sbx-command-list",
+      async *streamPrompt() {},
+      dispatchPrompt: vi.fn(),
+      session: (id) => ({
+        ...retainedSessionHandle(id),
+        async commands(options?: { signal?: AbortSignal }) {
+          expect(options?.signal).toBe(signal);
+          return [{ name: "review", source: "profile", description: id }];
+        },
+      }),
+    });
+    const provider = createTangleProvider({
+      client: { create: async () => box, get: async () => box },
+    });
+    const environment = await provider.create({ profile: { name: "worker" } });
+    const session = environment.session!("session-review");
+    expect(await session.commands?.({ signal })).toEqual([
+      { name: "review", source: "profile", description: "session-review" },
+    ]);
+  });
+
   it("rejects a concrete session that cannot honor granted retained control", async () => {
     // Retained control is granted from the probe session's fact set. A box
     // whose real sessions diverge from that surface must fail loud at
