@@ -18,17 +18,17 @@ So the prompt stays short: it says who the agent is. Everything else has a field
     "skills": [
       {
         "kind": "inline",
-        "name": "reproduce-first",
-        "content": "---\nname: reproduce-first\ndescription: Turn a bug report into a failing test. Open it before you change code for a reported bug.\n---\n\n1. Write the report as one test that fails.\n2. Run it ten times with `repeat.sh`, which is in this skill's folder. If it fails only sometimes, find out why first.\n3. Fix the cause, then run it ten times again.\n"
+        "name": "reproduce-reported-bug",
+        "content": "---\nname: reproduce-reported-bug\ndescription: Turn a bug report into a failing test. Open it before you change code for a reported bug.\n---\n\n1. Write the report as one test that fails.\n2. Run it ten times with `repeat.sh`, which is in this skill's folder. If it fails only sometimes, find out why first.\n3. Fix the cause, then run it ten times again.\n"
       }
     ],
     "files": [
       {
-        "path": ".claude/skills/reproduce-first/repeat.sh",
+        "path": ".claude/skills/reproduce-reported-bug/repeat.sh",
         "executable": true,
         "resource": {
           "kind": "inline",
-          "name": "reproduce-first/repeat.sh",
+          "name": "reproduce-reported-bug/repeat.sh",
           "content": "#!/bin/sh\nfailed=0\nfor i in 1 2 3 4 5 6 7 8 9 10; do \"$@\" >/dev/null 2>&1 || failed=$((failed + 1)); done\necho \"$failed of 10 runs failed\"\n"
         }
       }
@@ -64,20 +64,42 @@ validateProfileForCreate(profile, "claude-code"); // @tangle-network/sandbox/pro
 
 | You want | Field | What the harness does with it |
 |---|---|---|
-| To say who it is | `prompt.appendSystemPrompt`. On `codex`, `prompt.instructions` | Adds it to its own system prompt |
+| To say who it is | `prompt.appendSystemPrompt`. On `codex`, `nanoclaw` and `openclaw`, `prompt.instructions` | Adds it to its own system prompt |
 | Rules for every task | `prompt.instructions`, a list | Reads them every turn, from its `CLAUDE.md` or `AGENTS.md`. Every harness takes them |
-| To teach it how to do something | `resources.skills` | Shows the agent each skill's name and description. The agent opens the one it needs. Refused by `exo` and `nanocode` |
+| To teach it how to do something | `resources.skills` | [Lists the skills](#skills) for the agent, which opens the one it needs. Refused by `exo` and `nanocode` |
 | A script or page for a skill | `resources.files`, with `resource.name` and the end of `path` both `<skill>/<file>` | Puts it beside that skill's `SKILL.md`, in its own skills folder |
 | A check that always runs | `hooks`, under the harness's own event names | [Depends on how the agent is started](#hooks) |
-| A helper it can call | `subagents` | Offers it to the agent by its description. Refused by `amp`, `exo`, `hermes`, `nanocode`, `openclaw`, `pi` and `prime` |
-| A tool from outside | `mcp` | Connects to the server. Refused by `amp`, `nanoclaw` and `nanocode` |
+| A helper it can call | `subagents` | Offers it to the agent by its description. Refused by `amp`, `deepseek-harness`, `exo`, `hermes`, `nanocode`, `openclaw`, `pi` and `prime` |
+| A tool from outside | `mcp` | Connects to the server. Refused by `amp`, `nanoclaw`, `nanocode`, `openclaw` and `prime` |
 | A connected account | `connections` | Receives it as MCP servers |
 | Data to work with | `resources.files` | Finds each file at its `path` |
-| Limits | `"tools": { "websearch": false }`, `"permissions": { "edit": "deny" }` | Runs without that tool. `allow` and `ask` work too, for a permission |
+| Limits | `"permissions": { "edit": "deny" }`; `allow` and `ask` are the other values | Keeps the agent from it. Refused by `amp`, `exo`, `nanoclaw`, `nanocode` and `prime` |
 
 A refused part stops the start with an error that names it. With `resources.failOnError: false` the agent starts without that part.
 
-The table was read from `@tangle-network/agent-profile-materialize` 1.1.671 on 26 December 2026. `validateProfileForCreate` has today's answer. A product built on profiles may take fewer parts than the harness does. Its own page says which.
+The table was read for a turn from `@tangle-network/agent-profile-materialize` 1.1.671 on 26 December 2026. `validateProfileForCreate` has today's answer. A product built on profiles may take fewer parts than the harness does. Its own page says which.
+
+### Skills
+
+Until the agent opens a skill, it knows only what the harness lists: the name, and usually the `description`.
+
+| Harness | Shows of the `description` | If the `description` isn't valid YAML | How we know |
+|---|---|---|---|
+| `codex` | **Nothing**, only name and path | Skill is listed | Ran it |
+| `claude-code`, `gemini`, `opencode`, `qwen-code` | All of it | Skill is listed | Ran them |
+| `github-copilot`, `goose`, `pi`, `prime` | All of it | **Skill is missing** | Ran them |
+| `kimi-code` | 250 characters | **Skill is missing** | Ran it |
+| `factory-droids` | 200 characters | Skill is listed | Ran it |
+| `deepseek-harness` | 500 characters | **Skill is missing** | Its source |
+| `grok` | 400 bytes | Skill is listed | Its source |
+| `hermes` | 60 characters | Skill is listed | Its source |
+| `openclaw` | All of it, less when there are many skills | Skill is listed | Its source |
+| `amp` | All of it | Not known | Its documentation |
+| `cursor`, `nanoclaw` | Not known | Not known | |
+
+So the name must say when to use the skill: `reproduce-reported-bug`, not `reproduce`. Say it again in the first words of the `description`. If the description holds a colon followed by a space, put it in double quotes. Without them it isn't valid YAML.
+
+"Ran it" means we read what the harness sent to a stand-in for its model, on 27 December 2026. Codex was 0.180.0; it [stopped showing descriptions in 0.176.0](https://learn.chatgpt.com/docs/build-skills).
 
 ### Hooks
 
@@ -95,11 +117,11 @@ A hook runs outside the tool permissions. In agent-runtime, an agent that anothe
 
 ```diff
 - "prompt": { "instructions": ["# Reproduce first\n1. Write the report as one test that fails.\n2. ..."] }
-+ "resources": { "skills": [{ "kind": "inline", "name": "reproduce-first",
-+   "content": "---\nname: reproduce-first\ndescription: Turn a bug report into a failing test. Open it before ...\n---\n..." }] }
++ "resources": { "skills": [{ "kind": "inline", "name": "reproduce-reported-bug",
++   "content": "---\nname: reproduce-reported-bug\ndescription: Turn a bug report into a failing test. Open it before ...\n---\n..." }] }
 ```
 
-Always write the `description`. It is all the agent sees until it opens the skill. Don't repeat the steps in the prompt.
+The name and the `description` are [all the agent sees](#skills) until it opens the skill. Don't repeat the steps in the prompt.
 
 **A check written as a request.** An agent can forget a sentence. It can't skip a hook.
 
@@ -125,4 +147,4 @@ After the first turn, run this on the agent's computer, in its working directory
 find . ~ -maxdepth 5 \( -path '*/skills/*/SKILL.md' -o -path '*/agents/*' \)
 ```
 
-A file there was offered to the agent. Its tool calls show whether it opened it.
+The list shows what landed. The agent's tool calls show what it opened.

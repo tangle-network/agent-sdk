@@ -45,7 +45,7 @@ describe("docs/agent-profile.md", () => {
     }
   });
 
-  it("gives every skill the description an agent chooses it by", () => {
+  it("gives every skill a description that strict YAML accepts", () => {
     const profiles = [
       ...blocks("json").map((text) => JSON.parse(text)),
       ...blocks("diff").map((text) => side(text, "+")),
@@ -54,7 +54,7 @@ describe("docs/agent-profile.md", () => {
     expect(skills.length).toBeGreaterThan(1);
     for (const skill of skills)
       expect(skill.content).toMatch(
-        new RegExp(`^---\\nname: ${skill.name}\\ndescription: \\S.*\\n---\\n`),
+        new RegExp(`^---\\nname: ${skill.name}\\ndescription: ("[^"\\\\]*"|(?!.*: )[^"\'\\s].*)\\n---\\n`),
       );
   });
 });
