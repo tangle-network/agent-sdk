@@ -522,7 +522,32 @@ const CanonicalStreamEventUnionSchema = z.discriminatedUnion("type", [
       type: z.literal("plan.submitted"),
       plan: DurablePlanSchema,
     }),
-  ChildTaskEventSchema,
+    z.strictObject({
+      type: z.literal("background"),
+      id: stableIdSchema,
+      kind: boundedStringSchema,
+      status: boundedStringSchema,
+      toolCallId: stableIdSchema.optional(),
+      child: z.strictObject({
+        kind: z.enum(["subagent", "workflow", "shell"]),
+        parent: z.strictObject({
+          kind: z.enum(["session", "child"]),
+          id: stableIdSchema,
+        }).optional(),
+        name: boundedStringSchema.optional(),
+        model: boundedStringSchema.optional(),
+        inSession: stableIdSchema.optional(),
+        turnId: stableIdSchema.optional(),
+        unobserved: z.literal(true).optional(),
+        sourceEventId: stableIdSchema.optional(),
+        time: z.strictObject({
+          started: epochMillisecondsSchema.optional(),
+          updated: epochMillisecondsSchema.optional(),
+          ended: epochMillisecondsSchema.optional(),
+        }).optional(),
+      }).optional(),
+    }),
+    ChildTaskEventSchema,
 ]);
 
 export const CanonicalStreamEventSchema: z.ZodType<StreamEvent> =

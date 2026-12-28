@@ -53,13 +53,19 @@ export type ChildTaskStatus =
  * comes only from `childId`, `parentChildId`, and `sourceEventId`:
  *
  * ```ts
+ * const terminal = new Set<ChildTaskStatus>(["completed", "failed", "cancelled"]);
  * const applied = new Set<string>();
  * const children = new Map<string, ChildTaskEvent>();
  * for (const event of events) {
  *   if (event.type !== "child-task") continue;
  *   if (applied.has(event.sourceEventId)) continue;
  *   applied.add(event.sourceEventId);
- *   children.set(event.childId, event);
+ *   const previous = children.get(event.childId);
+ *   const reactivated = previous && terminal.has(previous.status) && !terminal.has(event.status);
+ *   const knownStart = reactivated ? undefined : previous?.time.started;
+ *   children.set(event.childId, event.time.started === undefined && knownStart !== undefined
+ *     ? { ...event, time: { ...event.time, started: knownStart } }
+ *     : event);
  * }
  * ```
  */

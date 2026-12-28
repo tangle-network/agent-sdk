@@ -385,6 +385,41 @@ describe("retained cli-bridge safety", () => {
     });
   });
 
+  it("replays bare and classified background events with their native metadata", async () => {
+    const controlRef = exactControlRef();
+    const bare = { type: "background", id: "j1", kind: "shell", status: "running" } as const;
+    const stream: StreamEvent[] = [
+      bare,
+      {
+        ...bare,
+        toolCallId: "call-1",
+        child: {
+          kind: "shell",
+          parent: { kind: "child", id: "worker-1" },
+          name: "Build",
+          model: "model-1",
+          inSession: "session-2",
+          turnId: "turn-1",
+          sourceEventId: "report-2",
+          unobserved: true,
+          time: { started: 100, updated: 120 },
+        },
+      },
+      { type: "status", status: "completed" },
+    ];
+    const provider = createCliBridgeProvider({
+      baseUrl: "http://bridge.local",
+      fetch: async (url) => String(url).endsWith("/events")
+        ? canonicalEventsResponse(controlRef, stream)
+        : retainedRunResponse(controlRef.runId, "done", true),
+    });
+    const environment = (await provider.get!(controlRef.environmentId))!;
+    const session = environment.session!(controlRef.sessionId, { controlRef });
+    const replayed: AgentEnvironmentEvent[] = [];
+    for await (const event of session.events({ since: "0" })) replayed.push(event);
+    expect(replayed.map((event) => event.normalized)).toEqual(stream);
+  });
+
   it("does not expose a canonical terminal event before matching retained status", async () => {
     const controlRef = exactControlRef();
     const observed: AgentEnvironmentEvent[] = [];

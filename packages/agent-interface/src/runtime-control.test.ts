@@ -9,6 +9,7 @@ import {
   agentRunCancellationRequestDigest,
   sameAgentRunControlRef,
 } from "./runtime-control.js";
+import type { ChildTaskEvent, ChildTaskStatus } from "./stream-events.js";
 import { interactionRequestDigest } from "./interaction-envelope.js";
 
 describe("durable run control", () => {
@@ -68,6 +69,18 @@ describe("durable run control", () => {
 });
 
 describe("runtime event envelope", () => {
+  it("rejects malformed classified background metadata", () => {
+    const event = { type: "background", id: "job", kind: "worker", status: "running" };
+    for (const child of [
+      { kind: "other" },
+      { kind: "shell", parent: { kind: "child" } },
+      { kind: "workflow", unobserved: false },
+      { kind: "subagent", time: { started: -1 } },
+    ]) {
+      expect(CanonicalStreamEventSchema.safeParse({ ...event, child }).success).toBe(false);
+    }
+  });
+
   it("preserves stable run, event, sequence, cursor, and canonical event", () => {
     const envelope = {
       runId: "run-1",
@@ -316,40 +329,39 @@ describe("child-task lifecycle event", () => {
   });
 
   it("dedupes by sourceEventId so live and replayed streams build the same tree", () => {
-    const live = [
-      started,
-      { ...started, status: "running", time: { started: 1_000, updated: 1_200 }, sourceEventId: "event-2" },
-      { ...completed, sourceEventId: "event-3" },
-      { ...started, status: "completed", time: { started: 1_000, updated: 2_000, ended: 2_000 }, sourceEventId: "event-4" },
-    ] as const;
-    const replayed = [live[0], live[1], live[1], live[2], live[2], live[3], live[0]];
-    const tree = (events: ReadonlyArray<(typeof live)[number]>) => {
+    const endOnly = { updated: 1_900, ended: 1_900 };
+    const parentEnded = {
+      ...started, status: "completed", time: endOnly, sourceEventId: "parent-end",
+    } as const;
+    const childEnded = { ...completed, time: endOnly };
+    const resumed = {
+      ...started, status: "running", time: { updated: 2_000 }, sourceEventId: "resume",
+    } as const;
+    const tree = (events: readonly ChildTaskEvent[]) => {
+      const terminal = new Set<ChildTaskStatus>(["completed", "failed", "cancelled"]);
       const applied = new Set<string>();
-      const children = new Map<string, { parentChildId?: string; status: string }>();
-      for (const event of events) {
-        const parsed = CanonicalStreamEventSchema.parse(event);
-        if (parsed.type !== "child-task") continue;
-        if (applied.has(parsed.sourceEventId)) continue;
-        applied.add(parsed.sourceEventId);
-        children.set(parsed.childId, {
-          ...(parsed.parentChildId !== undefined
-            ? { parentChildId: parsed.parentChildId }
-            : {}),
-          status: parsed.status,
-        });
+      const children = new Map<string, ChildTaskEvent>();
+      for (const update of events) {
+        const event = CanonicalStreamEventSchema.parse(update);
+        if (event.type !== "child-task" || applied.has(event.sourceEventId)) continue;
+        applied.add(event.sourceEventId);
+        const previous = children.get(event.childId);
+        const reactivated = previous && terminal.has(previous.status) && !terminal.has(event.status);
+        const knownStart = reactivated ? undefined : previous?.time.started;
+        children.set(event.childId, event.time.started === undefined && knownStart !== undefined
+          ? { ...event, time: { ...event.time, started: knownStart } }
+          : event);
       }
-      return { applied: applied.size, children: [...children.entries()] };
+      return children;
     };
-    const fromLive = tree(live);
-    const fromReplay = tree(replayed);
-    expect(fromReplay).toEqual(fromLive);
-    expect(fromLive).toEqual({
-      applied: 4,
-      children: [
-        ["child-1", { status: "completed" }],
-        ["child-2", { parentChildId: "child-1", status: "completed" }],
-      ],
-    });
+    const live = [started, parentEnded, childEnded];
+    expect(tree(live)).toEqual(new Map<string, ChildTaskEvent>([
+      [started.childId, { ...parentEnded, time: { ...endOnly, started: 1_000 } }],
+      [completed.childId, childEnded],
+    ]));
+    const replay = [started, parentEnded, parentEnded, childEnded, resumed, started];
+    expect(tree(replay)).toEqual(tree([...live, resumed]));
+    expect(tree(replay).get(started.childId)).toEqual(resumed);
   });
 });
 
