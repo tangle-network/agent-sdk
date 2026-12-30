@@ -20,14 +20,20 @@ import {
 } from "./tangle-environment-control.js";
 import type { TangleTurnPrompt } from "./tangle-turn-attachments.js";
 
+/** `preparation` can cancel attachment delivery for a turn whose admission itself must finish. */
+export type TangleDispatch = (
+  input: AgentTurnInput,
+  preparation?: { signal?: AbortSignal },
+) => Promise<AgentSessionRef>;
+
 export function dispatchEnvironmentRun(
   box: SandboxInstanceLike,
   provider: string,
   environmentId: string,
   prepare: (options: PromptOptions) => Promise<PromptOptions>,
   prompt: TangleTurnPrompt,
-): (input: AgentTurnInput) => Promise<AgentSessionRef> {
-  return async (input) => {
+): TangleDispatch {
+  return async (input, preparation) => {
     input.signal?.throwIfAborted();
     const options = promptOptionsFromTurnInput(input, { provider, environmentId });
     const callerControlRef = options.runControlRef;
@@ -72,7 +78,7 @@ export function dispatchEnvironmentRun(
       callerControlRef?.runId,
     );
     const promise = box.dispatchPrompt?.(
-      await prompt(input),
+      await prompt(input, preparation?.signal ?? input.signal),
       await prepare({
         ...options,
         sessionId: expectedSessionId,

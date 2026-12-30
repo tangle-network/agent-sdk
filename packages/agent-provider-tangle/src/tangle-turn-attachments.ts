@@ -3,6 +3,7 @@ import { basename, extname } from "node:path";
 import type { InputPart } from "@tangle-network/agent-interface";
 import type { AgentTurnInput } from "@tangle-network/agent-interface/environment-provider";
 import type { SandboxInstanceLike, TangleProviderOptions } from "./tangle-types.js";
+import { awaitWithSignal } from "./tangle-contract-safety.js";
 import { promptFromTurnInput } from "./tangle-prompt.js";
 
 /** Inline only a portion of the gateway's one-MiB JSON budget. The SDK chunks larger uploads. */
@@ -14,7 +15,7 @@ export function tangleTurnAttachmentUrl(sha256: string): string {
   return `urn:sha256:${sha256}`;
 }
 
-export type TangleTurnPrompt = (input: AgentTurnInput) => Promise<string | InputPart[]>;
+export type TangleTurnPrompt = (input: AgentTurnInput, signal?: AbortSignal) => Promise<string | InputPart[]>;
 
 function remotePart(part: Exclude<InputPart, { type: "text" }>): InputPart {
   if (!part.url) return part;
@@ -32,7 +33,7 @@ export function tangleTurnPrompt(
   read: TangleProviderOptions["readTurnAttachment"],
   accepted?: readonly InputPart["type"][],
 ): TangleTurnPrompt {
-  return async (input) => {
+  return async (input, signal = input.signal) => {
     const prompt = promptFromTurnInput(input);
     if (typeof prompt === "string" || input.lastEventId !== undefined) return prompt;
     const parts: InputPart[] = [];
@@ -44,13 +45,14 @@ export function tangleTurnPrompt(
         continue;
       }
       if (accepted && !accepted.includes(part.type))
-        throw new Error(`This Sandbox backend no longer accepts ${part.type} attachments`);
+        throw new Error(`This Sandbox backend does not report that it accepts ${part.type} attachments`);
       const sha256 = part.url.slice("urn:sha256:".length);
       if (tangleTurnAttachmentUrl(sha256) !== part.url || !read)
         throw new Error("No source is available for this Tangle attachment");
-      input.signal?.throwIfAborted();
-      const bytes = await read(sha256, input.signal);
-      input.signal?.throwIfAborted();
+      signal?.throwIfAborted();
+      // The caller's reader may ignore the signal, so the wait itself must end on abort.
+      const bytes = await awaitWithSignal(read(sha256, signal), signal);
+      signal?.throwIfAborted();
       if (!(bytes instanceof Uint8Array) || bytes.byteLength > remaining)
         throw new Error("The attached files exceed the Tangle turn byte limit");
       if (createHash("sha256").update(bytes).digest("hex") !== sha256)
@@ -70,7 +72,10 @@ export function tangleTurnPrompt(
       } else {
         if (!box.fs?.uploadData) throw new Error("This Sandbox SDK cannot upload large turn attachments");
         const path = `/home/agent/.agent-inputs/uploads/${sha256}${/^\.[a-z0-9]{1,16}$/i.test(suffix) ? suffix : ""}`;
-        const receipt = await box.fs.uploadData(path, bytes, { mode: 0o600, signal: input.signal });
+        const receipt = await awaitWithSignal(
+          box.fs.uploadData(path, bytes, { mode: 0o600, ...(signal ? { signal } : {}) }), signal,
+        );
+        signal?.throwIfAborted();
         if (receipt.size !== bytes.byteLength || receipt.hash !== sha256)
           throw new Error("Sandbox could not verify the uploaded attachment");
         url = `file://${path}`;

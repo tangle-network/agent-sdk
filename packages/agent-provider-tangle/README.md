@@ -462,7 +462,7 @@ Each deployment flag this adapter reads gates the claims it backs, and no flag i
 | `cancel.idempotent`               | `sessions.continue`, `retainedControl`, `session.cancelRun`                                                  |
 | `runs.eventReplay`                | `streaming.replay`, `sessions.continue`, `retainedControl`, `session.cancelRun`                              |
 | `runs.executionScopedStatus`      | `sessions.continue`, `retainedControl`, `session.cancelRun`                                                  |
-| `structuredOutput.jsonSchema`    | `structuredOutput.jsonSchema` for a selected Claude Code sandbox with complete retained control                 |
+| `structuredOutput.jsonSchema`    | `structuredOutput.jsonSchema` when the list names the selected backend and retained control is complete          |
 | `interactions.responseDedupe`     | `interactions`, `environment.respondToInteraction`, `session.respondToInteraction`                           |
 | `interactiveAgent.*`              | `interactiveAgent`, exact control, and generation-fenced terminal input and resize                           |
 
@@ -471,7 +471,19 @@ Detached dispatch carries the caller's exact reference and refuses a receipt tha
 A claim takes its operation with it: `streaming.detach` gates `dispatch()`, and `session()` stands while any of `streaming.detach`, `streaming.replay`, or `sessions.continue` stands.
 A missing flag means unknown, and unknown is never a claim.
 
-For hosted Claude Code, pass `outputSchema` in the authored `AgentProfile` or the provider's create options. The sandbox returns a native structured result bound to the same schema digest and accepted run. An existing execution can be replayed from its retained control reference. Starting a fresh turn on a reconnected sandbox requires the caller to supply the original schema with that turn's profile.
+For Claude Code, or another backend whose catalog entry and deployment both report structured output, pass `outputSchema` in the authored `AgentProfile` or the provider's create options. The sandbox returns a native structured result bound to the same schema digest and accepted run. An existing execution can be replayed from its retained control reference. Starting a fresh turn on a reconnected sandbox requires the caller to supply the original schema with that turn's profile.
+
+A backend other than Claude Code must report `structuredOutput: true` in the Sandbox catalog. Without that report the provider refuses the schema before it creates a sandbox.
+
+The Sandbox backend catalog decides three more claims. An installed Sandbox SDK drops catalog fields it does not know, so a missing field means unknown:
+
+| Catalog field | Reported | Missing |
+| --- | --- | --- |
+| `steer` | `retainedControl.steer` carries the value. `false` removes `session.steerRun`. | `retainedControl.steer` is absent. `session.steerRun` stays when the session handle has it, and its acknowledgement decides. |
+| `commands` | `sessions.commands` carries the value. `false` removes `session.commands`. | `sessions.commands` is absent. `session.commands` stays when the session handle has it. |
+| `fileInput`, `attachedImage` | `turnInput.parts` lists the accepted part types. | `turnInput.parts` is absent. A file sent by content hash is refused, and an image by hash needs `imageInput`. |
+
+To send private bytes, pass `readTurnAttachment` to the provider and use `tangleTurnAttachmentUrl(sha256)` as the `url` of a file or image part. The provider checks the hash before it sends the bytes and after an upload. Attachments of one turn share a 32 MiB limit. Abort the turn's `signal` to stop waiting for a read or an upload; no turn is admitted before both finish.
 
 Answering an ask rests on `interactions.responseDedupe` alone, and on nothing retained control needs.
 The adapter keeps no record of the responses it sent, so every replay answer comes from the deployment: repeating a command returns the recorded acknowledgement, and a different answer for a recorded ask is refused as `already_resolved_different`.

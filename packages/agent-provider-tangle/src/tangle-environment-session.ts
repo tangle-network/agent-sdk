@@ -16,7 +16,6 @@ import {
 import type {
   AgentEnvironmentEvent,
   AgentSession,
-  AgentSessionRef,
   AgentSessionStatus,
   AgentTurnInput,
   AgentTurnResult,
@@ -38,6 +37,7 @@ import type {
   NativeContextContinuationRequest,
 } from "@tangle-network/agent-interface";
 import type { SandboxEvent, PromptOptions } from "@tangle-network/sandbox";
+import type { TangleDispatch } from "./tangle-environment-dispatch.js";
 import type { TangleTurnPrompt } from "./tangle-turn-attachments.js";
 import type { SandboxSessionLike } from "./tangle-types.js";
 import type { ExecutionUsageLog } from "./tangle-usage-log.js";
@@ -91,7 +91,7 @@ export function sandboxSessionAsAgentSession(
   controlRef: AgentRunControlRef | undefined,
   provider: string,
   environmentId: string,
-  dispatch: ((input: AgentTurnInput) => Promise<AgentSessionRef>) | undefined,
+  dispatch: TangleDispatch | undefined,
   exactExecutionEvents: ExactExecutionEventStream | undefined,
   retainedControl: boolean,
   interactionResponses: boolean,
@@ -519,7 +519,7 @@ function nativeSessionContinuation(
 
 function sessionPrompt(
   session: SandboxSessionLike, provider: string, environmentId: string,
-  dispatch: ((input: AgentTurnInput) => Promise<AgentSessionRef>) | undefined,
+  dispatch: TangleDispatch | undefined,
   beforePrompt: ((input: AgentTurnInput) => AgentTurnInput | void | Promise<AgentTurnInput | void>) | undefined,
   onExecution: ((executionId: string) => void) | undefined,
   measured: (executionId: string | undefined, result: AgentTurnResult) => AgentTurnResult,
@@ -577,7 +577,8 @@ function sessionPrompt(
           detach: true,
           ...(input.turnId === undefined ? { turnId: randomUUID() } : {}),
         };
-        const reference = await dispatch(detachedInput);
+        // Admission outlives the caller, but nothing is admitted while attachments are delivered.
+        const reference = await dispatch(detachedInput, input.signal ? { signal: input.signal } : undefined);
         const nextControlRef = resolveRetainedSessionControlRef(
           reference.controlRef,
           session.id,

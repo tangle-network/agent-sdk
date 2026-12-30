@@ -518,7 +518,10 @@ export interface AgentEnvironmentCapabilities {
      * the image some other way, such as a path named in the prompt, and may never look at it.
      */
     image: boolean;
-    /** Part types accepted on this route, including attachments delivered through the workspace. */
+    /**
+     * Part types accepted on this route, including attachments delivered through the workspace.
+     * Absent means the provider does not know which types the runner accepts.
+     */
     parts?: InputPart["type"][];
   };
   /** Present only when retained-run identity and cancellation are complete. */
@@ -527,8 +530,12 @@ export interface AgentEnvironmentCapabilities {
     resultIdentity: boolean;
     eventIdentity: boolean;
     cancellationIdempotency: boolean;
-    /** The running execution accepts digest-bound steering through its exact session. */
-    steer?: true;
+    /**
+     * Whether the running execution accepts digest-bound steering through its exact session.
+     * Absent means the provider does not know; `AgentSession.steerRun` can still be present, and
+     * its acknowledgement decides. False means steering is refused and `steerRun` is absent.
+     */
+    steer?: boolean;
     /** The provider can prohibit all tools for one turn without changing sessions. */
     toolChoiceNone?: true;
     /** The receiver compares and claims the prior execution during admission. */
@@ -691,7 +698,7 @@ export const AgentEnvironmentCapabilitiesSchema = z
         resultIdentity: z.boolean(),
         eventIdentity: z.boolean(),
         cancellationIdempotency: z.boolean(),
-        steer: z.literal(true).optional(),
+        steer: z.boolean().optional(),
         toolChoiceNone: z.literal(true).optional(),
         previousRun: z.literal(true).optional(),
       })

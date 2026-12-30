@@ -412,6 +412,14 @@ export function createTangleProvider(
     if (requestedOutputSchema !== undefined && providerCapabilities.structuredOutput?.jsonSchema !== true) {
       throw new Error("Tangle outputSchema requires retained native JSON-schema capability");
     }
+    // The deployment document needs a live sandbox. Every deployment that reports structured output
+    // includes Claude Code; any other backend must be in the catalog before a sandbox is paid for.
+    if (schemaBackend !== undefined && schemaBackend !== "claude-code") {
+      const features = (await awaitWithSignal(resolveBackend(options.client, schemaBackend), input.signal))?.capabilities;
+      if (!features || !("structuredOutput" in features) || features.structuredOutput !== true) {
+        throw new Error(`The Sandbox catalog does not report native outputSchema support for ${schemaBackend}`);
+      }
+    }
     if (checkpoint !== undefined && declaredCapabilities.create?.workspaceCheckpoint !== true) {
       throw new Error("Tangle workspace checkpoint restore is not supported by the declared capabilities");
     }

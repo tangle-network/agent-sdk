@@ -231,7 +231,9 @@ export async function sandboxInstanceAsEnvironment(
     return preparePromptOptions(box, options, providerName,
       request?.proxySecrets ?? options.backend?.profile?.proxySecrets, deployment.previousRun);
   };
-  const prompt = tangleTurnPrompt(box, request?.readTurnAttachment, capabilities.turnInput?.parts);
+  const turnInput = capabilities.turnInput;
+  const prompt = tangleTurnPrompt(box, request?.readTurnAttachment, turnInput === undefined
+    ? undefined : turnInput.parts ?? (turnInput.image ? ["text", "image"] : ["text"]));
   const dispatchRun =
     capabilities.streaming.detach && box.dispatchPrompt
       ? dispatchEnvironmentRun(box, providerName, environmentId, prepareOptions, prompt)
@@ -318,7 +320,7 @@ export async function sandboxInstanceAsEnvironment(
               request?.outputSchemaDigest,
               request?.backendType,
               prompt,
-              capabilities.retainedControl?.steer === true,
+              capabilities.retainedControl?.steer !== false,
             );
             if (capabilities.sessions.commands !== false && typeof session.commands === "function") {
               agentSession.commands = session.commands.bind(session);

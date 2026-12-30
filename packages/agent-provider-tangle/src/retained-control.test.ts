@@ -128,9 +128,59 @@ describe("Tangle retained control", () => {
     expect(enabled.session!("session-control").steerRun).toBeTypeOf("function");
     accepts = false;
     const disabled = await provider.create({ profile: { name: "worker", harness: "opencode" } });
-    expect(disabled.capabilities?.retainedControl).not.toHaveProperty("steer", true);
+    expect(disabled.capabilities?.retainedControl).toHaveProperty("steer", false);
     expect(disabled.session!("session-control").steerRun).toBeUndefined();
     expect(disabled.capabilities?.turnInput).toMatchObject({ parts: ["text"] });
+  });
+
+  it("keeps steering when the Sandbox SDK reads a catalog that does not report it", async () => {
+    const entry = {
+      type: "opencode", name: "OpenCode", description: "fixture", callerCredentialOnly: false,
+      capabilities: {
+        streaming: true, toolUse: true, reasoning: true, multimodal: false, imageInput: false,
+        contextWindow: 10, mcp: false, sessions: true, configurable: false, interactions: [],
+      },
+    };
+    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      new Response(JSON.stringify({ backends: [entry], timestamp: new Date(0).toISOString() }), {
+        headers: { "content-type": "application/json" },
+      }));
+    try {
+      const sdk = new Sandbox({ baseUrl: "https://sandbox.example", apiKey: "fixture-api-key" });
+      const box = retainedDeployment({
+        id: "sbx-silent-catalog",
+        async *streamPrompt() {},
+        dispatchPrompt: vi.fn(),
+        session: (id) => ({ ...retainedSessionHandle(id), steerRun: vi.fn() }),
+      });
+      const provider = createTangleProvider({
+        defaultBackend: "opencode",
+        client: sdkShapedClient({
+          create: async () => box, get: async () => box, getBackend: (type: string) => sdk.getBackend(type),
+        }),
+      });
+      const environment = await provider.create({ profile: { name: "worker", harness: "opencode" } });
+      expect(fetch).toHaveBeenCalled();
+      expect(environment.session!("session-silent").steerRun).toBeTypeOf("function");
+      // Strict readers of an older interface refuse both fields, so neither is sent as a guess.
+      for (const document of [await provider.capabilities(), environment.capabilities]) {
+        expect(document?.retainedControl).toBeDefined();
+        expect(document?.retainedControl).not.toHaveProperty("steer");
+        expect(document?.turnInput).toEqual({ image: false });
+      }
+    } finally {
+      fetch.mockRestore();
+    }
+  });
+
+  it("refuses an outputSchema before create when the catalog does not report support", async () => {
+    const create = vi.fn();
+    const provider = createTangleProvider({ client: sdkShapedClient({ create, get: async () => null }) });
+    await expect(provider.create({
+      profile: { name: "worker", harness: "opencode" },
+      providerOptions: { outputSchema: { type: "object" } },
+    })).rejects.toThrow("does not report native outputSchema support for opencode");
+    expect(create).not.toHaveBeenCalled();
   });
 
   it.each(["claude-code", "opencode"] as const)("keeps native authored output bound to the provisioned %s execution on reconnect", async (harness) => {
@@ -149,6 +199,15 @@ describe("Tangle retained control", () => {
     const provider = createTangleProvider({
       client: sdkShapedClient({
         get: async () => supportsSchema ? box : retainedDeployment(box),
+        // Claude Code needs no catalog report, so its catalog stays silent.
+        getBackend: async (type: string) => type === "claude-code" ? undefined : {
+          type, name: type, description: "", callerCredentialOnly: false,
+          capabilities: {
+            streaming: true, toolUse: true, reasoning: true, multimodal: false, imageInput: false,
+            contextWindow: 10, mcp: false, sessions: true, configurable: false, interactions: [],
+            executionCorrelation: false, structuredOutput: true,
+          },
+        },
         create: async (options) => {
           expect(sandboxOutputSchema(options?.backend?.profile)).toEqual(schema);
           // Repeating a legacy Claude create must preserve its idempotent request metadata.

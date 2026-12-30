@@ -185,7 +185,8 @@ export function defaultTangleSandboxCapabilities(
 
 /**
  * Intersect the adapter's declaration with the selected deployment's backend catalog.
- * Older catalogs can still report native image delivery and list commands on demand.
+ * An installed SDK drops catalog fields it does not know, so an absent field means unknown, not
+ * unsupported: steering and commands stay callable, and only an explicit false withholds them.
  */
 export function narrowTangleCapabilitiesToBackend(
   declared: AgentEnvironmentCapabilities,
@@ -193,10 +194,14 @@ export function narrowTangleCapabilitiesToBackend(
   backendSelected = true,
 ): AgentEnvironmentCapabilities {
   const features = backend?.capabilities;
-  if (declared.retainedControl?.steer &&
-      !(features && "steer" in features && features.steer === true)) {
-    const { steer: _unsupported, ...retainedControl } = declared.retainedControl;
-    declared = { ...declared, retainedControl };
+  if (declared.retainedControl?.steer) {
+    const { steer: _ceiling, ...retainedControl } = declared.retainedControl;
+    declared = {
+      ...declared,
+      retainedControl: features && "steer" in features && typeof features.steer === "boolean"
+        ? { ...retainedControl, steer: features.steer }
+        : retainedControl,
+    };
   }
   if (declared.sessions.commands === true) {
     const { commands: _ceiling, ...sessions } = declared.sessions;
@@ -208,7 +213,9 @@ export function narrowTangleCapabilitiesToBackend(
     };
   }
   if (declared.turnInput !== undefined) {
-    const accepted = declared.turnInput.parts?.filter((part) => {
+    // Strict readers of an older interface refuse `parts`, so send it only when the catalog knows it.
+    const reported = features !== undefined && ("fileInput" in features || "attachedImage" in features);
+    const accepted = !reported ? undefined : declared.turnInput.parts?.filter((part) => {
       if (part === "text") return true;
       if (features === undefined) return false;
       if (part === "file") return "fileInput" in features && features.fileInput === true;
@@ -570,7 +577,7 @@ export function narrowedTangleCapabilities(
   }
   if (narrowed.retainedControl) {
     const { previousRun: _unmeasured, steer, ...rest } = narrowed.retainedControl;
-    const existing = steer && support.steerRun ? { ...rest, steer } : rest;
+    const existing = steer === undefined ? rest : { ...rest, steer: steer && support.steerRun === true };
     narrowed.retainedControl = deployment.previousRun ? { ...existing, previousRun: true } : existing;
   }
   if (narrowed.create?.modelSendBudget && !support.modelSendBudget) {
