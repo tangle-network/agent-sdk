@@ -40,6 +40,11 @@ export class EventBuffer<T = unknown> {
 
   /** Add an event to the buffer (deduplicates by ID) */
   push(id: string, data: T, eventType?: string): void {
+    const timestamp = Date.now();
+    // Replay exposes writable timestamps. Check the entries before refusing an ID or evicting one.
+    if (this.seenIds.has(id) || this.isFull()) {
+      this.pruneExpired(timestamp);
+    }
     // Deduplicate by event ID to prevent duplicate events during replay
     if (this.seenIds.has(id)) {
       return;
@@ -48,7 +53,7 @@ export class EventBuffer<T = unknown> {
     const event: BufferedEvent<T> = {
       id,
       data,
-      timestamp: Date.now(),
+      timestamp,
       eventType,
     };
 
@@ -119,13 +124,13 @@ export class EventBuffer<T = unknown> {
     this.clear();
   }
 
-  private pruneExpired(): void {
-    const cutoff = Date.now() - this.config.ttlMs;
-    const expired = this.events.filter((e) => e.timestamp <= cutoff);
-    for (const e of expired) {
-      this.seenIds.delete(e.id);
-    }
-    this.events = this.events.filter((e) => e.timestamp > cutoff);
+  private pruneExpired(now = Date.now()): void {
+    const cutoff = now - this.config.ttlMs;
+    this.events = this.events.filter((event) => {
+      if (event.timestamp > cutoff) return true;
+      this.seenIds.delete(event.id);
+      return false;
+    });
   }
 
   private startCleanup(): void {
