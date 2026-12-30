@@ -69,8 +69,8 @@ if (!verdict.ok) throw verdict.error;
 
 | You want | Field | What the harness does with it |
 |---|---|---|
-| To say who it is | `prompt.appendSystemPrompt`. On `codex`, `nanoclaw` and `openclaw`, `prompt.instructions` | Adds it to its own system prompt |
-| Rules for every task | `prompt.instructions`, a list | Reads them every turn, from its `CLAUDE.md` or `AGENTS.md`. Every harness takes them |
+| To say who it is | `prompt.appendSystemPrompt`. On `codex`, `nanoclaw` and `openclaw`, `prompt.instructions` | Keeps its own system prompt and gives the agent this text as well |
+| Rules for every task | `prompt.instructions`, a list | Gives them to the agent in every turn, [from a file or at launch](#rules). Every harness takes them |
 | To teach it how to do something | `resources.skills` | [Lists the skills](#skills) for the agent, which opens the one it needs. Refused by `exo` and `nanocode` |
 | A script or page for a skill | `resources.files`, with `resource.name` and the end of `path` both `<skill>/<file>` | Puts it beside that skill's `SKILL.md`, in its own skills folder |
 | A check that always runs | `hooks`, under the harness's own event names | [Depends on how the agent is started](#hooks) |
@@ -80,9 +80,16 @@ if (!verdict.ok) throw verdict.error;
 | Data to work with | `resources.files` | Finds each file at its `path` |
 | Limits | `"permissions": { "edit": "deny" }`; `allow` and `ask` are the other values | Keeps the agent from it. Refused by `amp`, `exo`, `nanoclaw`, `nanocode` and `prime` |
 
-A refused part stops the start with an error that names it. With `resources.failOnError: false` the agent starts without that part.
+A refused part stops the start with an error that names it. With `resources.failOnError: false` an unsupported part is left out instead. The start can still fail for another reason, such as a profile over the size limit.
 
 The table was read for a turn from `@tangle-network/agent-profile-materialize` 1.1.671 on 26 December 2026. `validateProfileForCreate` has today's answer. A product built on profiles may take fewer parts than the harness does. Its own page says which.
+
+### Rules
+
+In a turn, `prompt.instructions` reaches the agent in one of two ways:
+
+- **From a file**: `GEMINI.md` for `gemini`, `QWEN.md` for `qwen-code`, `HERMES.md` for `hermes`, `CLAUDE.md` for `nanoclaw`, `.opencode/profile-instructions.md` for `opencode`, and `AGENTS.md` for the rest.
+- **As text at launch, with no file**: `claude-code`, `codex` and `exo`. A `CLAUDE.md` or `AGENTS.md` already in the project stays as it is.
 
 ### Skills
 
