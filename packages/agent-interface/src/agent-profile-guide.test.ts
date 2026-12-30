@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { parse } from "yaml";
 import { agentProfileSchema } from "./profile-schema.js";
 
 const guide = readFileSync(
@@ -52,9 +53,13 @@ describe("docs/agent-profile.md", () => {
     ];
     const skills = profiles.flatMap((profile) => profile.resources?.skills ?? []);
     expect(skills.length).toBeGreaterThan(1);
-    for (const skill of skills)
-      expect(skill.content).toMatch(
-        new RegExp(`^---\\nname: ${skill.name}\\ndescription: ("[^"\\\\]*"|(?!.*: )[^"\'\\s].*)\\n---\\n`),
-      );
+    for (const skill of skills) {
+      const header = /^---\r?\n([\s\S]*?)^---\r?$/m.exec(skill.content);
+      if (!header || header.index !== 0) throw new Error(`Missing frontmatter in ${skill.name}`);
+      const fields = parse(header[1], { strict: true });
+      expect(fields?.name).toBe(skill.name);
+      expect(fields?.description).toEqual(expect.any(String));
+      expect(fields.description.trim()).not.toBe("");
+    }
   });
 });

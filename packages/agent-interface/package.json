@@ -171,6 +171,7 @@
     "@types/node": "catalog:",
     "@types/spdx-expression-parse": "4.0.0",
     "typescript": "6.0.3",
-    "vitest": "catalog:"
+    "vitest": "catalog:",
+    "yaml": "2.9.1"
   }
 }
