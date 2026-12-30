@@ -12,7 +12,7 @@
  * - Node/TUI: fs-based, always online, node-fetch
  */
 
-import { detectStorage, type Storage } from "../storage/index.js";
+import { detectStorage, LocalStorage, type Storage } from "../storage/index.js";
 
 /**
  * Secure credential storage interface.
@@ -215,31 +215,22 @@ export class StoragePersistence implements PersistenceAdapter {
  * Browser persistence with localStorage and storage events for tab sync.
  */
 export class BrowserPersistence implements PersistenceAdapter {
-  private prefix: string;
+  private readonly storage: LocalStorage;
 
-  constructor(prefix = "sdk_state:") {
-    this.prefix = prefix;
+  constructor(private readonly prefix = "sdk_state:") {
+    this.storage = new LocalStorage(prefix);
   }
 
-  async saveState<T>(namespace: string, state: T): Promise<void> {
-    if (typeof localStorage === "undefined") return;
-    localStorage.setItem(`${this.prefix}${namespace}`, JSON.stringify(state));
+  saveState<T>(namespace: string, state: T): Promise<void> {
+    return this.storage.set(namespace, state);
   }
 
-  async loadState<T>(namespace: string): Promise<T | null> {
-    if (typeof localStorage === "undefined") return null;
-    const value = localStorage.getItem(`${this.prefix}${namespace}`);
-    if (!value) return null;
-    try {
-      return JSON.parse(value) as T;
-    } catch {
-      return null;
-    }
+  loadState<T>(namespace: string): Promise<T | null> {
+    return this.storage.get<T>(namespace);
   }
 
-  async clearState(namespace: string): Promise<void> {
-    if (typeof localStorage === "undefined") return;
-    localStorage.removeItem(`${this.prefix}${namespace}`);
+  clearState(namespace: string): Promise<void> {
+    return this.storage.delete(namespace);
   }
 
   onExternalChange(
