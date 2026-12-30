@@ -70,6 +70,12 @@ export class MemoryCache<T = unknown> implements CacheStorage<CacheEntry<T>> {
     this.cache.delete(key);
   }
 
+  deletePrefix(prefix: string): void {
+    for (const key of this.cache.keys()) {
+      if (key.startsWith(prefix)) this.cache.delete(key);
+    }
+  }
+
   clear(): void {
     this.cache.clear();
   }
@@ -82,7 +88,7 @@ export class MemoryCache<T = unknown> implements CacheStorage<CacheEntry<T>> {
 
 /** Response cache manager */
 export class ResponseCache<T = unknown> {
-  private storage: CacheStorage<CacheEntry<T>>;
+  private readonly storage: MemoryCache<T>;
   private defaultTtlMs: number;
   private keyGenerator: (
     path: string,
@@ -162,15 +168,9 @@ export class ResponseCache<T = unknown> {
     await this.storage.delete(key);
   }
 
-  /** Invalidate all entries matching prefix */
-  async invalidatePrefix(_prefix: string): Promise<void> {
-    // Only works with MemoryCache
-    if (this.storage instanceof MemoryCache) {
-      // Need to iterate - not ideal but works for in-memory
-      const cache = this.storage as MemoryCache<T>;
-      // Can't iterate Map while modifying, so just clear for now
-      cache.clear();
-    }
+  /** Invalidate entries whose generated cache keys start with the prefix. */
+  async invalidatePrefix(prefix: string): Promise<void> {
+    this.storage.deletePrefix(prefix);
   }
 
   /** Clear entire cache */
