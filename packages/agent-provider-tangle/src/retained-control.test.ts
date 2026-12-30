@@ -173,13 +173,51 @@ describe("Tangle retained control", () => {
     }
   });
 
+  it.each([undefined, false, true])("declares outputSchema for OpenCode as its catalog reports it: %s", async (reported) => {
+    const box = retainedDeployment({
+      id: "sbx-schema-catalog",
+      backend: { status: async () => ({ type: "opencode" }) },
+      async *streamPrompt() {},
+      dispatchPrompt: vi.fn(),
+      session: retainedSessionHandle,
+    }, { ...RETAINED_DEPLOYMENT_DOCUMENT, structuredOutput: { jsonSchema: ["opencode"] } });
+    const create = vi.fn(async () => box);
+    const provider = createTangleProvider({
+      defaultBackend: "opencode",
+      client: sdkShapedClient({
+        create, get: async () => box,
+        getBackend: async (type: string) => ({
+          type, name: type, description: "", callerCredentialOnly: false,
+          capabilities: {
+            streaming: true, toolUse: true, reasoning: true, multimodal: false, imageInput: false,
+            contextWindow: 10, mcp: false, sessions: true, configurable: false, interactions: [],
+            executionCorrelation: false, ...(reported === undefined ? {} : { structuredOutput: reported }),
+          },
+        }),
+      }),
+    });
+    const created = await provider.create({ profile: { name: "worker", harness: "opencode" } });
+    const reconnected = await provider.get!(created.id);
+    for (const document of [await provider.capabilities(), created.capabilities, reconnected?.capabilities]) {
+      expect(document?.retainedControl).toBeDefined();
+      expect(document?.structuredOutput).toEqual(reported ? { jsonSchema: true } : undefined);
+    }
+    if (reported) return;
+    create.mockClear();
+    await expect(provider.create({
+      profile: { name: "worker", harness: "opencode" },
+      providerOptions: { outputSchema: { type: "object" } },
+    })).rejects.toThrow("reports structuredOutput for opencode");
+    expect(create).not.toHaveBeenCalled();
+  });
+
   it("refuses an outputSchema before create when the catalog does not report support", async () => {
     const create = vi.fn();
     const provider = createTangleProvider({ client: sdkShapedClient({ create, get: async () => null }) });
     await expect(provider.create({
       profile: { name: "worker", harness: "opencode" },
       providerOptions: { outputSchema: { type: "object" } },
-    })).rejects.toThrow("does not report native outputSchema support for opencode");
+    })).rejects.toThrow("a Sandbox catalog that reports structuredOutput for opencode");
     expect(create).not.toHaveBeenCalled();
   });
 
@@ -193,6 +231,7 @@ describe("Tangle retained control", () => {
     let wrapped = false;
     let foreignRun = false;
     let supportsSchema = true;
+    let catalogReports = true;
     let dispatches = 0;
     let exactReplay: PromptOptions | undefined;
     let box: SandboxInstanceLike;
@@ -205,7 +244,7 @@ describe("Tangle retained control", () => {
           capabilities: {
             streaming: true, toolUse: true, reasoning: true, multimodal: false, imageInput: false,
             contextWindow: 10, mcp: false, sessions: true, configurable: false, interactions: [],
-            executionCorrelation: false, structuredOutput: true,
+            executionCorrelation: false, structuredOutput: catalogReports,
           },
         },
         create: async (options) => {
@@ -250,6 +289,8 @@ describe("Tangle retained control", () => {
       profile: { name: "worker", harness },
     });
     const controlRef = admission.controlRef as AgentExactRunControlRef;
+    // The retained schema outlives a catalog that later withdraws its report.
+    catalogReports = false;
     const reconnected = await provider.get!(environment.id);
     expect(reconnected?.capabilities?.structuredOutput).toEqual({ jsonSchema: true });
     const session = reconnected!.session!(admission.id, { controlRef });

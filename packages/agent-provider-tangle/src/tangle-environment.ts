@@ -232,8 +232,7 @@ export async function sandboxInstanceAsEnvironment(
       request?.proxySecrets ?? options.backend?.profile?.proxySecrets, deployment.previousRun);
   };
   const turnInput = capabilities.turnInput;
-  const prompt = tangleTurnPrompt(box, request?.readTurnAttachment, turnInput === undefined
-    ? undefined : turnInput.parts ?? (turnInput.image ? ["text", "image"] : ["text"]));
+  const prompt = tangleTurnPrompt(box, request?.readTurnAttachment, turnInput?.parts ?? (turnInput?.image ? ["text", "image"] : ["text"]));
   const dispatchRun =
     capabilities.streaming.detach && box.dispatchPrompt
       ? dispatchEnvironmentRun(box, providerName, environmentId, prepareOptions, prompt)

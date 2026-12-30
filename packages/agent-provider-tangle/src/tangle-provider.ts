@@ -126,6 +126,18 @@ function retainedOutputBackend(metadata: SandboxInstanceLike["metadata"]) {
   return key === undefined ? "claude-code" : key;
 }
 
+// Every deployment that reports structured output includes Claude Code, so only that backend can
+// take an authored outputSchema without a catalog report.
+function catalogOffersOutputSchema(
+  backendType: string,
+  backend: Awaited<ReturnType<typeof resolveBackend>>,
+): boolean {
+  const features = backend?.capabilities;
+  return features && "structuredOutput" in features && typeof features.structuredOutput === "boolean"
+    ? features.structuredOutput
+    : backendType === "claude-code";
+}
+
 // Provider-boundary document: client-stage facts only, validated before create or get effects.
 function narrowedProviderCapabilities(
   declared: AgentEnvironmentCapabilities,
@@ -165,6 +177,7 @@ export function createTangleProvider(
     : undefined;
   const resolveDeclaredCapabilities = async (
     backendType: string | undefined,
+    retainsOutputSchema = false,
   ): Promise<AgentEnvironmentCapabilities> => {
     const harness = harnessTypeSchema.safeParse(backendType);
     let configured = options.capabilities
@@ -196,9 +209,15 @@ export function createTangleProvider(
     }
     const backend =
       configured.interactions === undefined && configured.create?.runtimeAttachments === undefined &&
-      configured.turnInput === undefined && !configured.retainedControl?.steer && !configured.sessions.commands
+      configured.turnInput === undefined && !configured.retainedControl?.steer && !configured.sessions.commands &&
+      (configured.structuredOutput === undefined || backendType === "claude-code")
         ? undefined
         : await resolveBackend(options.client, backendType);
+    // A sandbox that already retains a schema was admitted under it. Its deployment alone decides
+    // the reconnect, so a later catalog cannot cut the caller off from paid work.
+    if (backendType !== undefined && !retainsOutputSchema && !catalogOffersOutputSchema(backendType, backend)) {
+      delete configured.structuredOutput;
+    }
     const narrowed = narrowTangleCapabilitiesToBackend(configured, backend, backendType !== undefined);
     return exactProcess
       ? {
@@ -409,16 +428,10 @@ export function createTangleProvider(
     if (requestedBudget !== undefined && providerCapabilities.create?.modelSendBudget !== true) {
       throw new Error("The provider cannot verify the requested model send authorization");
     }
+    // The deployment's own list needs a live sandbox, so the catalog decides before one is paid for.
     if (requestedOutputSchema !== undefined && providerCapabilities.structuredOutput?.jsonSchema !== true) {
-      throw new Error("Tangle outputSchema requires retained native JSON-schema capability");
-    }
-    // The deployment document needs a live sandbox. Every deployment that reports structured output
-    // includes Claude Code; any other backend must be in the catalog before a sandbox is paid for.
-    if (schemaBackend !== undefined && schemaBackend !== "claude-code") {
-      const features = (await awaitWithSignal(resolveBackend(options.client, schemaBackend), input.signal))?.capabilities;
-      if (!features || !("structuredOutput" in features) || features.structuredOutput !== true) {
-        throw new Error(`The Sandbox catalog does not report native outputSchema support for ${schemaBackend}`);
-      }
+      throw new Error("Tangle outputSchema requires retained native JSON-schema capability" +
+        (schemaBackend === "claude-code" ? "" : ` and a Sandbox catalog that reports structuredOutput for ${schemaBackend}`));
     }
     if (checkpoint !== undefined && declaredCapabilities.create?.workspaceCheckpoint !== true) {
       throw new Error("Tangle workspace checkpoint restore is not supported by the declared capabilities");
@@ -677,7 +690,7 @@ export function createTangleProvider(
               }
               captureCapabilities = await awaitWithSignal(requireNativeCaptureCapability(box, backendType), operation?.signal);
             }
-            const declaredCapabilities = await resolveDeclaredCapabilities(backendType);
+            const declaredCapabilities = await resolveDeclaredCapabilities(backendType, outputSchemaDigest !== undefined);
             const environment = await sandboxInstanceAsEnvironment(
               box,
               providerName,

@@ -519,8 +519,9 @@ export interface AgentEnvironmentCapabilities {
      */
     image: boolean;
     /**
-     * Part types accepted on this route, including attachments delivered through the workspace.
-     * Absent means the provider does not know which types the runner accepts.
+     * Part types the runner reports it accepts, including attachments delivered through the
+     * workspace. Absent means the provider does not know. A provider can still forward a part it
+     * does not list, such as a URL reference, and leave the decision to the runner.
      */
     parts?: InputPart["type"][];
   };

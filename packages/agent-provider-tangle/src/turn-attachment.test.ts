@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import type { InputPart } from "@tangle-network/agent-interface";
 import { createTangleProvider } from "./index.js";
+import { defaultTangleSandboxCapabilities } from "./tangle-capabilities.js";
 import { MAX_TANGLE_TURN_ATTACHMENT_BYTES, tangleTurnAttachmentUrl, tangleTurnPrompt } from "./tangle-turn-attachments.js";
 import type { SandboxInstanceLike } from "./tangle-types.js";
 import { retainedDeployment, retainedSessionHandle } from "./retained-control-test-helpers.js";
@@ -76,6 +77,37 @@ describe("Tangle attachment delivery", () => {
       type: "image", filename: "photo.JPG", mediaType: "image/jpeg",
       url: `data:image/jpeg;base64,${bytes.toString("base64")}`,
     }]);
+  });
+
+  it("leaves a URL part to the backend when files are not listed", async () => {
+    const parts: InputPart[] = [{ type: "file", filename: "notes.txt", url: "data:text/plain;base64,bm90ZXM=" }];
+    expect(await tangleTurnPrompt(plainBox, undefined, ["text"])({ parts })).toEqual(parts);
+  });
+
+  it("refuses a file by hash when a custom capability document omits turnInput", async () => {
+    const { turnInput: _omitted, ...capabilities } = defaultTangleSandboxCapabilities();
+    const read = vi.fn(() => Buffer.alloc(1024 * 1024, 5));
+    const uploadData = vi.fn();
+    const dispatchPrompt = vi.fn();
+    const box = retainedDeployment({
+      id: "sbx-custom", async *streamPrompt() {}, dispatchPrompt, session: retainedSessionHandle,
+      fs: { stat: vi.fn(), readBatch: vi.fn(), write: vi.fn(), uploadData },
+    });
+    const provider = createTangleProvider({ capabilities, readTurnAttachment: read, client: {
+      create: async () => box, get: async () => box,
+      getBackend: async (type) => ({
+        type, name: type, description: "", callerCredentialOnly: false,
+        capabilities: { streaming: true, toolUse: true, reasoning: true, multimodal: false,
+          imageInput: false, contextWindow: 10, mcp: false, sessions: true,
+          configurable: false, interactions: [], executionCorrelation: false, fileInput: false },
+      }),
+    } });
+    const environment = await provider.create({ profile: { name: "worker" } });
+    await expect(environment.dispatch!({
+      parts: [{ type: "file", filename: "notes.bin", url: hashUrl(Buffer.from("notes")) }],
+      sessionId: "session-custom", turnId: "turn-custom", detach: true,
+    })).rejects.toThrow("does not report that it accepts file attachments");
+    for (const call of [read, uploadData, dispatchPrompt]) expect(call).not.toHaveBeenCalled();
   });
 
   it("refuses bytes that do not match the selected hash", async () => {

@@ -473,7 +473,7 @@ A missing flag means unknown, and unknown is never a claim.
 
 For Claude Code, or another backend whose catalog entry and deployment both report structured output, pass `outputSchema` in the authored `AgentProfile` or the provider's create options. The sandbox returns a native structured result bound to the same schema digest and accepted run. An existing execution can be replayed from its retained control reference. Starting a fresh turn on a reconnected sandbox requires the caller to supply the original schema with that turn's profile.
 
-A backend other than Claude Code must report `structuredOutput: true` in the Sandbox catalog. Without that report the provider refuses the schema before it creates a sandbox.
+A backend other than Claude Code must report `structuredOutput: true` in the Sandbox catalog. Without that report `structuredOutput` is absent from the capability documents, and the provider refuses the schema before it creates a sandbox. A sandbox that already retains a schema reconnects on its deployment's report alone.
 
 The Sandbox backend catalog decides three more claims. An installed Sandbox SDK drops catalog fields it does not know, so a missing field means unknown:
 
@@ -482,6 +482,8 @@ The Sandbox backend catalog decides three more claims. An installed Sandbox SDK 
 | `steer` | `retainedControl.steer` carries the value. `false` removes `session.steerRun`. | `retainedControl.steer` is absent. `session.steerRun` stays when the session handle has it, and its acknowledgement decides. |
 | `commands` | `sessions.commands` carries the value. `false` removes `session.commands`. | `sessions.commands` is absent. `session.commands` stays when the session handle has it. |
 | `fileInput`, `attachedImage` | `turnInput.parts` lists the accepted part types. | `turnInput.parts` is absent. A file sent by content hash is refused, and an image by hash needs `imageInput`. |
+
+`turnInput.parts` limits only parts sent by content hash, because the provider delivers those bytes itself. It forwards a part with another URL, such as `https:` or `data:`, without this check, and the backend decides.
 
 To send private bytes, pass `readTurnAttachment` to the provider and use `tangleTurnAttachmentUrl(sha256)` as the `url` of a file or image part. The provider checks the hash before it sends the bytes and after an upload. Attachments of one turn share a 32 MiB limit. Abort the turn's `signal` to stop waiting for a read or an upload; no turn is admitted before both finish.
 
