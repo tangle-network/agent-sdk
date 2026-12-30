@@ -20,9 +20,7 @@ jobs:
       github.repository == 'tangle-network/agent-sdk' &&
       github.event_name == 'workflow_dispatch'
     timeout-minutes: 30
-    runs-on:
-      group: public-app-production
-      labels: [self-hosted, ci-deploy]
+    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
