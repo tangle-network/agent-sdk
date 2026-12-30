@@ -2,6 +2,7 @@ import type {
   AgentEnvironment,
   AgentEnvironmentCapabilities,
   AgentEnvironmentCreation,
+  AgentEnvironmentDestroyResult,
   AgentEnvironmentEvent,
   AgentEnvironmentObservation,
   AgentSession,
@@ -11,6 +12,7 @@ import type {
   CreateAgentEnvironmentInput,
 } from "@tangle-network/agent-interface/environment-provider";
 import type {
+  AgentExactRunControlRef,
   AgentRunCancellationAcknowledgement,
   AgentRunControlRef,
   AgentRunSteerAcknowledgement,
@@ -28,6 +30,7 @@ import {
   agentSessionStatusFromRun,
   cancelCliBridgeRun,
   cancelExactCliBridgeRun,
+  CliBridgeCancellationUnprovenError,
   closeExactCliBridgeSession,
   getCliBridgeRun,
 } from "./retained-control.js";
@@ -145,7 +148,7 @@ export function createCliBridgeEnvironment(
       })
     : undefined;
   let destroyed = false;
-  let closePromise: Promise<void> | undefined;
+  let closePromise: Promise<void | AgentEnvironmentDestroyResult> | undefined;
   // Terminal sessions exist exactly where the document carries `interactiveAgent`. A rebuilt
   // environment offers them too: a start request carries its own profile and replays exactly.
   const interactive = args.capabilities.interactiveAgent === undefined
@@ -325,7 +328,10 @@ export function createCliBridgeEnvironment(
       destroyOptions?.signal?.throwIfAborted();
       destroyed = true;
       let cleanupConfirmed = false;
-      const attempt = (async () => {
+      const attempt = (async (): Promise<void | AgentEnvironmentDestroyResult> => {
+        // The caller of a single cancel asked whether that run stopped, so there the missing proof is
+        // an error. Closing the environment has its own work to finish, and says which run is unproven.
+        const unproven: AgentExactRunControlRef[] = [];
         if (args.cancelRunsOnDestroy) {
           const cancellations = await Promise.allSettled(
             Array.from(runs.values()).map(async (run) => {
@@ -339,9 +345,12 @@ export function createCliBridgeEnvironment(
               return snapshot;
             }),
           );
-          const failures = cancellations.flatMap((result) =>
-            result.status === "rejected" ? [result.reason] : [],
-          );
+          const failures = cancellations.flatMap((result) => {
+            if (result.status === "fulfilled") return [];
+            if (!(result.reason instanceof CliBridgeCancellationUnprovenError)) return [result.reason];
+            unproven.push(result.reason.controlRef);
+            return [];
+          });
           if (failures.length === 1) throw failures[0];
           if (failures.length > 1) {
             throw new AggregateError(failures, "cli-bridge environment cancellation failed");
@@ -354,7 +363,13 @@ export function createCliBridgeEnvironment(
             const session = await pending;
             if (!session.created) continue;
             const control = sessions.get(id)?.current.controlRef;
-            if (control) await closeExactCliBridgeSession(options, control, destroyOptions?.signal);
+            if (!control) continue;
+            const closing = closeExactCliBridgeSession(options, control, destroyOptions?.signal);
+            // Closing frees the session's slot and can stop what is left of an unproven run. When it
+            // fails there, the answer below already names that run.
+            if (unproven.some((run) => run.runId === control.runId)) {
+              await closing.catch(() => destroyOptions?.signal?.throwIfAborted());
+            } else await closing;
           }
         }
         cleanupConfirmed = true;
@@ -368,10 +383,12 @@ export function createCliBridgeEnvironment(
         sessions.clear();
         nativeSessions.clear();
         runs.clear();
+        const [first, ...rest] = unproven;
+        if (first !== undefined) return { agentMayStillBeRunning: [first, ...rest] };
       })();
       closePromise = attempt;
       try {
-        await attempt;
+        return await attempt;
       } catch (error) {
         closePromise = undefined;
         if (!cleanupConfirmed) destroyed = false;

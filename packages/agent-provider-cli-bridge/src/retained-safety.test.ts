@@ -502,6 +502,68 @@ describe("retained cli-bridge safety", () => {
     expect(AgentRunCancellationRequestSchema.parse(cancellationRequest).run).toEqual(controlRef);
   });
 
+  describe("when the Bridge cannot prove that an agent stopped", () => {
+    /** An environment with one dispatched run, on a stand-in Bridge that answers each cancel with `answer`. */
+    async function runningEnvironment(answer: () => Response | "unknown") {
+      const cancels: string[] = [];
+      const provider = createCliBridgeProvider({
+        baseUrl: "http://bridge.local",
+        defaultModel: "opencode/model",
+        fetch: async (url, init) => {
+          const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+          if (!new URL(String(url)).pathname.endsWith("/cancel")) return dispatchResponse(body);
+          const request = AgentRunCancellationRequestSchema.parse(body);
+          cancels.push(request.run.runId);
+          const answered = answer();
+          return answered !== "unknown" ? answered : Response.json({
+            operationId: request.operationId,
+            requestDigest: request.requestDigest,
+            run: request.run,
+            status: "unknown",
+            effect: "unknown",
+            message: "the run ended without proof of its outcome; its runner may still be alive",
+            retryable: false,
+          });
+        },
+      });
+      const environment = await provider.create({ profile: { name: "worker" }, idempotencyKey: "environment-1" });
+      const dispatched = await environment.dispatch!({
+        prompt: "work",
+        sessionId: "session-1",
+        turnId: "turn-1",
+        executionId: "run-1",
+      });
+      return { environment, run: dispatched.controlRef as AgentExactRunControlRef, cancels };
+    }
+
+    it("closes the environment and names the run that may still be running", async () => {
+      const { environment, run, cancels } = await runningEnvironment(() => "unknown");
+
+      expect(await environment.destroy!()).toEqual({ agentMayStillBeRunning: [run] });
+      // The environment is closed: a second close repeats the answer without asking the Bridge.
+      expect(await environment.destroy!()).toEqual({ agentMayStillBeRunning: [run] });
+      expect(cancels).toEqual([run.runId]);
+    });
+
+    it("still fails a cancel of that run alone", async () => {
+      const { environment } = await runningEnvironment(() => "unknown");
+
+      await expect(environment.session!("session-1").cancel()).rejects.toThrow(
+        'cli-bridge did not prove cancellation for run "run-1": unknown',
+      );
+    });
+
+    it("still fails the close when the Bridge gave no answer, and lets the caller try again", async () => {
+      let up = false;
+      const { environment, run } = await runningEnvironment(() =>
+        up ? "unknown" : new Response("down", { status: 503 }));
+
+      await expect(environment.destroy!()).rejects.toThrow("cli-bridge cancel 503");
+      up = true;
+      expect(await environment.destroy!()).toEqual({ agentMayStillBeRunning: [run] });
+    });
+  });
+
   it("resumes canonical events from a previously emitted event id", async () => {
     const controlRef = exactControlRef();
     const replayCursors: Array<string | null> = [];
