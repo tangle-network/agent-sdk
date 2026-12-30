@@ -48,9 +48,7 @@ it.each(["default", "another command exit"])("kills the running handle on cancel
   const sandbox = await connect(async () => ({ wait, kill }));
   const done = sandbox.exec("test", { signal: control.signal });
   await entered;
-  const otherExit = Object.assign(Object.create(e2b.CommandExitError.prototype), {
-    exitCode: 7, stdout: "other output", stderr: "other diagnostic",
-  });
+  const otherExit = new e2b.CommandExitError({ exitCode: 7, stdout: "other output", stderr: "other diagnostic" });
   control.abort(reason === "default" ? undefined : otherExit);
   await expect(done).rejects.toMatchObject({ name: "AbortError" });
   expect(kill).toHaveBeenCalledTimes(1);
@@ -60,7 +58,7 @@ it.each([0, 7])("retains both output streams on exit %i", async (exitCode) => {
   const result = { exitCode, stdout: "output", stderr: "diagnostic" };
   const kill = vi.fn();
   const wait = async () => {
-    if (exitCode) throw Object.assign(Object.create(e2b.CommandExitError.prototype), result);
+    if (exitCode) throw new e2b.CommandExitError(result);
     return result;
   };
   const sandbox = await connect(async () => ({ wait, kill }));
