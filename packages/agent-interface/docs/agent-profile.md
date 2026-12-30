@@ -19,7 +19,7 @@ So the prompt stays short: it says who the agent is. Everything else has a field
       {
         "kind": "inline",
         "name": "reproduce-reported-bug",
-        "content": "---\nname: reproduce-reported-bug\ndescription: Turn a bug report into a failing test. Open it before you change code for a reported bug.\n---\n\n1. Write the report as one test that fails.\n2. Run it ten times with `repeat.sh`, which is in this skill's folder. If it fails only sometimes, find out why first.\n3. Fix the cause, then run it ten times again.\n"
+        "content": "---\nname: reproduce-reported-bug\ndescription: Turn a bug report into a failing test. Open it before you change code for a reported bug.\n---\n\n1. Write the report as one test that fails.\n2. From the project root, run `.claude/skills/reproduce-reported-bug/repeat.sh npm test` to repeat the project's test command ten times. If it fails only sometimes, find out why first.\n3. Fix the cause, then run it ten times again.\n"
       }
     ],
     "files": [
@@ -29,7 +29,7 @@ So the prompt stays short: it says who the agent is. Everything else has a field
         "resource": {
           "kind": "inline",
           "name": "reproduce-reported-bug/repeat.sh",
-          "content": "#!/bin/sh\nfailed=0\nfor i in 1 2 3 4 5 6 7 8 9 10; do \"$@\" >/dev/null 2>&1 || failed=$((failed + 1)); done\necho \"$failed of 10 runs failed\"\n"
+          "content": "#!/bin/sh\nif [ \"$#\" -eq 0 ]; then\n  echo \"usage: repeat.sh command [args...]\" >&2\n  exit 2\nfi\nfailed=0\nfor i in 1 2 3 4 5 6 7 8 9 10; do \"$@\" >/dev/null 2>&1 || failed=$((failed + 1)); done\necho \"$failed of 10 runs failed\"\n[ \"$failed\" -eq 0 ]\n"
         }
       }
     ]
