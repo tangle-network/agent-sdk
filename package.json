@@ -12,8 +12,7 @@
     "check-types": "pnpm -r check-types",
     "test": "pnpm -r test",
     "changeset": "changeset",
-    "changeset:version": "pnpm -r build && node scripts/raise-breaking-dependents.mjs && changeset version && node scripts/sync-trace-contract-version.mjs && pnpm install --lockfile-only",
-    "changeset:publish": "changeset publish"
+    "changeset:version": "pnpm -r build && node scripts/raise-breaking-dependents.mjs && changeset version && node scripts/sync-trace-contract-version.mjs && pnpm install --lockfile-only"
   },
   "devDependencies": {
     "@changesets/cli": "^3.0.3",
