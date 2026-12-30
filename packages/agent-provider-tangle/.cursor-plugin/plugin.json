@@ -15,5 +15,9 @@
     "required": [
       "TANGLE_API_KEY"
     ]
+  },
+  "logo": ".claude-plugin/icon.png",
+  "author": {
+    "name": "Tangle Network"
   }
 }
