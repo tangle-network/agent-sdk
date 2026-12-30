@@ -53,11 +53,16 @@ So the prompt stays short: it says who the agent is. Everything else has a field
 
 The hook runs the tests when the agent wants to finish. If they fail, exit code 2 sends it back to work with their output, once.
 
-Check a profile before you start anything. The first call finds a field that doesn't exist. The second names every part this harness can't take, and needs no network:
+Save the JSON above as `profile.json` in your working directory. Parse it against the profile schema, then check whether the sandbox would admit it for Claude Code. The preflight runs locally and returns an error on refusal. A successful verdict can include a profile whose optional parts the harness will omit.
 
 ```ts
-agentProfileSchema.parse(profile); // @tangle-network/agent-interface
-validateProfileForCreate(profile, "claude-code"); // @tangle-network/sandbox/profile-create-verdict
+import { readFileSync } from "node:fs";
+import { agentProfileSchema } from "@tangle-network/agent-interface/profile-schema";
+import { validateProfileForCreate } from "@tangle-network/sandbox/profile-create-verdict";
+
+const profile = agentProfileSchema.parse(JSON.parse(readFileSync("profile.json", "utf8")));
+const verdict = validateProfileForCreate(profile, "claude-code");
+if (!verdict.ok) throw verdict.error;
 ```
 
 ## Which field
