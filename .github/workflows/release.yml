@@ -35,6 +35,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Read the Changesets release plan and registry
         id: plan
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           pnpm exec changeset status --output "$RUNNER_TEMP/changeset-status.json"
           node --input-type=module <<'NODE'
@@ -52,6 +54,15 @@ jobs:
               const response = await fetch(url, { signal: AbortSignal.timeout(15000) });
               if (!response.ok && response.status !== 404) throw new Error(`Registry returned ${response.status} for ${manifest.name}`);
               if (response.status === 404) publish = true;
+              // Run again after a release stopped: a version can be on npm and still lack its tag and GitHub release.
+              if (Number(process.env.GITHUB_RUN_ATTEMPT) > 1) {
+                const tag = encodeURIComponent(`${manifest.name}@${manifest.version}`);
+                const release = await fetch(`${process.env.GITHUB_API_URL}/repos/${process.env.GITHUB_REPOSITORY}/releases/tags/${tag}`, {
+                  headers: { authorization: `Bearer ${process.env.GITHUB_TOKEN}` }, signal: AbortSignal.timeout(15000),
+                });
+                if (!release.ok && release.status !== 404) throw new Error(`GitHub returned ${release.status} for the release of ${manifest.name}`);
+                if (release.status === 404) publish = true;
+              }
             }
           }
           fs.appendFileSync(process.env.GITHUB_OUTPUT, `version=${version}\npublish=${publish}\n`);
@@ -213,10 +224,10 @@ jobs:
           // Check every file before the first upload.
           const planBytes = fs.readFileSync(`${RELEASE_FILES}/publish-plan.json`);
           if (digest('sha256', planBytes, 'hex') !== PLAN_SHA256) throw new Error('The publish plan is not the one release-files handed over');
-          const onMain = new Set();
+          const onMain = new Map();
           for (const path of fs.globSync('packages/*/package.json')) {
             const { name, version, private: hidden } = JSON.parse(fs.readFileSync(path, 'utf8'));
-            if (!hidden) onMain.add(`${name}@${version}`);
+            if (!hidden) onMain.set(`${name}@${version}`, name);
           }
           const releases = JSON.parse(planBytes).plan.flat().map(({ name, version, tag, tarball }) => {
             const id = `${name}@${version}`;
@@ -238,14 +249,34 @@ jobs:
           };
           const hasRelease = async (tag) => {
             const url = `${env.GITHUB_API_URL}/repos/${env.GITHUB_REPOSITORY}/releases/tags/${encodeURIComponent(tag)}`;
-            return (await fetch(url, { headers: { authorization: `Bearer ${GITHUB_TOKEN}` }, signal: AbortSignal.timeout(15000) })).ok;
+            const response = await fetch(url, { headers: { authorization: `Bearer ${GITHUB_TOKEN}` }, signal: AbortSignal.timeout(15000) });
+            if (!response.ok && response.status !== 404) throw new Error(`GitHub returned ${response.status} for the release of ${tag}`);
+            return response.ok;
+          };
+
+          // npm's proof of origin names the commit a version was built from.
+          const builtHere = async (id) => {
+            const response = await fetch(`${registry}/-/npm/v1/attestations/${encodeURIComponent(id)}`, { signal: AbortSignal.timeout(15000) });
+            if (response.status === 404) return false;
+            if (!response.ok) throw new Error(`Registry returned ${response.status} for the origin of ${id}`);
+            const proof = (await response.json()).attestations.find(({ predicateType }) => predicateType === 'https://slsa.dev/provenance/v1');
+            if (!proof) return false;
+            const { predicate } = JSON.parse(Buffer.from(proof.bundle.dsseEnvelope.payload, 'base64'));
+            return predicate.buildDefinition.resolvedDependencies[0].digest.gitCommit === env.GITHUB_SHA;
           };
 
           // The changesets action tags and releases what this file names.
           fs.appendFileSync(CHANGESETS_OUTPUT, '');
+          const tag = (id) => fs.appendFileSync(CHANGESETS_OUTPUT, `${JSON.stringify({ type: 'git-tag', tag: id, packageName: onMain.get(id) })}\n`);
+          // "Re-run all jobs" packs only what npm lacks. What an earlier attempt uploaded still gets its tag and release.
+          const planned = new Set(releases.map(({ id }) => id));
+          for (const id of onMain.keys()) {
+            if (!planned.has(id) && !await hasRelease(id) && await builtHere(id)) tag(id);
+          }
           // npm reads settings from its folder, so it gets an empty one. A .tgz runs no script of the package.
           const cwd = fs.mkdtempSync(`${env.RUNNER_TEMP}/npm-`);
           for (const release of releases) {
+            const released = await hasRelease(release.id);
             let found = await onNpm(release);
             if (!found) {
               const { status } = spawnSync('npm', ['publish', release.file, '--ignore-scripts', '--provenance', '--access=public',
@@ -258,13 +289,8 @@ jobs:
               console.error(`::error::${release.id} was not published; nothing after it was tried. "Re-run failed jobs" continues here.`);
               process.exit(1);
             }
-            if (found !== release.integrity) {
-              console.log(`::warning::${release.id} is already on npm with other contents. It was left alone and gets no tag.`);
-              continue;
-            }
-            if (!await hasRelease(release.id)) {
-              fs.appendFileSync(CHANGESETS_OUTPUT, `${JSON.stringify({ type: 'git-tag', tag: release.id, packageName: release.name })}\n`);
-            }
+            if (found !== release.integrity) fs.appendFileSync(`${env.RUNNER_TEMP}/other-contents`, `${release.id}\n`);
+            else if (!released) tag(release.id);
           }
           NODE
       # Tokenless: every public package is registered on npmjs.com as a trusted
@@ -330,6 +356,16 @@ jobs:
               --header "X-GitHub-Api-Version: 2022-11-28" \
               --header "Content-Type: application/json" \
               --data-binary @-
+      # Last, so everything else is out, tagged and being checked first.
+      - name: Stop on a version npm has with other contents
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          [[ -s "$RUNNER_TEMP/other-contents" ]] || exit 0
+          while read -r id; do
+            echo "::error::$id is already on npm with other contents. It was not uploaded and got no tag. First press \"Re-run all jobs\": if npm's copy was built from this commit, that adds the tag and the GitHub release. If they are still missing, take the commit from Provenance on the package's npm page and run: gh release create '$id' --target <commit> --title '$id'"
+          done < "$RUNNER_TEMP/other-contents"
+          exit 1
 
   # By hand only. Asks npm for a publish credential with this workflow's identity, uploads nothing.
   inspect-publish-auth:
