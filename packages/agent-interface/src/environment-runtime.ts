@@ -476,7 +476,22 @@ export interface AgentEnvironment {
   /** Reconstruct the exact native coding-agent TUI named by a durable reference. */
   interactive?(ref: AgentInteractiveSessionRef): AgentInteractiveSession;
   refresh?(options?: { signal?: AbortSignal }): Promise<void>;
-  destroy?(options?: { signal?: AbortSignal }): Promise<void>;
+  /**
+   * Release this environment. Resolving with nothing means it is gone. A provider whose environment
+   * is not a machine of its own can release it and still not prove that an agent in it stopped; it
+   * then resolves with {@link AgentEnvironmentDestroyResult} instead. Read the answer before you
+   * record the environment as destroyed.
+   */
+  destroy?(options?: { signal?: AbortSignal }): Promise<void | AgentEnvironmentDestroyResult>;
+}
+
+/** What `AgentEnvironment.destroy` answers when the environment closed and an agent may outlive it. */
+export interface AgentEnvironmentDestroyResult {
+  /**
+   * The runs whose agent the provider could not prove stopped. Each may still be running, change
+   * files and use its account. Never empty: a provider that proved every stop answers nothing.
+   */
+  readonly agentMayStillBeRunning: readonly [AgentExactRunControlRef, ...AgentExactRunControlRef[]];
 }
 
 export interface AgentEnvironmentCapabilities {
