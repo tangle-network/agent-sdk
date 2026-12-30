@@ -12,12 +12,13 @@ on:
 
 concurrency: release-${{ github.ref }}
 
+# Each job names the permissions it needs.
+permissions: {}
+
 jobs:
   plan:
     if: github.repository == 'tangle-network/agent-sdk' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-    runs-on:
-      group: public-app-production
-      labels: [self-hosted, ci-deploy]
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     outputs:
@@ -28,8 +29,6 @@ jobs:
         with:
           persist-credentials: false
       - uses: pnpm/action-setup@v6
-        env:
-          PNPM_CONFIG_STORE_DIR: ${{ runner.temp }}/pnpm-bootstrap-store
       - uses: actions/setup-node@v7
         with:
           node-version: 22
@@ -65,27 +64,69 @@ jobs:
           fs.appendFileSync(process.env.GITHUB_OUTPUT, `version=${version}\npublish=${publish}\n`);
           NODE
 
-  version:
+  # Installs packages and builds this repository, so its token can only read.
+  version-files:
     needs: plan
     if: inputs.inspect_publish_auth != true && needs.plan.outputs.version == 'true' && github.repository == 'tangle-network/agent-sdk' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-    runs-on:
-      group: public-app-production
-      labels: [self-hosted, ci-deploy]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      patch: ${{ steps.patch.outputs.patch }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm changeset:version
+      - name: Hand over the changed files as a patch
+        id: patch
+        shell: bash
+        run: |
+          git add --all
+          patch="$(git diff --cached --binary --no-renames | gzip -9n | base64 -w0)"
+          # The next job reads it from its environment, where one value may hold 128 KiB.
+          if (( ${#patch} > 120000 )); then
+            echo "::error::The version patch is too large to hand over: ${#patch} characters."
+            exit 1
+          fi
+          echo "patch=$patch" >> "$GITHUB_OUTPUT"
+
+  # May write to the repository, so it installs, builds and runs nothing from it.
+  version:
+    needs: [plan, version-files]
+    if: inputs.inspect_publish_auth != true && needs.plan.outputs.version == 'true' && github.repository == 'tangle-network/agent-sdk' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
     permissions:
       contents: write
       pull-requests: write
     steps:
       - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-        env:
-          PNPM_CONFIG_STORE_DIR: ${{ runner.temp }}/pnpm-bootstrap-store
-      - uses: actions/setup-node@v7
         with:
-          node-version: 22
-      - run: pnpm install --frozen-lockfile
+          persist-credentials: false
+      - name: Accept only version files
+        shell: bash
+        env:
+          PATCH: ${{ needs.version-files.outputs.patch }}
+        run: |
+          base64 -d <<< "$PATCH" | gzip -d > "$RUNNER_TEMP/version.patch"
+          git apply --index "$RUNNER_TEMP/version.patch"
+          changes="$(git diff --cached --raw --no-renames)"
+          test -n "$changes"
+          # Plain files only: no link, no executable, no other path.
+          file='(\.changeset/[A-Za-z0-9._-]+\.md|packages/[a-z0-9-]+/(CHANGELOG\.md|package\.json)|packages/agent-trace-contract/src/span\.ts|pnpm-lock\.yaml)'
+          if grep -vE "^:(000000|100644) (000000|100644) [0-9a-f]+ [0-9a-f]+ [AMD]"$'\t'"$file\$" <<< "$changes"; then
+            echo "::error::The version patch changes something other than version files."
+            exit 1
+          fi
+          git reset --hard --quiet
       - uses: changesets/action@v2.1.2
         with:
-          version-script: pnpm changeset:version
+          version-script: git apply ${{ runner.temp }}/version.patch
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
