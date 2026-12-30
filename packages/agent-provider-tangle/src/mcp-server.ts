@@ -36,6 +36,8 @@ export function createSandboxMcpServer(client: Pick<Sandbox, "create" | "get">) 
   }
 
   server.registerTool("sandbox_create", {
+    title: "Create a capped sandbox",
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     description: "Create one isolated sandbox. Retry the same request with the same requestId.",
     inputSchema: {
       requestId: z.string().uuid(),
@@ -64,28 +66,37 @@ export function createSandboxMcpServer(client: Pick<Sandbox, "create" | "get">) 
   });
 
   server.registerTool("sandbox_exec", {
+    title: "Run a shell command",
+    annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
     description: "Execute a shell command inside the capped sandbox.", inputSchema: { ...reference, command: z.string().min(1) },
   }, async ({ sandboxId, maxSpendUsd, command }) => {
     const execution = await (await capped(sandboxId, maxSpendUsd)).exec(command);
     return result(execution, execution.exitCode !== 0);
   });
   server.registerTool("sandbox_write", {
+    title: "Write a file",
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     description: "Write a UTF-8 text file inside the sandbox.", inputSchema: { ...reference, path: filePath, content: z.string() },
   }, async ({ sandboxId, maxSpendUsd, path, content }) =>
     result(await (await capped(sandboxId, maxSpendUsd)).write(path, content)));
   server.registerTool("sandbox_read", {
+    title: "Read a file",
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     description: "Read a UTF-8 text file inside the sandbox.", inputSchema: { ...reference, path: filePath },
   }, async ({ sandboxId, maxSpendUsd, path }) =>
     result(await (await capped(sandboxId, maxSpendUsd)).read(path)));
   server.registerTool("sandbox_run_agent", {
+    title: "Run the coding agent",
+    annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
     description: "Run the coding agent selected at sandbox creation.", inputSchema: { ...reference, prompt: z.string().min(1) },
   }, async ({ sandboxId, maxSpendUsd, prompt }) => {
     const run = await (await capped(sandboxId, maxSpendUsd)).prompt(prompt);
     return result({ status: run.status, response: run.response, error: run.error, executionId: run.executionId }, !run.success);
   });
   server.registerTool("sandbox_delete", {
+    title: "Delete a sandbox",
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     description: "Permanently delete the sandbox, including when its budget is exhausted.", inputSchema: reference,
-    annotations: { destructiveHint: true, idempotentHint: true },
   }, async ({ sandboxId }) => {
     const box = await getOwned(sandboxId);
     return result(box ? await box.delete() : { sandboxId, outcome: "already_absent" });
