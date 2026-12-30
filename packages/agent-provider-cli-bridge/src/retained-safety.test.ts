@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type {
   AgentExactRunControlRef,
+  AgentRunCancellationRequest,
   RuntimeEventEnvelope,
   StreamEvent,
 } from "@tangle-network/agent-interface";
@@ -500,6 +501,115 @@ describe("retained cli-bridge safety", () => {
     await session.cancel();
 
     expect(AgentRunCancellationRequestSchema.parse(cancellationRequest).run).toEqual(controlRef);
+  });
+
+  describe("when the Bridge cannot prove that an agent stopped", () => {
+    const withoutProof = ({ operationId, requestDigest, run }: AgentRunCancellationRequest) => Response.json({
+      operationId,
+      requestDigest,
+      run,
+      status: "unknown",
+      effect: "unknown",
+      message: "the run ended without proof of its outcome; its runner may still be alive",
+      retryable: false,
+    });
+
+    /** An environment with one dispatched run, on a stand-in Bridge that answers each cancel with `answer`. */
+    async function runningEnvironment(answer: () => Response | "unknown") {
+      const cancels: string[] = [];
+      const provider = createCliBridgeProvider({
+        baseUrl: "http://bridge.local",
+        defaultModel: "opencode/model",
+        fetch: async (url, init) => {
+          const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+          if (!new URL(String(url)).pathname.endsWith("/cancel")) return dispatchResponse(body);
+          const request = AgentRunCancellationRequestSchema.parse(body);
+          cancels.push(request.run.runId);
+          const answered = answer();
+          return answered !== "unknown" ? answered : withoutProof(request);
+        },
+      });
+      const environment = await provider.create({ profile: { name: "worker" }, idempotencyKey: "environment-1" });
+      const dispatched = await environment.dispatch!({
+        prompt: "work",
+        sessionId: "session-1",
+        turnId: "turn-1",
+        executionId: "run-1",
+      });
+      return { environment, run: dispatched.controlRef as AgentExactRunControlRef, cancels };
+    }
+
+    it("closes the environment and names the run that may still be running", async () => {
+      const { environment, run, cancels } = await runningEnvironment(() => "unknown");
+
+      expect(await environment.destroy!()).toEqual({ agentMayStillBeRunning: [run] });
+      // The environment is closed: a second close repeats the answer without asking the Bridge.
+      expect(await environment.destroy!()).toEqual({ agentMayStillBeRunning: [run] });
+      expect(cancels).toEqual([run.runId]);
+    });
+
+    it("names a streamed run that ended without proof", async () => {
+      let sent: Record<string, unknown> = {};
+      const provider = createCliBridgeProvider({
+        baseUrl: "http://bridge.local",
+        defaultModel: "opencode/model",
+        fetch: async (url, init) => {
+          const { pathname } = new URL(String(url));
+          if (pathname.endsWith("/chat/completions")) {
+            sent = JSON.parse(String(init?.body)) as Record<string, unknown>;
+            return new Response(
+              'data: {"error":{"type":"run_lifetime_exceeded","message":"the run took too long"}}\n\n',
+              { headers: { "content-type": "text/event-stream", ...exactHeaders(init) } },
+            );
+          }
+          if (!pathname.endsWith("/cancel")) {
+            return Response.json({
+              id: sent.run_id,
+              provider: sent.provider,
+              environmentId: sent.environment_id,
+              sessionId: sent.session_id,
+              executionId: sent.execution_id,
+              requestDigest: testDigest(String(sent.run_id)),
+              status: "unknown",
+              terminal: true,
+            });
+          }
+          return withoutProof(AgentRunCancellationRequestSchema.parse(JSON.parse(String(init?.body))));
+        },
+      });
+      const environment = await provider.create({ profile: { name: "worker" }, idempotencyKey: "environment-1" });
+      const read = async () => {
+        for await (const _event of environment.stream!({
+          prompt: "work",
+          sessionId: "session-1",
+          turnId: "turn-1",
+          executionId: "run-1",
+        })) {
+          // The stream fails below.
+        }
+      };
+
+      await expect(read()).rejects.toThrow("the run took too long");
+      expect(await environment.destroy!()).toMatchObject({ agentMayStillBeRunning: [{ runId: "run-1" }] });
+    });
+
+    it("still fails a cancel of that run alone", async () => {
+      const { environment } = await runningEnvironment(() => "unknown");
+
+      await expect(environment.session!("session-1").cancel()).rejects.toThrow(
+        'cli-bridge did not prove cancellation for run "run-1": unknown',
+      );
+    });
+
+    it("still fails the close when the Bridge gave no answer, and lets the caller try again", async () => {
+      let up = false;
+      const { environment, run } = await runningEnvironment(() =>
+        up ? "unknown" : new Response("down", { status: 503 }));
+
+      await expect(environment.destroy!()).rejects.toThrow("cli-bridge cancel 503");
+      up = true;
+      expect(await environment.destroy!()).toEqual({ agentMayStillBeRunning: [run] });
+    });
   });
 
   it("resumes canonical events from a previously emitted event id", async () => {

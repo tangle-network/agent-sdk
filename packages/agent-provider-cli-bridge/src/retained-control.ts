@@ -27,6 +27,17 @@ import { assertCliBridgeRunId, runSnapshot, safeJson } from "./wire.js";
 
 const DEFAULT_CANCELLATION_WAIT_MS = 30_000;
 
+/**
+ * The Bridge answered a cancellation without proof that the run's agent stopped. It stores that
+ * answer, so asking again with the same operation gets the same one.
+ */
+export class CliBridgeCancellationUnprovenError extends Error {
+  override readonly name = "CliBridgeCancellationUnprovenError";
+  constructor(readonly controlRef: AgentExactRunControlRef) {
+    super(`cli-bridge did not prove cancellation for run "${controlRef.runId}": unknown`);
+  }
+}
+
 /** Release one terminal native session using the exact retained run it last owned. */
 export async function closeExactCliBridgeSession(
   options: CliBridgeProviderOptions,
@@ -251,14 +262,11 @@ async function performCliBridgeCancellation(
     response.status,
     responseText,
   );
-  if (
-    acknowledgement.status === "conflict" ||
-    acknowledgement.status === "unknown" ||
-    acknowledgement.effect === "unknown"
-  ) {
-    throw new Error(
-      `cli-bridge did not prove cancellation for run "${run.id}": ${acknowledgement.status}`,
-    );
+  if (acknowledgement.status === "conflict") {
+    throw new Error(`cli-bridge did not prove cancellation for run "${run.id}": conflict`);
+  }
+  if (acknowledgement.status === "unknown" || acknowledgement.effect === "unknown") {
+    throw new CliBridgeCancellationUnprovenError(exactRequest.run);
   }
   if (acknowledgement.effect === "cancelled") {
     snapshot = exactTerminalCancellationSnapshot(run, "cancelled");

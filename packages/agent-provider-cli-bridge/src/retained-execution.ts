@@ -160,7 +160,8 @@ export async function* streamTrackedCliBridgeTurn(
       snapshot = undefined;
     }
     if (snapshot?.terminal) {
-      if (runs.get(run.id) === run) runs.delete(run.id);
+      // An unknown end does not prove that the agent stopped: closing the environment still asks for it.
+      if (snapshot.status !== "unknown" && runs.get(run.id) === run) runs.delete(run.id);
     } else if (
       (admitted && !admissionValidated) ||
       originalTurn.signal?.aborted ||
