@@ -473,7 +473,7 @@ A missing flag means unknown, and unknown is never a claim.
 
 For Claude Code, or another backend whose catalog entry and deployment both report structured output, pass `outputSchema` in the authored `AgentProfile` or the provider's create options. The sandbox returns a native structured result bound to the same schema digest and accepted run. An existing execution can be replayed from its retained control reference. Starting a fresh turn on a reconnected sandbox requires the caller to supply the original schema with that turn's profile.
 
-A backend other than Claude Code must report `structuredOutput: true` in the Sandbox catalog. Without that report `structuredOutput` is absent from the capability documents, and the provider refuses the schema before it creates a sandbox. A sandbox that already retains a schema reconnects on its deployment's report alone.
+A backend other than Claude Code must report `structuredOutput: true` in the Sandbox catalog. Without that report `structuredOutput` is absent from the capability documents, and the provider refuses the schema before it creates a sandbox. A sandbox that already retains a schema reconnects on its deployment's report, even after the catalog withdraws its own. A catalog read that fails still fails the reconnect.
 
 The Sandbox backend catalog decides three more claims. An installed Sandbox SDK drops catalog fields it does not know, so a missing field means unknown:
 

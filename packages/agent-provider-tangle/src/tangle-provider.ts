@@ -210,7 +210,7 @@ export function createTangleProvider(
     const backend =
       configured.interactions === undefined && configured.create?.runtimeAttachments === undefined &&
       configured.turnInput === undefined && !configured.retainedControl?.steer && !configured.sessions.commands &&
-      (configured.structuredOutput === undefined || backendType === "claude-code")
+      configured.structuredOutput === undefined
         ? undefined
         : await resolveBackend(options.client, backendType);
     // A sandbox that already retains a schema was admitted under it. Its deployment alone decides

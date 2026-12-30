@@ -24,6 +24,7 @@ import {
 import type { PromptOptions, PromptResult } from "@tangle-network/sandbox";
 import { sessionPromptRequestDigest } from "./tangle-environment-control.js";
 import { retainedSessionControlRef } from "./tangle-session-control.js";
+import { defaultTangleSandboxCapabilities } from "./tangle-capabilities.js";
 import { sandboxOutputSchema } from "./tangle-create-options.js";
 import {
   controlRefForTurn,
@@ -208,6 +209,34 @@ describe("Tangle retained control", () => {
       profile: { name: "worker", harness: "opencode" },
       providerOptions: { outputSchema: { type: "object" } },
     })).rejects.toThrow("reports structuredOutput for opencode");
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("reads an explicit refusal for Claude Code when a custom document has no other catalog field", async () => {
+    const { turnInput: _turnInput, interactions: _interactions, ...declared } = defaultTangleSandboxCapabilities("claude-code");
+    const { runtimeAttachments: _attachments, ...createCapabilities } = declared.create ?? {};
+    const { steer: _steer, ...retainedControl } = declared.retainedControl!;
+    const create = vi.fn();
+    const getBackend = vi.fn(async (type: string) => ({
+      type, name: type, description: "", callerCredentialOnly: false,
+      capabilities: {
+        streaming: true, toolUse: true, reasoning: true, multimodal: false, imageInput: false,
+        contextWindow: 10, mcp: false, sessions: true, configurable: false, interactions: [],
+        executionCorrelation: false, structuredOutput: false,
+      },
+    }));
+    const provider = createTangleProvider({
+      capabilities: {
+        ...declared, retainedControl, create: createCapabilities,
+        sessions: { ...declared.sessions, commands: false },
+      },
+      client: sdkShapedClient({ create, get: async () => null, getBackend }),
+    });
+    await expect(provider.create({
+      profile: { name: "worker", harness: "claude-code" },
+      providerOptions: { outputSchema: { type: "object" } },
+    })).rejects.toThrow("requires retained native JSON-schema capability");
+    expect(getBackend).toHaveBeenCalledWith("claude-code");
     expect(create).not.toHaveBeenCalled();
   });
 
