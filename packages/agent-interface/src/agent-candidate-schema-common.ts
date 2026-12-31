@@ -113,7 +113,9 @@ export function omitTopLevelDigest<T extends { digest: Sha256Digest }>(
 
 function writeCanonicalCandidate(value: unknown, write: (part: string) => void): void {
   if (!isCanonicalJsonValue(value)) {
-    throw new Error("candidate document must be finite, acyclic RFC 8785 JSON");
+    throw new Error(
+      `candidate document must be finite, acyclic RFC 8785 JSON${refusedPlace(value)}`,
+    );
   }
   const walk = (item: AgentCandidateJsonValue): void => {
     if (item === null || typeof item !== "object") {
@@ -256,6 +258,36 @@ export function isObviouslyPrivateHostname(rawHostname: string): boolean {
     return true;
   }
   return false;
+}
+
+/**
+ * Where a refused document breaks the rule and how: ` (at $.3.0: a string of 512 characters, half a character at 511)`.
+ * Each step is a field's number in its object or an array index. A key can be a person's own text, so no key is named.
+ */
+function refusedPlace(document: unknown): string {
+  const above = new Set<object>();
+  const refused = (value: unknown) => !isCanonicalJsonValue(value, above);
+  let value = document;
+  let path = "$";
+  while (typeof value === "object" && value !== null && !above.has(value)) {
+    const prototype = Object.getPrototypeOf(value);
+    if (!Array.isArray(value) && prototype !== Object.prototype && prototype !== null) {
+      return ` (at ${path}: an object that is not plain)`;
+    }
+    above.add(value);
+    const entries: unknown[] = Array.isArray(value) ? value : Object.entries(value).flat();
+    const index = entries.findIndex(refused); // an object's keys and values take turns
+    if (index < 0) return ` (at ${path})`;
+    path += `.${Array.isArray(value) ? index : index >> 1}`;
+    if (!Array.isArray(value) && index % 2 === 0) return ` (at ${path}: a key with half a character)`;
+    value = entries[index];
+  }
+  if (typeof value === "string") {
+    const half = value.search(/\p{Surrogate}/u);
+    return ` (at ${path}: a string of ${value.length} characters, half a character at ${half})`;
+  }
+  if (typeof value === "number") return ` (at ${path}: a number that is not finite)`;
+  return ` (at ${path}: ${typeof value === "object" ? "a cycle" : typeof value})`;
 }
 
 export function isCanonicalJsonValue(
