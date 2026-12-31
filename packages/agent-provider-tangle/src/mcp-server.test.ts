@@ -105,17 +105,22 @@ it("gives a build minutes, says what to do at the limit, and runs longer work in
     expect((await exec({})).text).toContain("Sandbox is gone");
 
     box.exec.mockClear();
-    const started = await exec({ command: "echo \"it's built\"; exit 3", background: true });
-    expect(started.isError).toBe(false);
-    expect(box.exec).not.toHaveBeenCalled();
-    const { log, next } = JSON.parse(started.text) as { log: string; next: string };
-    expect(next).toContain(`tail -n 40 ${log}`);
-    try {
-      execFileSync("/bin/sh", ["-c", box.process.spawn.mock.calls[0]![0] as string]);
-      expect(readFileSync(log, "utf8")).toBe("it's built\nexit code 3\n");
-    } finally {
-      rmSync(log, { force: true });
+    for (const [command, output] of [
+      ["echo \"it's built\"; exit 3", "it's built\n\nexit code 3\n"],
+      ["printf foo", "foo\nexit code 0\n"],
+    ]) {
+      const started = await exec({ command, background: true });
+      expect(started.isError).toBe(false);
+      const { log, next } = JSON.parse(started.text) as { log: string; next: string };
+      expect(next).toContain(`tail -n 40 ${log}`);
+      try {
+        execFileSync("/bin/sh", ["-c", box.process.spawn.mock.lastCall![0] as string]);
+        expect(readFileSync(log, "utf8")).toBe(output);
+      } finally {
+        rmSync(log, { force: true });
+      }
     }
+    expect(box.exec).not.toHaveBeenCalled();
   } finally {
     await client.close();
     await server.close();

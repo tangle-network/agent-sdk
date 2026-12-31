@@ -85,15 +85,15 @@ export function createSandboxMcpServer(client: Pick<Sandbox, "create" | "get">) 
       timeoutSeconds: z.number().int().min(1).max(maxCommandSeconds).default(defaultCommandSeconds)
         .describe("Seconds until the command is stopped. Has no effect with background."),
       background: z.boolean().default(false)
-        .describe("Start the command without waiting and without a time limit. Until it ends, the sandbox does not stop for being idle and keeps billing, up to its cap. A server never ends by itself: delete the sandbox when you are done."),
+        .describe("Start the command without waiting and without a time limit. Do not end the command with &: it would be stopped at once. Until it ends, the sandbox does not stop for being idle and keeps billing, up to its cap. A server never ends by itself: delete the sandbox when you are done."),
     },
   }, async ({ sandboxId, maxSpendUsd, command, timeoutSeconds, background }, { signal }) => {
     const box = await capped(sandboxId, maxSpendUsd);
     if (background) {
       const log = `/tmp/command-${randomUUID()}.log`;
       const quoted = `'${command.replaceAll("'", `'\\''`)}'`;
-      const { pid } = await box.process.spawn(`sh -c ${quoted} > ${log} 2>&1; echo "exit code $?" >> ${log}`);
-      return result({ pid, log, next: `Look at it with sandbox_exec: tail -n 40 ${log}. Its last line is "exit code N" once the command has ended.` });
+      const { pid } = await box.process.spawn(`sh -c ${quoted} > ${log} 2>&1; printf '\\nexit code %s\\n' "$?" >> ${log}`);
+      return result({ pid, log, next: `Look at it with sandbox_exec: tail -n 40 ${log}. Its last line is "exit code N" once the command has ended by itself.` });
     }
     try {
       // A client that stops waiting also stops the command, so nothing keeps running unseen.

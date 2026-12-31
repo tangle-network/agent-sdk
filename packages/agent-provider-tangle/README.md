@@ -32,7 +32,7 @@ claude plugin install tangle-sandbox@tangle-network
 | Tool | What it does |
 | --- | --- |
 | `sandbox_create` | Creates a sandbox with a `maxSpendUsd` cap and a UUID `requestId`. Pass `agent` to include a coding agent, and `idleMinutes` to change when it stops by itself. |
-| `sandbox_exec` | Runs a shell command and waits up to 5 minutes for it. Set `timeoutSeconds` for up to 10 minutes, or `background` for a longer build or a server. |
+| `sandbox_exec` | Runs a shell command and waits up to 5 minutes for it. Set `timeoutSeconds` for up to 10 minutes, or `background` for a longer build or a server. The answer names a log file, whose last line is `exit code N` once the command has ended by itself. Do not end a background command with `&`: it would be stopped at once. |
 | `sandbox_write` | Writes a UTF-8 text file. |
 | `sandbox_read` | Reads a UTF-8 text file. |
 | `sandbox_run_agent` | Sends a prompt to the coding agent chosen at creation. |
