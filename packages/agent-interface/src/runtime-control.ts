@@ -7,6 +7,7 @@ import {
 } from "./agent-candidate-schema-common.js";
 import type { Sha256Digest } from "./agent-candidate.js";
 import {
+  CONTRACT_MAX_ARRAY_LENGTH,
   boundedEventContentJsonSchema,
   boundedEventContentRecordSchema,
   boundedEventContentStringSchema,
@@ -452,6 +453,8 @@ const ChildTaskEventSchema = z
     }
   });
 
+const tokenCountSchema = ModelUsageSchema.shape.inputTokens;
+
 /** Runtime validator for every member of the existing canonical event union. */
 const CanonicalStreamEventUnionSchema = z.discriminatedUnion("type", [
     z.strictObject({
@@ -523,6 +526,55 @@ const CanonicalStreamEventUnionSchema = z.discriminatedUnion("type", [
       plan: DurablePlanSchema,
     }),
   ChildTaskEventSchema,
+    z.strictObject({
+      type: z.literal("usage"),
+      inputTokens: tokenCountSchema.optional(),
+      cachedInputTokens: tokenCountSchema.optional(),
+      cacheWriteTokens: tokenCountSchema.optional(),
+      outputTokens: tokenCountSchema.optional(),
+      reasoningTokens: tokenCountSchema.optional(),
+      costUsd: z.number().finite().nonnegative().optional(),
+      scope: z.enum(["call", "turn", "session"]),
+      estimated: z.literal(false),
+    }),
+    z.strictObject({
+      type: z.literal("todo"),
+      items: z.array(z.strictObject({
+        id: stableIdSchema,
+        text: boundedStringSchema,
+        status: z.enum(["pending", "in_progress", "completed"]),
+      })).max(CONTRACT_MAX_ARRAY_LENGTH),
+    }),
+    z.strictObject({
+      type: z.literal("compaction"),
+      phase: z.enum(["started", "completed"]),
+      summary: boundedEventContentStringSchema.optional(),
+    }),
+    z.strictObject({
+      type: z.literal("background"),
+      id: stableIdSchema,
+      kind: boundedStringSchema,
+      status: boundedStringSchema,
+      toolCallId: stableIdSchema.optional(),
+      child: z.strictObject({
+        kind: z.enum(["subagent", "workflow", "shell"]),
+        parent: z.strictObject({
+          kind: z.enum(["session", "child"]),
+          id: stableIdSchema,
+        }).optional(),
+        name: boundedStringSchema.optional(),
+        model: boundedStringSchema.optional(),
+        inSession: stableIdSchema.optional(),
+        turnId: stableIdSchema.optional(),
+        unobserved: z.literal(true).optional(),
+        sourceEventId: stableIdSchema.optional(),
+        time: z.strictObject({
+          started: epochMillisecondsSchema.optional(),
+          updated: epochMillisecondsSchema.optional(),
+          ended: epochMillisecondsSchema.optional(),
+        }).optional(),
+      }).optional(),
+    }),
 ]);
 
 export const CanonicalStreamEventSchema: z.ZodType<StreamEvent> =
