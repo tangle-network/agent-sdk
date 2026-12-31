@@ -69,7 +69,7 @@ it("stops a sandbox and resumes it under the same id, also from another process"
 
   // The platform's refusal reaches the caller, and the sandbox sleeps on.
   state.payerHasMoney = false;
-  await expect(environment!.wake!()).rejects.toMatchObject({ status: 402 });
+  await expect(environment!.wake!(kept)).rejects.toMatchObject({ status: 402 });
   expect(state.status).toBe("stopped");
 
   // A caller that restarted has a new handle.
@@ -78,7 +78,7 @@ it("stops a sandbox and resumes it under the same id, also from another process"
   expect(await found!.wake!(kept)).toEqual({ files: "same", ...kept });
   expect(found!.id).toBe(environment!.id);
   // The first handle still holds the old status, and the sandbox runs: nothing is resumed twice.
-  await environment!.wake!();
+  await environment!.wake!(kept);
   expect(state.changes).toEqual(["stopped", "running"]);
 
   const disposable = await createTangleProvider({ client: client(), ephemeral: true }).get!(ID);
@@ -92,7 +92,7 @@ it("refuses a sandbox that comes back with an empty disk", async () => {
   const refusal = { name: "EnvironmentProviderError", code: "conflict", retryable: false };
 
   state.afterResume = EMPTY_DISK;
-  await expect(environment!.wake!()).rejects.toMatchObject({ ...refusal, message: expect.stringContaining(EMPTY_DISK) });
+  await expect(environment!.wake!(kept)).rejects.toMatchObject({ ...refusal, message: expect.stringContaining(EMPTY_DISK) });
   expect(state.changes).toEqual(["stopped", "running"]);
 
   // It runs by now, so a caller that restarted knows only by the name it stored.

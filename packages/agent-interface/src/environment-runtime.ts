@@ -482,7 +482,8 @@ export interface AgentEnvironment {
    * still runs is cut. The provider keeps the files for a limited time only. A provider offers both
    * operations or neither. While the environment sleeps, only `wake` and `destroy` are certain to
    * leave its state clear: another request, a lookup included, can fail or start it again. After an
-   * abort or a timeout it may still run: call `sleep` again.
+   * abort or a timeout it may still run: call `sleep` again. It can also reject although the computer
+   * has stopped, when the read after the stop is lost: call it again then too.
    *
    * `filesystemId` names the files that are kept. Store it with the environment id, and pass it to
    * `wake`: a caller that restarted cannot tell otherwise whether they are the same. When you have
@@ -504,7 +505,7 @@ export interface AgentEnvironment {
    * files are any others, or the provider does not say which they are. Send it no turn then. The
    * computer may run: `sleep` or `destroy` it.
    */
-  wake?(options?: { signal?: AbortSignal; filesystemId?: string }): Promise<{
+  wake?(options: { filesystemId: string; signal?: AbortSignal }): Promise<{
     files: "same" | "restored";
     filesystemId: string;
   }>;

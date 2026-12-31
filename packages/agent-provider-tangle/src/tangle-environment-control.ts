@@ -33,16 +33,15 @@ export function environmentSleep(
       return { filesystemId: filesystemOf(box) };
     },
     async wake(options) {
-      assertOptionKeys(options, ["signal", "filesystemId"], "Tangle wake");
-      options?.signal?.throwIfAborted();
+      assertOptionKeys(options, ["filesystemId", "signal"], "Tangle wake");
+      options.signal?.throwIfAborted();
       // The platform can have stopped or resumed it since this handle last read its status.
-      await awaitWithSignal(box.refresh?.(options?.signal), options?.signal);
-      // A stopped sandbox still names the files it stopped with. One that already runs again can
-      // have others by now, which only the caller's own name for them shows.
-      const kept = options?.filesystemId ?? filesystemOf(box);
+      await awaitWithSignal(box.refresh?.(options.signal), options.signal);
+      // The caller's own name for the files: the platform names new ones as soon as a rebuild begins.
+      const kept = options.filesystemId;
       // While it is being rebuilt, the platform may not say yet where its files come from.
       if (box.filesystemIncarnationReadiness !== "transitioning") filesSince(box, kept);
-      await resumeSandbox(box, client, readyTimeoutMs, options?.signal);
+      await resumeSandbox(box, client, readyTimeoutMs, options.signal);
       return filesSince(box, kept);
     },
   };
