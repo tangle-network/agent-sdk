@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { PromptOptions } from "@tangle-network/sandbox";
+import { harnessTypeSchema } from "@tangle-network/agent-interface";
+import { ALL_BACKEND_TYPES, type PromptOptions } from "@tangle-network/sandbox";
 import { createTangleProvider, type SandboxInstanceLike } from "./index.js";
 import { hasReplayPayload, sessionPromptRequestDigest } from "./tangle-environment-control.js";
 import {
@@ -405,6 +406,13 @@ describe("typed exact turn profile projection", () => {
       providerOptions: { backend: { type: "claude-code", profile: { tools: { Read: true }, harness: "claude-code", name: "worker" } } },
     }, target);
     expect(options.backend?.profile).toEqual(profile);
+  });
+
+  it.each(harnessTypeSchema.options)("takes %s for a turn exactly when the installed Sandbox package hosts it", (harness) => {
+    const worker = { name: "worker", harness };
+    const backend = () => promptOptionsFromTurnInput({ prompt: "run", profile: worker }, target).backend;
+    if (ALL_BACKEND_TYPES.some((type) => type === harness)) expect(backend()?.profile).toEqual(worker);
+    else expect(backend).toThrow();
   });
 
   it("refuses contradictory profile and harness declarations", () => {
