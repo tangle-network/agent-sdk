@@ -285,7 +285,9 @@ async function waitForBridge(
         }
       }
     } catch (error) {
-      if (error instanceof EnvironmentProviderError || signal?.aborted) throw error;
+      // A gateway can redirect while the box starts, so a redirect only means not ready yet.
+      const redirected = error instanceof EnvironmentProviderError && error.path === "baseUrl";
+      if ((error instanceof EnvironmentProviderError && !redirected) || signal?.aborted) throw error;
       last = error instanceof Error ? error.message : String(error);
     }
     await new Promise((resolve) => setTimeout(resolve, 500));

@@ -29,32 +29,41 @@ it("requests to a Bridge or a box do not follow redirects", async () => {
   const box = await listen((request, response) => {
     response.writeHead(307, { location: `${other}${request.url}` }).end();
   });
+  // A gateway that redirects only while its box starts.
+  let asked = 0;
+  const starting = await listen((request, response) => {
+    asked += 1;
+    if (asked === 1) response.writeHead(307, { location: `${other}${request.url}` }).end();
+    else response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ status: "ok", backends: [{ name: "claude-code", state: "ready" }] }));
+  });
   const settled = (work: Promise<unknown>) => work.then(() => "no error", (error: unknown) => (error as Error).message);
   const profile = { name: "redirects", harness: "claude-code" as const, model: { default: "zai/glm-5.3" } };
 
   // The box's readiness, asked through the vendor's address.
   let destroyed = 0;
-  const sandbox: BridgeSandbox = {
+  const sandbox = (url: string): BridgeSandbox => ({
     id: "redirecting-box",
     exec: async () => ({ exitCode: 0, stdout: "", stderr: "" }),
     spawn: async () => undefined,
     read: async () => "",
     write: async () => undefined,
-    endpoint: async () => ({ url: box }),
+    endpoint: async () => ({ url }),
     status: async () => "running",
     destroy: async () => { destroyed += 1; },
-  };
-  const create = await settled(createBridgeSandboxProvider({
+  });
+  const createAt = (url: string, readyTimeoutMs: number) => settled(createBridgeSandboxProvider({
     vendor: {
       name: "redirecting-stand-in",
       support: { environment: false, image: false, resources: false, egress: [] },
-      create: async () => sandbox,
+      create: async () => sandbox(url),
       connect: async () => null,
       list: async () => [],
     },
     router: { key: "unused-without-a-turn" },
-    readyTimeoutMs: 5_000,
+    readyTimeoutMs,
   }).create({ profile }));
+  const create = await createAt(box, 1_200);
+  expect(await createAt(starting, 20_000)).toBe("no error");
 
   // A turn's POST, asked of a Bridge directly, with this package's own fetch and with the caller's.
   const turns: string[] = [];

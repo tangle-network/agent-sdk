@@ -36,9 +36,9 @@ export async function refusingRedirects<T>(request: Promise<T>): Promise<T> {
     // The cause undici and Node's fetch give a redirect they were told to refuse.
     if (error instanceof TypeError && error.cause instanceof Error && error.cause.message === "unexpected redirect") {
       throw new EnvironmentProviderError(
-        "transport",
+        "invalid_input",
         "the Bridge's address answered with a redirect, such as a sign-in page or a move to https; requests to a Bridge or a box do not follow redirects",
-        { cause: error },
+        { path: "baseUrl", cause: error },
       );
     }
     throw error;

@@ -7,6 +7,7 @@ import {
   type ContextTransferResult,
   type ContextTransferReceipt,
 } from "@tangle-network/agent-interface";
+import { EnvironmentProviderError } from "@tangle-network/agent-interface/environment-provider";
 import type { CliBridgeProviderOptions } from "./provider-options.js";
 import {
   createCliBridgeTransport,
@@ -180,6 +181,6 @@ function transportFailure(
     operationId: request.operationId,
     requestDigest: request.requestDigest,
     message: message.slice(0, 4_096) || "CLI Bridge context transfer failed",
-    retryable: true,
+    retryable: !(error instanceof EnvironmentProviderError) || error.retryable,
   });
 }
