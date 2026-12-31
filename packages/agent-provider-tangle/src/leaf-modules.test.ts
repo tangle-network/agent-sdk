@@ -273,6 +273,7 @@ describe("Tangle split leaf modules", () => {
       dispatchPrompt: true,
       session: true,
       cancelRun: true,
+      steerRun: true,
     };
     expect(
       capabilitiesForClient(capabilities, minimalClient),
@@ -285,6 +286,13 @@ describe("Tangle split leaf modules", () => {
     ).toMatchObject({
       sessions: { continue: true },
       retainedControl: capabilities.retainedControl,
+    });
+    // A sandbox whose session cannot steer loses only that claim, whatever the document declares.
+    expect(
+      capabilitiesForSandbox(capabilities, { ...retainedSupport, steerRun: false }, CONFIRMED_DEPLOYMENT),
+    ).toMatchObject({
+      sessions: { continue: true },
+      retainedControl: { ...capabilities.retainedControl, steer: false },
     });
     for (const clearedFact of ["cancelRun", "reconstruct"] as const) {
       const narrowed = capabilitiesForSandbox(
