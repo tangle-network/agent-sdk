@@ -1,5 +1,11 @@
 # @tangle-network/agent-provider-tangle
 
+## 5.0.47
+
+### Patch Changes
+
+- fe34ab4: Give every Sandbox MCP tool a title and read-only, destructive and open-world hints, so clients can ask before a command or a delete. Plugin directories require them.
+
 ## 5.0.46
 
 ### Patch Changes
