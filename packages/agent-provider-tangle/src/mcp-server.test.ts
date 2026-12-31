@@ -44,6 +44,31 @@ it("negotiates all six tools, refuses uncapped execution, and allows cleanup", a
   }
 });
 
+it("sets the idle limit itself and says what a forgotten sandbox costs", async () => {
+  const box = { id: "test-sandbox", getSpendCap: vi.fn().mockResolvedValue({ maxSpendUsd: 1 }) };
+  const create = vi.fn().mockResolvedValue(box);
+  const server = createSandboxMcpServer({ create } as unknown as Sandbox);
+  const client = new Client({ name: "test-client", version: "1" });
+  const [consumer, provider] = InMemoryTransport.createLinkedPair();
+  await Promise.all([server.connect(provider), client.connect(consumer)]);
+  const start = (args: Record<string, unknown>) => client.callTool({
+    name: "sandbox_create", arguments: { requestId: "c8e2f347-0a23-42c1-97d0-4efbe0ac1e5c", maxSpendUsd: 1, ...args },
+  });
+  try {
+    const tool = (await client.listTools()).tools.find(({ name }) => name === "sandbox_create");
+    expect(tool?.description).toMatch(/idleMinutes without work: 5 unless you set it.*running command.*billing, up to maxSpendUsd.*stopped sandbox bills nothing/);
+    await start({});
+    expect(create).toHaveBeenLastCalledWith(expect.objectContaining({ idleTimeoutSeconds: 300 }));
+    await start({ idleMinutes: 45 });
+    expect(create).toHaveBeenLastCalledWith(expect.objectContaining({ idleTimeoutSeconds: 2700 }));
+    expect((await start({ idleMinutes: 0 })).isError).toBe(true);
+    expect(create).toHaveBeenCalledTimes(2);
+  } finally {
+    await client.close();
+    await server.close();
+  }
+});
+
 it("gives a build minutes, says what to do at the limit, and runs longer work in the background", async () => {
   const box = {
     id: "test-sandbox", metadata: { createdBy: "@tangle-network/sandbox-mcp" },

@@ -31,7 +31,7 @@ claude plugin install tangle-sandbox@tangle-network
 
 | Tool | What it does |
 | --- | --- |
-| `sandbox_create` | Creates a sandbox with a `maxSpendUsd` cap and a UUID `requestId`. Pass `agent` to include a coding agent. |
+| `sandbox_create` | Creates a sandbox with a `maxSpendUsd` cap and a UUID `requestId`. Pass `agent` to include a coding agent, and `idleMinutes` to change when it stops by itself. |
 | `sandbox_exec` | Runs a shell command and waits up to 5 minutes for it. Set `timeoutSeconds` for up to 10 minutes, or `background` for a longer build or a server. |
 | `sandbox_write` | Writes a UTF-8 text file. |
 | `sandbox_read` | Reads a UTF-8 text file. |
@@ -42,7 +42,7 @@ If your MCP client stops waiting before the command's own limit, the command sto
 
 A typical task creates a sandbox, writes a file, runs it, reads the output and deletes the sandbox. Pass the returned `sandboxId` and the same `maxSpendUsd` on every later call. If creation times out, retry with the same `requestId` and arguments.
 
-The cap covers sandbox compute and Tangle Router model calls. Third-party services that your code calls may bill separately. Delete each sandbox when you finish with it. The [skill](./skills/tangle-sandbox/SKILL.md) gives agents the full procedure.
+The cap covers sandbox compute and Tangle Router model calls. Third-party services that your code calls may bill separately. A sandbox stops after 5 minutes without work, or after `idleMinutes`. A running command counts as work, so a forgotten server keeps the sandbox running and billing up to its cap. A stopped sandbox [bills nothing for compute or storage](https://docs.tangle.tools/sandbox/cost), but this server cannot start it again. Delete each sandbox when you finish with it. The [skill](./skills/tangle-sandbox/SKILL.md) gives agents the full procedure.
 
 ## Provider adapter
 
