@@ -1,4 +1,4 @@
-import { canonicalCandidateDigest } from "@tangle-network/agent-interface";
+import { canonicalCandidateDigest, EnvironmentProviderError } from "@tangle-network/agent-interface";
 import type {
   AgentEnvironment,
   AgentSessionRef,
@@ -29,15 +29,40 @@ export function environmentSleep(
       assertOptionKeys(options, ["signal"], "Tangle sleep");
       options?.signal?.throwIfAborted();
       await awaitWithSignal(box.stop?.(options?.signal ? { signal: options.signal } : undefined), options?.signal);
+      await awaitWithSignal(box.refresh?.(options?.signal), options?.signal);
+      return { filesystemId: filesystemOf(box) };
     },
     async wake(options) {
-      assertOptionKeys(options, ["signal"], "Tangle wake");
+      assertOptionKeys(options, ["signal", "filesystemId"], "Tangle wake");
       options?.signal?.throwIfAborted();
       // The platform can have stopped or resumed it since this handle last read its status.
       await awaitWithSignal(box.refresh?.(options?.signal), options?.signal);
+      // A stopped sandbox still names the files it stopped with. One that already runs again can
+      // have others by now, which only the caller's own name for them shows.
+      const kept = options?.filesystemId ?? filesystemOf(box);
+      assertSameFiles(box, kept);
       await resumeSandbox(box, client, readyTimeoutMs, options?.signal);
+      assertSameFiles(box, kept);
     },
   };
+}
+
+function assertSameFiles(box: SandboxInstanceLike, kept: string): void {
+  const found = filesystemOf(box);
+  if (found === kept) return;
+  throw new EnvironmentProviderError(
+    "conflict",
+    `Tangle sandbox ${box.id} does not have the files it was stopped with: it has ${found} ` +
+      `(${box.filesystemIncarnationProvenance ?? "unknown"}), not ${kept}`,
+  );
+}
+
+function filesystemOf(box: SandboxInstanceLike): string {
+  if (box.filesystemIncarnationId) return box.filesystemIncarnationId;
+  throw new EnvironmentProviderError(
+    "conflict",
+    `Tangle sandbox ${box.id} does not say which files it has, so nothing proves that it keeps them`,
+  );
 }
 
 /** Concurrent owners join one successful destroy; a failed request remains retryable. */

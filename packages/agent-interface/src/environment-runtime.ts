@@ -483,15 +483,23 @@ export interface AgentEnvironment {
    * operations or neither. While the environment sleeps, only `wake` and `destroy` are certain to
    * leave its state clear: another request, a lookup included, can fail or start it again. After an
    * abort or a timeout it may still run: call `sleep` again.
+   *
+   * `filesystemId` names the files that are kept. Store it with the environment id, and pass it to
+   * `wake`: a caller that restarted cannot tell otherwise whether they are the same. When you have
+   * one from an earlier `sleep`, keep that one.
    */
-  sleep?(options?: { signal?: AbortSignal }): Promise<void>;
+  sleep?(options?: { signal?: AbortSignal }): Promise<{ filesystemId: string }>;
   /**
    * Start the computer again with the same files, under the same environment id. Resolves once it
    * takes a turn, and at once when it already runs. Rejects with the provider's own refusal, such
    * as no room for it or no money. After the provider's refusal it sleeps on. After an abort or a
    * timeout it may be starting: call `wake` or `sleep` again.
+   *
+   * Rejects with an `EnvironmentProviderError` of code `conflict`, which is not retryable, when the
+   * files are not the ones `filesystemId` names, or the provider does not say which they are. Send
+   * it no turn then. The computer may run: `sleep` or `destroy` it.
    */
-  wake?(options?: { signal?: AbortSignal }): Promise<void>;
+  wake?(options?: { signal?: AbortSignal; filesystemId?: string }): Promise<void>;
   destroy?(options?: { signal?: AbortSignal }): Promise<void>;
 }
 

@@ -5,10 +5,17 @@ import { createTangleProvider } from "./index.js";
 import { RETAINED_DEPLOYMENT_DOCUMENT } from "./retained-control-test-helpers.js";
 
 const ID = "sandbox-1";
+const FILES = "11111111-1111-4111-8111-111111111111";
+const EMPTY_DISK = "22222222-2222-4222-8222-222222222222";
 
 /** A Sandbox API that stops and resumes one sandbox, behind the real SDK over HTTP. */
 async function sandboxApi() {
-  const state = { status: "running", payerHasMoney: true, changes: [] as string[] };
+  const state = {
+    status: "running", payerHasMoney: true, changes: [] as string[],
+    files: FILES as string | undefined,
+    /** What the sandbox has after its next resume. */
+    afterResume: FILES as string | undefined,
+  };
   let baseUrl = "";
   const server = createServer((request, response) => {
     const path = new URL(request.url!, "http://fixture").pathname;
@@ -18,9 +25,12 @@ async function sandboxApi() {
     };
     const sandbox = () => ({
       id: ID, status: state.status, createdAt: new Date(0).toISOString(),
+      // The platform names the files of a stopped sandbox as well.
+      ...(state.files === undefined ? {} : {
+        filesystemIncarnationId: state.files,
+        filesystemIncarnationProvenance: state.files === FILES ? "fresh" : "unknown", filesystemIncarnationReadiness: "ready",
+      }),
       ...(state.status !== "running" ? {} : {
-        filesystemIncarnationId: "11111111-1111-4111-8111-111111111111",
-        filesystemIncarnationProvenance: "fresh", filesystemIncarnationReadiness: "ready",
         connection: { runtimeUrl: `${baseUrl}/v1/sandboxes/${ID}/runtime`, authToken: "fixture-runtime-token", edgeStatus: "ready" },
       }),
     });
@@ -32,6 +42,7 @@ async function sandboxApi() {
         return answer(402, { error: { code: "INSUFFICIENT_BALANCE", message: "The balance is too low to start this sandbox" } });
       }
       state.status = resumes ? "running" : "stopped";
+      if (resumes) state.files = state.afterResume;
       state.changes.push(state.status);
       return answer(200, sandbox());
     }
@@ -50,8 +61,9 @@ async function sandboxApi() {
 it("stops a sandbox and resumes it under the same id, also from another process", async () => {
   const { state, client } = await sandboxApi();
   const environment = await createTangleProvider({ client: client() }).get!(ID);
-  await environment!.sleep!();
+  const kept = await environment!.sleep!();
   expect(state.status).toBe("stopped");
+  expect(kept).toEqual({ filesystemId: FILES });
 
   // The platform's refusal reaches the caller, and the sandbox sleeps on.
   state.payerHasMoney = false;
@@ -61,7 +73,7 @@ it("stops a sandbox and resumes it under the same id, also from another process"
   // A caller that restarted has a new handle.
   state.payerHasMoney = true;
   const found = await createTangleProvider({ client: client() }).get!(ID);
-  await found!.wake!();
+  await found!.wake!(kept);
   expect(found!.id).toBe(environment!.id);
   // The first handle still holds the old status, and the sandbox runs: nothing is resumed twice.
   await environment!.wake!();
@@ -69,4 +81,24 @@ it("stops a sandbox and resumes it under the same id, also from another process"
 
   const disposable = await createTangleProvider({ client: client(), ephemeral: true }).get!(ID);
   expect(disposable!.sleep ?? disposable!.wake).toBeUndefined();
+}, 30_000);
+
+it("refuses a sandbox that comes back with an empty disk", async () => {
+  const { state, client } = await sandboxApi();
+  const environment = await createTangleProvider({ client: client() }).get!(ID);
+  const kept = await environment!.sleep!();
+  const refusal = { name: "EnvironmentProviderError", code: "conflict", retryable: false };
+
+  state.afterResume = EMPTY_DISK;
+  await expect(environment!.wake!()).rejects.toMatchObject({ ...refusal, message: expect.stringContaining(EMPTY_DISK) });
+  expect(state.changes).toEqual(["stopped", "running"]);
+
+  // It runs by now, so a caller that restarted knows only by the name it stored.
+  const found = await createTangleProvider({ client: client() }).get!(ID);
+  await expect(found!.wake!(kept)).rejects.toMatchObject(refusal);
+  expect(state.changes).toEqual(["stopped", "running"]);
+
+  // One that no longer names its files proves nothing.
+  state.files = undefined;
+  await expect(found!.wake!(kept)).rejects.toMatchObject(refusal);
 }, 30_000);

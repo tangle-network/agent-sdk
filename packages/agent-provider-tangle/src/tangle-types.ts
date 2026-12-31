@@ -512,6 +512,10 @@ export interface SandboxInstanceLike {
   backend?: { status(): Promise<{ type: string }> };
   /** Network location of the sandbox runtime, without its bearer. */
   connection?: SandboxConnectionLike;
+  /** The platform's name for the files it holds now. A disk made anew has another one. */
+  readonly filesystemIncarnationId?: SandboxInstance["filesystemIncarnationId"];
+  /** How those files came there. */
+  readonly filesystemIncarnationProvenance?: SandboxInstance["filesystemIncarnationProvenance"];
   /** When the platform retires this sandbox, when it set a lifetime. */
   expiresAt?: Date | string;
   /** Stable platform creation time, returned by branch child descriptions. */
