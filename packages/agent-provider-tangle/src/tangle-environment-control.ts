@@ -1,9 +1,11 @@
 import { canonicalCandidateDigest } from "@tangle-network/agent-interface";
 import type {
+  AgentEnvironment,
   AgentSessionRef,
   AgentTurnInput,
 } from "@tangle-network/agent-interface/environment-provider";
 import type {
+  SandboxClientLike,
   SandboxInstanceLike,
   SandboxSessionLike,
 } from "./tangle-types.js";
@@ -13,6 +15,30 @@ import {
 } from "./tangle-prompt.js";
 import { awaitWithSignal } from "./tangle-contract-safety.js";
 import { assertOptionKeys } from "./tangle-environment-validation.js";
+import { resumeSandbox } from "./tangle-readiness.js";
+
+/** Stop the sandbox with its files kept, and resume it. Neither without both on the linked client. */
+export function environmentSleep(
+  box: SandboxInstanceLike,
+  client: SandboxClientLike,
+  readyTimeoutMs: number,
+): Pick<AgentEnvironment, "sleep" | "wake"> {
+  if (!box.stop || !box.resume) return {};
+  return {
+    async sleep(options) {
+      assertOptionKeys(options, ["signal"], "Tangle sleep");
+      options?.signal?.throwIfAborted();
+      await awaitWithSignal(box.stop?.(options?.signal ? { signal: options.signal } : undefined), options?.signal);
+    },
+    async wake(options) {
+      assertOptionKeys(options, ["signal"], "Tangle wake");
+      options?.signal?.throwIfAborted();
+      // The platform can have stopped or resumed it since this handle last read its status.
+      await awaitWithSignal(box.refresh?.(options?.signal), options?.signal);
+      await resumeSandbox(box, client, readyTimeoutMs, options?.signal);
+    },
+  };
+}
 
 /** Concurrent owners join one successful destroy; a failed request remains retryable. */
 export function environmentDestruction(box: SandboxInstanceLike, ephemeral = false) {

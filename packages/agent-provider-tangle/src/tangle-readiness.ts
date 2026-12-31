@@ -61,6 +61,46 @@ export async function awaitSandboxRunning(
   assertRunning(box, observed, "its wait resolved without reaching running");
 }
 
+/**
+ * Wait for a usable sandbox before a reconnect reads its container, or a caller wakes it.
+ *
+ * The platform suspends a sandbox after its idle timeout (30 minutes by
+ * default) and nothing resumes it on access. A root turn stalled on an
+ * upstream 429 for that long comes back to a stopped box; without a resume,
+ * every later reconnect finds no live backend and refuses identically until
+ * the driver exhausts its attempts. After the resume the sidecar reports the
+ * interrupted execution as a terminal failure, so the caller settles that
+ * execution and replaces it once instead of dispatching beside it.
+ * A box can also report running while its replacement filesystem incarnation
+ * is still becoming ready. The same SDK wait closes that gap before backend
+ * status is read.
+ */
+export async function resumeSandbox(
+  box: SandboxInstanceLike,
+  client: SandboxClientLike,
+  timeoutMs: number,
+  signal: AbortSignal | undefined,
+): Promise<void> {
+  // A running lifecycle status can precede the filesystem incarnation and
+  // selected backend becoming readable after a container restart. The SDK's
+  // waitFor("running") also waits for that incarnation to be ready.
+  if (box.status === "stopped") {
+    if (!box.resume) {
+      throw new Error(`Tangle sandbox ${box.id} is stopped and the linked client cannot resume it`);
+    }
+    try {
+      await awaitWithSignal(box.resume({ timeoutMs, ...(signal ? { signal } : {}) }), signal);
+    } catch (error) {
+      signal?.throwIfAborted();
+      // Another reconnect may have resumed the same box first; its state decides.
+      await box.refresh?.(signal).catch(() => undefined);
+      const after = statusFromUnknown(box.status);
+      if (after !== "running" && after !== "pending" && after !== "provisioning") throw error;
+    }
+  }
+  await awaitSandboxRunning(box, client, { timeoutMs, ...(signal ? { signal } : {}) });
+}
+
 function assertRunning(
   box: SandboxInstanceLike,
   status: unknown,
