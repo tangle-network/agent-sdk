@@ -1,5 +1,13 @@
 # @tangle-network/agent-core
 
+## 1.0.8
+
+### Patch Changes
+
+- 7c5db40: Browser persistence now uses the shared local storage implementation to read and write existing state keys.
+- 52d4096: Allow reconnect replay buffers to accept fresh events when a buffered ID or slot reaches its TTL, even before periodic cleanup.
+- f671518: `ResponseCache.invalidatePrefix(prefix)` now removes only entries whose generated keys start with the supplied prefix. Previously it cleared every entry. Use `clear()` to invalidate the entire cache explicitly.
+
 ## 1.0.7
 
 ### Patch Changes

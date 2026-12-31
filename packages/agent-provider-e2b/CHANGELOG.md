@@ -1,5 +1,11 @@
 # @tangle-network/agent-provider-e2b
 
+## 0.7.1
+
+### Patch Changes
+
+- 272a5ac: Apply exec cancellation and timeouts during E2B command startup. A handle that arrives after cancellation is killed without waiting for its command output.
+
 ## 0.7.0
 
 ### Minor Changes
