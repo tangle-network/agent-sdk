@@ -19,9 +19,7 @@ jobs:
   release-commit:
     if: github.repository == 'tangle-network/agent-sdk' && github.event_name == 'workflow_dispatch'
     name: Detect release commit
-    runs-on:
-      group: public-app-production
-      labels: [self-hosted, ci-deploy]
+    runs-on: ubuntu-latest
     outputs:
       run: ${{ steps.release.outputs.run }}
     steps:
@@ -75,9 +73,7 @@ jobs:
     name: ${{ matrix.check }}
     if: ${{ needs.release-commit.outputs.run == 'true' }}
     needs: release-commit
-    runs-on:
-      group: public-app-production
-      labels: [self-hosted, ci-deploy]
+    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
@@ -107,9 +103,7 @@ jobs:
     if: ${{ needs.release-commit.outputs.run == 'true' }}
     needs: release-commit
     timeout-minutes: 30
-    runs-on:
-      group: public-app-production
-      labels: [self-hosted, ci-deploy]
+    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
@@ -152,9 +146,25 @@ jobs:
           cache-dependency-path: |
             pnpm-lock.yaml
             cli-bridge/pnpm-lock.yaml
-      - name: Verify the qualified host supports the CLI Bridge filesystem jail
+      - name: Enable the CLI Bridge filesystem jail
         shell: bash
-        run: bwrap --unshare-user --ro-bind / / -- true
+        run: |
+          if [[ -f /etc/apt/apt-mirrors.txt ]]; then
+            sudo sed -i \
+              's#http://azure.archive.ubuntu.com/ubuntu/#https://archive.ubuntu.com/ubuntu/#g' \
+              /etc/apt/apt-mirrors.txt
+          fi
+          sudo env DEBIAN_FRONTEND=noninteractive timeout 120s apt-get \
+            -o Acquire::Retries=2 \
+            -o Acquire::http::Timeout=15 \
+            -o Acquire::https::Timeout=15 \
+            update
+          sudo env DEBIAN_FRONTEND=noninteractive timeout 60s apt-get \
+            install --yes --no-install-recommends bubblewrap
+          if [[ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+          bwrap --unshare-user --ro-bind / / -- true
       - run: pnpm install --frozen-lockfile
         working-directory: cli-bridge
       - run: pnpm rebuild better-sqlite3
@@ -183,8 +193,7 @@ jobs:
   tangle:
     if: needs.release-commit.outputs.run == 'true'
     needs: release-commit
-    # Exact-main body is allowlisted for the isolated credential runner group.
-    uses: tangle-network/agent-sdk/.github/workflows/tangle-evidence.yml@84033272f7a806c42f3619166563b7cd3e3032d4 # reviewed credential boundary
+    uses: tangle-network/agent-sdk/.github/workflows/tangle-evidence.yml@63029b737de2feb098c373299ad2e1f9c7001663 # reviewed credential boundary
     with:
       release_sha: ${{ github.sha }}
     secrets:
