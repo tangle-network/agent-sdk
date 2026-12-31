@@ -732,3 +732,21 @@ describe("isCanonicalJsonValue sparse-array rejection", () => {
     expect(canonicalCandidateDigest([])).toMatch(/^sha256:/);
   });
 });
+
+describe("a refused canonical document", () => {
+  const cycle: Record<string, unknown> = {};
+  cycle.self = cycle;
+  it.each([
+    ["half a character", { a: 1, prompt: ["whole", `cut ${"\u{1F600}"[0]}`] }, "$.1.1: a string of 5 characters, half a character at 4"],
+    ["undefined", { person: undefined }, "$.0: undefined"],
+    ["NaN", [0, Number.NaN], "$.1: a number that is not finite"],
+    ["a hole", [1, , 3], "$.1: undefined"],
+    ["a cycle", cycle, "$.0: a cycle"],
+    ["a class instance", { at: new Date(0) }, "$.0: an object that is not plain"],
+    ["a cut key", { whole: 1, "\uD83D": 2 }, "$.1: a key with half a character"],
+  ])("says where %s stands, and names no key", (_, document, place) => {
+    expect(() => canonicalCandidateDigest(document)).toThrow(
+      new Error(`candidate document must be finite, acyclic RFC 8785 JSON (at ${place})`),
+    );
+  });
+});
