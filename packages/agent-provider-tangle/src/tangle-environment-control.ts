@@ -40,16 +40,21 @@ export function environmentSleep(
       // A stopped sandbox still names the files it stopped with. One that already runs again can
       // have others by now, which only the caller's own name for them shows.
       const kept = options?.filesystemId ?? filesystemOf(box);
-      assertSameFiles(box, kept);
+      // While it is being rebuilt, the platform may not say yet where its files come from.
+      if (box.filesystemIncarnationReadiness !== "transitioning") filesSince(box, kept);
       await resumeSandbox(box, client, readyTimeoutMs, options?.signal);
-      assertSameFiles(box, kept);
+      return filesSince(box, kept);
     },
   };
 }
 
-function assertSameFiles(box: SandboxInstanceLike, kept: string): void {
+/** What the sandbox has of the files that `kept` names. */
+function filesSince(box: SandboxInstanceLike, kept: string): { files: "same" | "restored"; filesystemId: string } {
   const found = filesystemOf(box);
-  if (found === kept) return;
+  if (found === kept) return { files: "same", filesystemId: found };
+  // A create from another sandbox's snapshot is `restored` as well, but that is the sandbox's first
+  // name, which `kept` then is. A later one comes from the sandbox's own backup.
+  if (box.filesystemIncarnationProvenance === "restored") return { files: "restored", filesystemId: found };
   throw new EnvironmentProviderError(
     "conflict",
     `Tangle sandbox ${box.id} does not have the files it was stopped with: it has ${found} ` +

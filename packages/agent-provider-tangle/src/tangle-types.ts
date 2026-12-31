@@ -514,8 +514,9 @@ export interface SandboxInstanceLike {
   connection?: SandboxConnectionLike;
   /** The platform's name for the files it holds now. A disk made anew has another one. */
   readonly filesystemIncarnationId?: SandboxInstance["filesystemIncarnationId"];
-  /** How those files came there. */
+  /** How those files came there; `restored`: from a backup. */
   readonly filesystemIncarnationProvenance?: SandboxInstance["filesystemIncarnationProvenance"];
+  readonly filesystemIncarnationReadiness?: SandboxInstance["filesystemIncarnationReadiness"];
   /** When the platform retires this sandbox, when it set a lifetime. */
   expiresAt?: Date | string;
   /** Stable platform creation time, returned by branch child descriptions. */

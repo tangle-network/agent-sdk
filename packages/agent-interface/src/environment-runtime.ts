@@ -486,20 +486,28 @@ export interface AgentEnvironment {
    *
    * `filesystemId` names the files that are kept. Store it with the environment id, and pass it to
    * `wake`: a caller that restarted cannot tell otherwise whether they are the same. When you have
-   * one from an earlier `sleep`, keep that one.
+   * one from an earlier `sleep`, keep that one until `wake` returns another.
    */
   sleep?(options?: { signal?: AbortSignal }): Promise<{ filesystemId: string }>;
   /**
-   * Start the computer again with the same files, under the same environment id. Resolves once it
+   * Start the computer again with its files, under the same environment id. Resolves once it
    * takes a turn, and at once when it already runs. Rejects with the provider's own refusal, such
    * as no room for it or no money. After the provider's refusal it sleeps on. After an abort or a
    * timeout it may be starting: call `wake` or `sleep` again.
    *
+   * `files` is `same` when it has the files that `filesystemId` names. It is `restored` when the
+   * provider rebuilt the computer from a backup of this environment: files under the home directory
+   * came back as the backup has them, and others, such as installed system packages, may be missing.
+   * Tell the agent so before its next turn, and go on with the `filesystemId` returned here.
+   *
    * Rejects with an `EnvironmentProviderError` of code `conflict`, which is not retryable, when the
-   * files are not the ones `filesystemId` names, or the provider does not say which they are. Send
-   * it no turn then. The computer may run: `sleep` or `destroy` it.
+   * files are any others, or the provider does not say which they are. Send it no turn then. The
+   * computer may run: `sleep` or `destroy` it.
    */
-  wake?(options?: { signal?: AbortSignal; filesystemId?: string }): Promise<void>;
+  wake?(options?: { signal?: AbortSignal; filesystemId?: string }): Promise<{
+    files: "same" | "restored";
+    filesystemId: string;
+  }>;
   destroy?(options?: { signal?: AbortSignal }): Promise<void>;
 }
 

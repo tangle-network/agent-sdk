@@ -7,6 +7,8 @@ import { RETAINED_DEPLOYMENT_DOCUMENT } from "./retained-control-test-helpers.js
 const ID = "sandbox-1";
 const FILES = "11111111-1111-4111-8111-111111111111";
 const EMPTY_DISK = "22222222-2222-4222-8222-222222222222";
+const BACKUP = "33333333-3333-4333-8333-333333333333";
+const CAME_FROM: Record<string, string> = { [FILES]: "fresh", [EMPTY_DISK]: "unknown", [BACKUP]: "restored" };
 
 /** A Sandbox API that stops and resumes one sandbox, behind the real SDK over HTTP. */
 async function sandboxApi() {
@@ -28,7 +30,7 @@ async function sandboxApi() {
       // The platform names the files of a stopped sandbox as well.
       ...(state.files === undefined ? {} : {
         filesystemIncarnationId: state.files,
-        filesystemIncarnationProvenance: state.files === FILES ? "fresh" : "unknown", filesystemIncarnationReadiness: "ready",
+        filesystemIncarnationProvenance: CAME_FROM[state.files], filesystemIncarnationReadiness: "ready",
       }),
       ...(state.status !== "running" ? {} : {
         connection: { runtimeUrl: `${baseUrl}/v1/sandboxes/${ID}/runtime`, authToken: "fixture-runtime-token", edgeStatus: "ready" },
@@ -73,7 +75,7 @@ it("stops a sandbox and resumes it under the same id, also from another process"
   // A caller that restarted has a new handle.
   state.payerHasMoney = true;
   const found = await createTangleProvider({ client: client() }).get!(ID);
-  await found!.wake!(kept);
+  expect(await found!.wake!(kept)).toEqual({ files: "same", ...kept });
   expect(found!.id).toBe(environment!.id);
   // The first handle still holds the old status, and the sandbox runs: nothing is resumed twice.
   await environment!.wake!();
@@ -101,4 +103,19 @@ it("refuses a sandbox that comes back with an empty disk", async () => {
   // One that no longer names its files proves nothing.
   state.files = undefined;
   await expect(found!.wake!(kept)).rejects.toMatchObject(refusal);
+}, 30_000);
+
+it("says when a sandbox was rebuilt from its backup, also to a caller that restarted", async () => {
+  const { state, client } = await sandboxApi();
+  const environment = await createTangleProvider({ client: client() }).get!(ID);
+  const kept = await environment!.sleep!();
+  state.afterResume = BACKUP;
+  const rebuilt = { files: "restored", filesystemId: BACKUP };
+  expect(await environment!.wake!(kept)).toEqual(rebuilt);
+
+  // Its process ended before it could store the new name, so it asks with the old one again.
+  const found = await createTangleProvider({ client: client() }).get!(ID);
+  expect(await found!.wake!(kept)).toEqual(rebuilt);
+  expect(await found!.wake!({ filesystemId: BACKUP })).toEqual({ ...rebuilt, files: "same" });
+  expect(state.changes).toEqual(["stopped", "running"]);
 }, 30_000);
