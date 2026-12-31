@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, expectTypeOf, it } from "vitest";
 import {
   AgentRunCancellationAcknowledgementSchema,
   AgentRunCancellationRequestSchema,
@@ -10,6 +10,7 @@ import {
   sameAgentRunControlRef,
 } from "./runtime-control.js";
 import { interactionRequestDigest } from "./interaction-envelope.js";
+import type { StreamEvent } from "./stream-events.js";
 
 describe("durable run control", () => {
   it("validates provider-neutral coordinates needed after process restart", () => {
@@ -196,7 +197,14 @@ describe("runtime event envelope", () => {
         sourceEventId: "event-2",
         raw: { vendor: { agentType: "reviewer" } },
       },
-    ];
+      { type: "native.session.observed", provider: "claude-code", nativeSessionId: "native-1" },
+      { type: "usage", inputTokens: 12, outputTokens: 0, costUsd: 0.01, scope: "turn", estimated: false },
+      { type: "todo", items: [{ id: "todo-1", text: "Run the tests", status: "in_progress" }] },
+      { type: "compaction", phase: "completed", summary: "The tests pass." },
+      { type: "background", id: "job-1", kind: "shell", status: "running" },
+    ] satisfies StreamEvent[];
+    // A new event type without a sample above fails the type check.
+    expectTypeOf<Exclude<StreamEvent["type"], (typeof events)[number]["type"]>>().toBeNever();
     for (const event of events) {
       expect(CanonicalStreamEventSchema.parse(event)).toEqual(event);
     }
