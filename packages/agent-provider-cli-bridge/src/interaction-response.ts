@@ -6,6 +6,7 @@ import type {
   InteractionAcknowledgement,
   InteractionResponseCommand,
 } from "@tangle-network/agent-interface";
+import { EnvironmentProviderError } from "@tangle-network/agent-interface/environment-provider";
 import type { CliBridgeProviderOptions } from "./provider-options.js";
 import {
   MAX_CLI_BRIDGE_CONTROL_RESPONSE_BYTES,
@@ -147,7 +148,7 @@ export function cliBridgeInteractionResponder(
       );
     } catch (error) {
       operation?.signal?.throwIfAborted();
-      return transportFailure(exact, error);
+      return transportFailure(exact, error, !(error instanceof EnvironmentProviderError) || error.retryable);
     }
     operation?.signal?.throwIfAborted();
 

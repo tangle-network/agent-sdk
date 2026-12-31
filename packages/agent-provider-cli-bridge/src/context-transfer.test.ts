@@ -1,3 +1,5 @@
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { describe, expect, it } from "vitest";
 import {
   AgentEnvironmentCapabilitiesSchema,
@@ -333,6 +335,28 @@ describe("CLI Bridge portable context", () => {
       requestDigest: transfer.requestDigest,
       retryable: true,
     });
+  });
+
+  it("does not call a redirect retryable", async () => {
+    // It redirects to itself, so a client that follows gives up on the count, which it may retry.
+    const server = createServer((request, response) => { response.writeHead(307, { location: request.url }).end(); });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    try {
+      const provider = createCliBridgeProvider({
+        baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+        capabilities: defaultCliBridgeCapabilities("codex"),
+      });
+      const refused = {
+        status: "transport_failure",
+        message: expect.stringContaining("answered with a redirect"),
+        retryable: false,
+      };
+      await expect(provider.contextTransfer?.transfer(request())).resolves.toMatchObject(refused);
+      await expect(provider.contextTransfer?.lookup(request())).resolves.toMatchObject(refused);
+    } finally {
+      server.close();
+      server.closeAllConnections();
+    }
   });
 
   it("uses every accepted destination coordinate in the environment and turn", async () => {

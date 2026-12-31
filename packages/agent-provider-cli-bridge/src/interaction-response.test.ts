@@ -1,3 +1,5 @@
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import {
   canonicalCandidateDigest,
   interactionResponseCommandDigest,
@@ -341,6 +343,30 @@ describe("CLI Bridge interaction responses", () => {
       status: "transport_failure",
       retryable: true,
     });
+  });
+
+  it("does not call a redirect retryable", async () => {
+    // It redirects to itself, so a client that follows gives up on the count, which it may retry.
+    const server = createServer((request, response) => { response.writeHead(307, { location: request.url }).end(); });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    try {
+      const provider = createCliBridgeProvider({
+        baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+        capabilities: defaultCliBridgeCapabilities("pi"),
+      });
+      const environment = await provider.create({
+        idempotencyKey: environmentId,
+        profile: { name: "pi-agent", harness: "pi" },
+      });
+      await expect(environment.respondToInteraction?.(command())).resolves.toMatchObject({
+        status: "transport_failure",
+        message: expect.stringContaining("answered with a redirect"),
+        retryable: false,
+      });
+    } finally {
+      server.close();
+      server.closeAllConnections();
+    }
   });
 
   it("rejects an acknowledgement for another operation", async () => {
