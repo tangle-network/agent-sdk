@@ -476,6 +476,19 @@ export interface AgentEnvironment {
   /** Reconstruct the exact native coding-agent TUI named by a durable reference. */
   interactive?(ref: AgentInteractiveSessionRef): AgentInteractiveSession;
   refresh?(options?: { signal?: AbortSignal }): Promise<void>;
+  /**
+   * Stop the computer and keep its files and sessions, so that it costs no compute until `wake`.
+   * Resolves once it has stopped. A provider offers both operations or neither. While it sleeps,
+   * only `wake` and `destroy` are certain to leave its state clear: another request can fail or
+   * start it again.
+   */
+  sleep?(options?: { signal?: AbortSignal }): Promise<void>;
+  /**
+   * Start the computer again with the same files, under the same environment id. Resolves once it
+   * takes a turn, and at once when it already runs. Rejects with the provider's own refusal, such
+   * as no room for it or no money, and then it sleeps on.
+   */
+  wake?(options?: { signal?: AbortSignal }): Promise<void>;
   destroy?(options?: { signal?: AbortSignal }): Promise<void>;
 }
 

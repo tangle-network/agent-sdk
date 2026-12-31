@@ -727,6 +727,14 @@ const environment = await provider.exactProcess!.create({
 
 The adapter rejects ordinary sandboxes during create, recovery, and list operations.
 
+## Sleep and wake
+
+`environment.sleep()` stops the sandbox and keeps its files; `environment.wake()` resumes it under the same id and waits until it takes a turn.
+A stopped sandbox accrues no compute charge ([rate card](https://sandbox.tangle.tools/v1/pricing/sandboxes)).
+`wake` returns at once when the sandbox already runs, and rejects with the platform's own refusal when there is no room or no money for it; the sandbox then stays stopped.
+An environment has both operations or neither: they need a linked SDK with `stop` and `resume`, and an `ephemeral` provider has none.
+Agent Runtime uses them to let a worker wait for its payer's money.
+
 ## Disposable workspaces
 
 Set `ephemeral: true` in `createTangleProvider` for work whose sandbox state should be discarded after execution. The provider sends the existing Sandbox `ephemeral` create option for every managed-agent environment it creates. Omission preserves the existing storage behavior.
