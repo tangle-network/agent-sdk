@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { SandboxError, type Sandbox } from "sandbox-mcp-sdk";
@@ -8,6 +9,10 @@ const source = "@tangle-network/sandbox-mcp";
 const maxSpendUsd = z.number().positive().describe("Lifetime USD ceiling for this sandbox's compute and Tangle Router calls.");
 const sandboxId = z.string().min(1);
 const reference = { sandboxId, maxSpendUsd };
+/** An install or a test run often needs minutes. The API's own default is 30 seconds. */
+const defaultCommandSeconds = 300;
+/** The longest a command may be waited for: https://docs.tangle.tools/sandbox/limits#commands-and-code */
+const maxCommandSeconds = 600;
 const filePath = z.string().min(1).describe("File path inside the sandbox");
 
 function result(value: unknown, isError = false) {
@@ -68,10 +73,32 @@ export function createSandboxMcpServer(client: Pick<Sandbox, "create" | "get">) 
   server.registerTool("sandbox_exec", {
     title: "Run a shell command",
     annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
-    description: "Execute a shell command inside the capped sandbox.", inputSchema: { ...reference, command: z.string().min(1) },
-  }, async ({ sandboxId, maxSpendUsd, command }) => {
-    const execution = await (await capped(sandboxId, maxSpendUsd)).exec(command);
-    return result(execution, execution.exitCode !== 0);
+    description: `Run a shell command inside the capped sandbox and wait for its output. The command is stopped after timeoutSeconds: ${defaultCommandSeconds} unless you set it, ${maxCommandSeconds} at most. For a longer build or test run, or a server, set background: the answer comes at once and names a log file to look at later.`,
+    inputSchema: {
+      ...reference,
+      command: z.string().min(1),
+      timeoutSeconds: z.number().int().min(1).max(maxCommandSeconds).default(defaultCommandSeconds)
+        .describe("Seconds until the command is stopped. Has no effect with background."),
+      background: z.boolean().default(false)
+        .describe("Start the command without waiting and without a time limit. The sandbox bills while it runs, up to its cap."),
+    },
+  }, async ({ sandboxId, maxSpendUsd, command, timeoutSeconds, background }, { signal }) => {
+    const box = await capped(sandboxId, maxSpendUsd);
+    if (background) {
+      const log = `/tmp/command-${randomUUID()}.log`;
+      const quoted = `'${command.replaceAll("'", `'\\''`)}'`;
+      const { pid } = await box.process.spawn(`sh -c ${quoted} > ${log} 2>&1; echo "exit code $?" >> ${log}`);
+      return result({ pid, log, next: `Look at it with sandbox_exec: tail -n 40 ${log}. Its last line is "exit code N" once the command has ended.` });
+    }
+    try {
+      // A client that stops waiting also stops the command, so nothing keeps running unseen.
+      const execution = await box.exec(command, { timeoutMs: timeoutSeconds * 1000, signal });
+      return result(execution, execution.exitCode !== 0);
+    } catch (error) {
+      if (!(error instanceof SandboxError) || error.code !== "PROCESS_TIMEOUT") throw error;
+      const longer = timeoutSeconds < maxCommandSeconds ? `a larger timeoutSeconds (at most ${maxCommandSeconds}), or with ` : "";
+      return result(`The command was stopped after ${timeoutSeconds} seconds and its output was not kept. Files it already wrote are still there. Run it again with ${longer}background: true and look at its log later.`, true);
+    }
   });
   server.registerTool("sandbox_write", {
     title: "Write a file",

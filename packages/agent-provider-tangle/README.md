@@ -32,11 +32,13 @@ claude plugin install tangle-sandbox@tangle-network
 | Tool | What it does |
 | --- | --- |
 | `sandbox_create` | Creates a sandbox with a `maxSpendUsd` cap and a UUID `requestId`. Pass `agent` to include a coding agent. |
-| `sandbox_exec` | Runs a shell command. |
+| `sandbox_exec` | Runs a shell command and waits up to 5 minutes for it. Set `timeoutSeconds` for up to 10 minutes, or `background` for a longer build or a server. |
 | `sandbox_write` | Writes a UTF-8 text file. |
 | `sandbox_read` | Reads a UTF-8 text file. |
 | `sandbox_run_agent` | Sends a prompt to the coding agent chosen at creation. |
 | `sandbox_delete` | Deletes the sandbox permanently. |
+
+If your MCP client stops waiting before the command's own limit, the command stops too. Raise the client's tool time limit or use `background`.
 
 A typical task creates a sandbox, writes a file, runs it, reads the output and deletes the sandbox. Pass the returned `sandboxId` and the same `maxSpendUsd` on every later call. If creation times out, retry with the same `requestId` and arguments.
 
