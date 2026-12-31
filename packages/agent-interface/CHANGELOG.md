@@ -1,5 +1,11 @@
 # @tangle-network/agent-interface
 
+## 5.10.66
+
+### Patch Changes
+
+- 9ff995e: `docs/agent-profile.md` explains how to write an `AgentProfile`: a whole example, the field for each part of an agent, how to ask what a harness takes, and the three common mistakes. It ships with the package.
+
 ## 5.10.65
 
 ### Patch Changes

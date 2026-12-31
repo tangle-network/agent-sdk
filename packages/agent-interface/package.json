@@ -1,6 +1,6 @@
 {
   "name": "@tangle-network/agent-interface",
-  "version": "5.10.65",
+  "version": "5.10.66",
   "type": "module",
   "sideEffects": false,
   "license": "MIT",
@@ -149,6 +149,7 @@
   },
   "files": [
     "dist",
+    "docs/agent-profile.md",
     "fixtures/proxy-secret-wire-v1.json",
     "README.md",
     "LICENSE"
