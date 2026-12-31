@@ -8,6 +8,7 @@ import {
   BOX_TEMPLATE_NAME,
   BRIDGE_RUN_TAG,
   createBridgeSandboxProvider,
+  untilAborted,
   type BridgeSandbox,
   type BridgeSandboxProviderOptions,
   type BridgeSandboxVendor,
@@ -91,24 +92,39 @@ function e2bSandbox(sandbox: e2b.Sandbox, guard: Guard): BridgeSandbox {
     id: sandbox.sandboxId,
     async exec(command, options) {
       options?.signal?.throwIfAborted();
-      const handle = await guard(start(command, options?.env, options?.cwd), "transport");
-      let timer: NodeJS.Timeout | undefined;
-      let onAbort = (): void => undefined;
-      const stopped = new Promise<never>((_, reject) => {
-        if (options?.timeoutMs !== undefined) timer = setTimeout(() => reject(new EnvironmentProviderError("timeout", `exec exceeded ${options.timeoutMs} ms`, { provider: "e2b" })), options.timeoutMs);
-        onAbort = () => reject(new DOMException("exec aborted", "AbortError"));
-        options?.signal?.addEventListener("abort", onAbort, { once: true });
+      const deadline = new AbortController();
+      const signal = options?.signal ? AbortSignal.any([options.signal, deadline.signal]) : deadline.signal;
+      const timeoutMs = options?.timeoutMs;
+      const timer = timeoutMs === undefined ? undefined : setTimeout(() => {
+        deadline.abort(new EnvironmentProviderError("timeout", `exec exceeded ${timeoutMs} ms`, { provider: "e2b" }));
+      }, timeoutMs);
+      const started = Promise.resolve().then(() => {
+        signal.throwIfAborted();
+        return start(command, options?.env, options?.cwd);
       });
+      let handle: Awaited<typeof started> | undefined;
       try {
-        const { exitCode, stdout, stderr } = await Promise.race([handle.wait(), stopped]);
+        handle = await untilAborted(started, signal);
+        signal.throwIfAborted();
+        const completion = handle.wait().catch((error: unknown) => {
+          if (error instanceof e2b.CommandExitError) return error;
+          throw error;
+        });
+        const { exitCode, stdout, stderr } = await untilAborted(completion, signal);
         return { exitCode, stdout, stderr };
       } catch (error) {
-        if (error instanceof e2b.CommandExitError) return { exitCode: error.exitCode, stdout: error.stdout, stderr: error.stderr };
-        await handle.kill().catch(() => undefined);
+        if (handle) {
+          await handle.kill().catch(() => undefined);
+        } else if (signal.aborted) {
+          // Launch can still deliver a remote process after the caller has left.
+          void started.then((late) => late.kill()).catch(() => undefined);
+        }
+        if (signal.aborted && error === signal.reason && error !== deadline.signal.reason) {
+          throw new DOMException("exec aborted", "AbortError");
+        }
         return guard(Promise.reject(error), "transport");
       } finally {
         clearTimeout(timer);
-        options?.signal?.removeEventListener("abort", onAbort);
       }
     },
     async spawn(command, options) {
