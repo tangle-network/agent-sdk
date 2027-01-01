@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { SandboxError, type Sandbox } from "sandbox-mcp-sdk";
@@ -8,6 +9,12 @@ const source = "@tangle-network/sandbox-mcp";
 const maxSpendUsd = z.number().positive().describe("Lifetime USD ceiling for this sandbox's compute and Tangle Router calls.");
 const sandboxId = z.string().min(1);
 const reference = { sandboxId, maxSpendUsd };
+/** An install or a test run often needs minutes. The API's own default is 30 seconds. */
+const defaultCommandSeconds = 300;
+/** The longest a command may be waited for: https://docs.tangle.tools/sandbox/limits#commands-and-code */
+const maxCommandSeconds = 600;
+/** What the platform gives a sandbox like this one by itself. Set here so that the tool can say it. */
+const defaultIdleMinutes = 5;
 const filePath = z.string().min(1).describe("File path inside the sandbox");
 
 function result(value: unknown, isError = false) {
@@ -38,16 +45,19 @@ export function createSandboxMcpServer(client: Pick<Sandbox, "create" | "get">) 
   server.registerTool("sandbox_create", {
     title: "Create a capped sandbox",
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-    description: "Create one isolated sandbox. Retry the same request with the same requestId.",
+    description: `Create one isolated sandbox. Retry the same request with the same requestId. It bills while it runs. It stops after idleMinutes without work: ${defaultIdleMinutes} unless you set it. A running command counts as work, so it keeps the sandbox running and billing, up to maxSpendUsd. A stopped sandbox bills nothing for compute or storage, but this server cannot start it again: fetch your results before, and delete it when you are done.`,
     inputSchema: {
       requestId: z.string().uuid(),
       maxSpendUsd,
       agent: z.enum(["claude-code", "codex", "opencode", "pi"]).optional(),
+      idleMinutes: z.number().int().positive().default(defaultIdleMinutes)
+        .describe("Minutes without work until the sandbox stops. Allow for the time you or your user need between two calls."),
     },
-  }, async ({ requestId, maxSpendUsd, agent }) => {
+  }, async ({ requestId, maxSpendUsd, agent, idleMinutes }) => {
     const box = await client.create({
       idempotencyKey: requestId,
       maxSpendUsd,
+      idleTimeoutSeconds: idleMinutes * 60,
       ownerContext: "isolated",
       secrets: [],
       metadata: { createdBy: source },
@@ -68,10 +78,32 @@ export function createSandboxMcpServer(client: Pick<Sandbox, "create" | "get">) 
   server.registerTool("sandbox_exec", {
     title: "Run a shell command",
     annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
-    description: "Execute a shell command inside the capped sandbox.", inputSchema: { ...reference, command: z.string().min(1) },
-  }, async ({ sandboxId, maxSpendUsd, command }) => {
-    const execution = await (await capped(sandboxId, maxSpendUsd)).exec(command);
-    return result(execution, execution.exitCode !== 0);
+    description: `Run a shell command inside the capped sandbox and wait for its output. The command is stopped after timeoutSeconds: ${defaultCommandSeconds} unless you set it, ${maxCommandSeconds} at most. For a longer build or test run, or a server, set background: the answer comes at once and names a log file to look at later.`,
+    inputSchema: {
+      ...reference,
+      command: z.string().min(1),
+      timeoutSeconds: z.number().int().min(1).max(maxCommandSeconds).default(defaultCommandSeconds)
+        .describe("Seconds until the command is stopped. Has no effect with background."),
+      background: z.boolean().default(false)
+        .describe("Start the command without waiting and without a time limit. Do not end the command with &: it would be stopped at once. Until it ends, the sandbox does not stop for being idle and keeps billing, up to its cap. A server never ends by itself: delete the sandbox when you are done."),
+    },
+  }, async ({ sandboxId, maxSpendUsd, command, timeoutSeconds, background }, { signal }) => {
+    const box = await capped(sandboxId, maxSpendUsd);
+    if (background) {
+      const log = `/tmp/command-${randomUUID()}.log`;
+      const quoted = `'${command.replaceAll("'", `'\\''`)}'`;
+      const { pid } = await box.process.spawn(`sh -c ${quoted} > ${log} 2>&1; printf '\\nexit code %s\\n' "$?" >> ${log}`);
+      return result({ pid, log, next: `Look at it with sandbox_exec: tail -n 40 ${log}. Its last line is "exit code N" once the command has ended by itself.` });
+    }
+    try {
+      // A client that stops waiting also stops the command, so nothing keeps running unseen.
+      const execution = await box.exec(command, { timeoutMs: timeoutSeconds * 1000, signal });
+      return result(execution, execution.exitCode !== 0);
+    } catch (error) {
+      if (!(error instanceof SandboxError) || error.code !== "PROCESS_TIMEOUT") throw error;
+      const longer = timeoutSeconds < maxCommandSeconds ? `a larger timeoutSeconds (at most ${maxCommandSeconds}), or with ` : "";
+      return result(`The command was stopped after ${timeoutSeconds} seconds and its output was not kept. Files it already wrote are still there. Run it again with ${longer}background: true and look at its log later.`, true);
+    }
   });
   server.registerTool("sandbox_write", {
     title: "Write a file",
