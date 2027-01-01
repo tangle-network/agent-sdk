@@ -120,6 +120,7 @@ export async function sandboxInstanceAsEnvironment(
     outputSchema?: AgentOutputSchema;
     outputSchemaDigest?: string;
   },
+  existing?: { handle: AgentEnvironment; fields: string[] },
 ): Promise<AgentEnvironment> {
   const environmentId = boundedIdentifier(box.id, "Tangle environment id");
   boundedIdentifier(providerName, "Tangle provider name");
@@ -132,7 +133,7 @@ export async function sandboxInstanceAsEnvironment(
   const budget = await environmentModelSendBudget(box, operation?.signal);
   const support = sandboxCapabilitySupport(box, client, request?.resources);
   const deployment = request?.captureCapabilities === undefined
-    ? await readDeploymentCapabilitySupport(box, operation)
+    ? await readDeploymentCapabilitySupport(box, existing ? { ...operation, retryReadOnWake: true } : operation)
     : deploymentCapabilitySupport(request.captureCapabilities);
   const recordedProxySecrets = box.metadata?.[PROXY_SECRETS_METADATA_KEY];
   const persistedProxySecrets = recordedProxySecrets === undefined ? undefined : captureProxySecrets(recordedProxySecrets);
@@ -253,7 +254,7 @@ export async function sandboxInstanceAsEnvironment(
       ...(options.signal ? { signal: options.signal } : {}),
       ...(options.controlRef ? { runControlRef: options.controlRef } : {}),
     });
-  const environment: AgentEnvironment = {
+  const operations: AgentEnvironment = {
     id: environmentId,
     provider: providerName,
     get proxySecretReceipt() { return proxySecretReceiptFromSandbox(box); },
@@ -392,7 +393,16 @@ export async function sandboxInstanceAsEnvironment(
       : environmentSleep(box, client, request?.readyTimeoutMs ?? DEFAULT_TANGLE_READY_TIMEOUT_MS)),
     ...(support.destroy ? { destroy: environmentDestruction(box, request?.ephemeral === true) } : {}),
   };
-  bindTangleEvidenceEnvironment(environment, box);
+  const environment = existing?.handle ?? operations;
+  if (existing) {
+    // Keep the handle (and its evidence bindings) that the caller already owns.
+    for (const key of existing.fields) {
+      if (!Object.hasOwn(operations, key)) Reflect.deleteProperty(environment, key);
+    }
+    Object.defineProperties(environment, Object.getOwnPropertyDescriptors(operations));
+  } else {
+    bindTangleEvidenceEnvironment(environment, box);
+  }
   return environment;
 }
 

@@ -14,12 +14,13 @@ const CAME_FROM: Record<string, string> = { [FILES]: "fresh", [EMPTY_DISK]: "unk
 async function sandboxApi() {
   const state = {
     status: "running", payerHasMoney: true, stops: true, readsUntilStopped: 0, changes: [] as string[],
+    unavailableRoute: undefined as "backend" | "capabilities" | undefined,
     files: FILES as string | undefined,
     /** What the sandbox has after its next resume. */
     afterResume: FILES as string | undefined,
   };
   let baseUrl = "";
-  const server = createServer((request, response) => {
+  const server = createServer(async (request, response) => {
     const path = new URL(request.url!, "http://fixture").pathname;
     const answer = (status: number, body: unknown) => {
       response.writeHead(status, { "content-type": "application/json" });
@@ -38,7 +39,11 @@ async function sandboxApi() {
         connection: { runtimeUrl: `${baseUrl}/v1/sandboxes/${ID}/runtime`, authToken: "fixture-runtime-token", edgeStatus: "ready" },
       }),
     });
-    if (path === "/v1/backends") return answer(200, { backends: [], timestamp: new Date(0).toISOString() });
+    if (path === "/v1/backends") return answer(200, { backends: [{
+      type: "codex", name: "Codex", description: "HTTP fixture", callerCredentialOnly: false,
+      capabilities: { streaming: true, toolUse: true, reasoning: true, multimodal: false, imageInput: false,
+        contextWindow: 128_000, mcp: true, sessions: true, configurable: true, interactions: [] },
+    }], timestamp: new Date(0).toISOString() });
     if (path === `/v1/sandboxes/${ID}`) {
       const read = sandbox();
       if (state.status === "stopped" && state.readsUntilStopped > 0) state.readsUntilStopped -= 1;
@@ -55,7 +60,23 @@ async function sandboxApi() {
       state.changes.push(state.status);
       return answer(200, sandbox());
     }
+    if (state.unavailableRoute && path.endsWith(`/${state.unavailableRoute}`)) {
+      return answer(503, { error: { code: "UNAVAILABLE", message: "Discovery is unavailable" } });
+    }
+    if (path.endsWith("/backend") && state.status === "running") return answer(200, { type: "codex" });
     if (path.endsWith("/capabilities") && state.status === "running") return answer(200, RETAINED_DEPLOYMENT_DOCUMENT);
+    if (path.endsWith("/messages/turns") && request.method === "GET") {
+      response.writeHead(204);
+      return response.end();
+    }
+    if (path.endsWith("/agents/run/stream") && request.method === "POST" && state.status === "running") {
+      const chunks: Buffer[] = [];
+      for await (const chunk of request) chunks.push(Buffer.from(chunk));
+      const { sessionId, runControlRef } = JSON.parse(Buffer.concat(chunks).toString());
+      response.writeHead(200, { "content-type": "text/event-stream" });
+      const started = { sessionId, executionId: runControlRef.executionId, runControlRef };
+      return response.end(`event: execution.started\ndata: ${JSON.stringify(started)}\n\n`);
+    }
     return answer(404, { error: { code: "NOT_FOUND", message: "unknown route" } });
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -74,15 +95,30 @@ it("stops a sandbox and resumes it under the same id, also from another process"
   expect(state.status).toBe("stopped");
   expect(kept).toEqual({ filesystemId: FILES });
 
-  // The platform's refusal reaches the caller, and the sandbox sleeps on.
-  state.payerHasMoney = false;
-  await expect(environment!.wake!(kept)).rejects.toMatchObject({ status: 402 });
-  expect(state.status).toBe("stopped");
-
-  // A caller that restarted has a new handle.
-  state.payerHasMoney = true;
+  // A caller that restarted has a new handle. It cannot dispatch after a refused wake.
   const found = await createTangleProvider({ client: client() }).get!(ID);
+  expect(found!.dispatch).toBeUndefined();
+  state.payerHasMoney = false;
+  await expect(found!.wake!(kept)).rejects.toMatchObject({ status: 402 });
+  expect(state.status).toBe("stopped");
+  expect(found!.dispatch).toBeUndefined();
+
+  // Resume succeeds, but live discovery fails. The same handle can retry without another resume.
+  state.payerHasMoney = true;
+  for (const route of ["backend", "capabilities"] as const) {
+    state.unavailableRoute = route;
+    await expect(found!.wake!(kept)).rejects.toMatchObject({ status: 503 });
+    expect(state.status).toBe("running");
+    expect(found!.dispatch).toBeUndefined();
+  }
+  state.unavailableRoute = undefined;
   expect(await found!.wake!(kept)).toEqual({ files: "same", ...kept });
+  expect(found!.capabilities?.streaming.detach).toBe(true);
+  expect(found!.capabilities?.profile.systemPrompt).toEqual({ replace: true, append: false });
+  const turn = await found!.dispatch!({ prompt: "Continue the work", sessionId: "retained-session", turnId: "after-wake" });
+  expect(turn.id).toBe("retained-session");
+  expect(turn.controlRef).toBeDefined();
+  expect(found!.session!(turn.id, { controlRef: turn.controlRef! }).id).toBe(turn.id);
   expect(found!.id).toBe(environment!.id);
   // The first handle still holds the old status, and the sandbox runs: nothing is resumed twice.
   await environment!.wake!(kept);
