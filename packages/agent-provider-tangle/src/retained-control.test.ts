@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { AgentTurnResultSchema } from "@tangle-network/agent-interface/environment-provider";
 import { runSessionReplayConformance } from "@tangle-network/agent-provider-testkit";
 import {
   reconnectRetainedRun,
@@ -8,6 +9,7 @@ import { Sandbox } from "@tangle-network/sandbox";
 import type { SandboxEvent } from "@tangle-network/sandbox";
 import {
   agentRunCancellationRequestDigest,
+  agentStructuredOutputResultSchema,
   canonicalCandidateDigest,
   InteractionKind,
   type AgentExactRunControlRef,
@@ -101,6 +103,7 @@ describe("Tangle retained control", () => {
     const schema = { type: "object" as const, properties: { answer: { type: "integer" } } };
     const digest = canonicalCandidateDigest(schema);
     const value = { answer: 42 };
+    let carried: object = { value };
     const deployment = { ...RETAINED_DEPLOYMENT_DOCUMENT, structuredOutput: { jsonSchema: ["claude-code"] } };
     let backend = "claude-code";
     let returnedDigest = digest;
@@ -128,7 +131,7 @@ describe("Tangle retained control", () => {
             },
             async *streamPrompt(_message, input) {
               exactReplay = input;
-              const content = { type: "structured_output", data: { schemaDigest: returnedDigest, value } };
+              const content = { type: "structured_output", data: { schemaDigest: returnedDigest, ...carried } };
               const data = wrapped ? { properties: {
                 sessionId: input?.sessionId,
                 ...(foreignRun ? { runId: "foreign-run" } : {}),
@@ -165,6 +168,15 @@ describe("Tangle retained control", () => {
         data: expect.objectContaining({ runId: controlRef.runId, executionId: controlRef.executionId, sessionId: controlRef.sessionId }),
       })]);
     }
+    const long = { rows: Array.from({ length: 2_000 }, (_, index) => index) };
+    carried = { value_json: JSON.stringify(long) };
+    const [event] = await collect(session.events());
+    const received = AgentTurnResultSchema.parse({ text: "", success: true, events: [event] }).events![0]!
+      .normalized as { event: { data: unknown } };
+    expect(agentStructuredOutputResultSchema.parse(received.event.data)).toEqual({ schemaDigest: digest, value: long });
+    carried = { value, value_json: JSON.stringify(long) };
+    await expect(collect(session.events())).rejects.toThrow();
+    carried = { value };
     returnedDigest = canonicalCandidateDigest({ type: "object" });
     await expect(collect(session.events())).rejects.toThrow(/differs from the retained outputSchema digest/);
     returnedDigest = digest;
