@@ -79,7 +79,7 @@ import {
 import { dispatchEnvironmentRun } from "./tangle-environment-dispatch.js";
 import { sandboxSessionAsAgentSession } from "./tangle-environment-session.js";
 import { tangleInteractionResponder } from "./tangle-interaction-response.js";
-import { DEFAULT_TANGLE_READY_TIMEOUT_MS } from "./tangle-readiness.js";
+import { DEFAULT_TANGLE_READY_TIMEOUT_MS, failedAsleep } from "./tangle-readiness.js";
 import { createExecutionUsageLog } from "./tangle-usage-log.js";
 import { createStepUsageFold } from "./tangle-step-usage.js";
 import { observeTangleEnvironment } from "./tangle-observation.js";
@@ -131,7 +131,8 @@ export async function sandboxInstanceAsEnvironment(
     }
     assertBoundedJson(box.metadata, "Tangle environment metadata");
   }
-  const budget = await environmentModelSendBudget(box, operation?.signal);
+  const asleep = box.status === "stopped" || failedAsleep(box);
+  const budget = failedAsleep(box) ? {} : await environmentModelSendBudget(box, operation?.signal);
   const support = sandboxCapabilitySupport(box, client, request?.resources);
   const deployment = request?.captureCapabilities === undefined
     ? await readDeploymentCapabilitySupport(box, operation)
@@ -147,7 +148,7 @@ export async function sandboxInstanceAsEnvironment(
     Object.hasOwn(recordedCredentials, "cliAuth");
   // A sleeping sandbox cannot answer, and it has to be read to be woken. No turn starts through such a read.
   if (!deployment.cliAuthReferences &&
-      (request?.requireCliAuthReferences || (recordedNativeReference && box.status !== "stopped"))) {
+      (request?.requireCliAuthReferences || (recordedNativeReference && !asleep))) {
     throw new Error(UNPROVEN_CLI_AUTH);
   }
   const persistedNative = recordedNativeReference

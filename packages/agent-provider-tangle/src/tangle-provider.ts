@@ -52,6 +52,7 @@ import { verifyWorkspaceCheckpointDigests } from "./tangle-checkpoint-verify.js"
 import {
   awaitSandboxRunning,
   DEFAULT_TANGLE_READY_TIMEOUT_MS,
+  failedAsleep,
   resumeSandbox,
   servedSandbox,
 } from "./tangle-readiness.js";
@@ -623,6 +624,14 @@ export function createTangleProvider(
             const box = await awaitWithSignal(servedSandbox(options.client, id, operation?.signal, operation?.retry), operation?.signal);
             operation?.signal?.throwIfAborted();
             if (!box || boundedIdentifier(box.id, "Tangle environment id") !== id) return null;
+            if (failedAsleep(box)) {
+              // It proves nothing and takes no turn. It is returned to report `failed`, and to be woken or destroyed.
+              return await sandboxInstanceAsEnvironment(box, providerName, options.client,
+                await selectedEnvironmentCapabilities(undefined),
+                operation?.signal ? { signal: operation.signal } : undefined,
+                { readyTimeoutMs, ...(options.ephemeral ? { ephemeral: true } : {}),
+                  ...(options.requireNativeSessionCapture ? { requireNativeSessionCapture: true } : {}) });
+            }
             const outputSchemaDigest = retainedOutputSchemaDigest(box.metadata?.[AUTHORED_OUTPUT_METADATA_KEY]);
             // The new live container must prove capture, output support and any retained budget.
             if (options.requireNativeSessionCapture || outputSchemaDigest !== undefined ||

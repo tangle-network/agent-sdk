@@ -13,9 +13,10 @@ const CAME_FROM: Record<string, string> = { [FILES]: "fresh", [EMPTY_DISK]: "unk
 /** A Sandbox API that stops and resumes one sandbox and takes turns, behind the real SDK over HTTP. */
 async function sandboxApi() {
   const state = {
-    status: "running", payerHasMoney: true, stops: true, readsUntilStopped: 0, changes: [] as string[],
+    status: "running", payerHasMoney: true, stops: true, starts: true, readsUntilStopped: 0, changes: [] as string[],
     metadata: {} as Record<string, unknown>, turns: [] as Record<string, unknown>[],
     files: FILES as string | undefined,
+    suspendedAt: undefined as string | undefined,
     /** What the sandbox has after its next resume. */
     afterResume: FILES as string | undefined,
   };
@@ -27,7 +28,7 @@ async function sandboxApi() {
       response.end(JSON.stringify(body));
     };
     const sandbox = () => ({
-      id: ID, status: state.status, createdAt: new Date(0).toISOString(), metadata: state.metadata,
+      id: ID, status: state.status, createdAt: new Date(0).toISOString(), metadata: state.metadata, suspendedAt: state.suspendedAt,
       // The platform reports an accepted stop as `stopped`, and its phase says whether it is done.
       ...(state.status !== "stopped" ? {} : { lifecycleState: state.readsUntilStopped > 0 ? "suspending" : "suspended" }),
       // The platform names the files of a stopped sandbox as well.
@@ -51,7 +52,13 @@ async function sandboxApi() {
         return answer(402, { error: { code: "INSUFFICIENT_BALANCE", message: "The balance is too low to start this sandbox" } });
       }
       if (!resumes && !state.stops) return answer(200, sandbox());
+      if (resumes && !state.starts) {
+        state.status = "failed";
+        state.changes.push(state.status);
+        return answer(500, { error: { code: "OPERATION_FAILED", message: "The host could not start the sandbox" } });
+      }
       state.status = resumes ? "running" : "stopped";
+      state.suspendedAt = resumes ? undefined : new Date(1).toISOString();
       if (resumes) state.files = state.afterResume;
       state.changes.push(state.status);
       return answer(200, sandbox());
@@ -199,4 +206,44 @@ it("starts no turn on a subscription through an environment that was read while 
     for await (const _event of asleep!.stream({ prompt: "go on" })) { /* none */ }
   })()).rejects.toThrow(/does not prove native credential/);
   expect(state.turns).toEqual([]);
+}, 30_000);
+
+it.each([
+  ["any sandbox", false, {}],
+  ["one that must prove native capture", true, {}],
+  ["one on a subscription", false, { modelCredentials: { cliAuth: { account: "research", secretEnv: "RESEARCH", format: "token" } } }],
+])("keeps the files of %s whose start failed within reach", async (_which, requireNativeSessionCapture, metadata) => {
+  const { state, client } = await sandboxApi();
+  state.metadata = metadata;
+  const kept = await (await createTangleProvider({ client: client() }).get!(ID))!.sleep!();
+  state.starts = false;
+  // A caller that restarted, before and after the host failed to start it.
+  const provider = createTangleProvider({ client: client(), requireNativeSessionCapture });
+  const first = await createTangleProvider({ client: client() }).get!(ID);
+  await expect(first!.wake!(kept)).rejects.toMatchObject({ status: 500 });
+  expect(state.status).toBe("failed");
+
+  const failed = await provider.get!(ID);
+  expect(await failed!.status()).toBe("failed");
+  expect(failed!.dispatch).toBeUndefined();
+  const asked = state.changes.length;
+  await expect(failed!.wake!(kept)).rejects.toMatchObject({ status: 500 });
+  expect(state.changes.length).toBeGreaterThan(asked);
+
+  state.starts = true;
+  expect(await failed!.wake!(kept)).toEqual({ files: "same", ...kept });
+  const awake = await createTangleProvider({ client: client() }).get!(ID);
+  expect((await awake!.dispatch!({ prompt: "go on", turnId: "worker:1" })).metadata).toMatchObject({ dispatched: true });
+}, 60_000);
+
+it("does not find a sandbox that failed without a stop, or that was deleted", async () => {
+  const { state, client } = await sandboxApi();
+  const provider = createTangleProvider({ client: client() });
+  // Runtime replaces it: it never started, or it failed while it ran.
+  state.status = "failed";
+  expect(await provider.get!(ID)).toBe(null);
+
+  state.status = "deleted";
+  state.suspendedAt = new Date(1).toISOString();
+  expect(await provider.get!(ID)).toBe(null);
 }, 30_000);
