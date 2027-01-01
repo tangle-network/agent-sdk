@@ -27,9 +27,9 @@ this workspace supplies the shared boundary.
 | [`@tangle-network/agent-provider-cli-bridge`](packages/agent-provider-cli-bridge) | Adapter for a CLI bridge OpenAI-compatible HTTP endpoint. |
 | [`@tangle-network/agent-provider-computesdk`](packages/agent-provider-computesdk) | CLI Bridge in the box image on any computesdk backing provider. |
 | [`@tangle-network/agent-provider-e2b`](packages/agent-provider-e2b) | E2B sandboxes running CLI Bridge from the box template. |
-| [`@tangle-network/agent-provider-daytona`](packages/agent-provider-daytona) | Daytona sandboxes running CLI Bridge from the box snapshot. |
+| [`@tangle-network/agent-provider-daytona`](packages/agent-provider-daytona) | Daytona sandboxes running CLI Bridge from the box image. |
 
-Keep your E2B template or Daytona snapshot with the adapters above. If you're
+Keep your E2B template or Daytona image with the adapters above. If you're
 moving an existing app to Tangle, the [E2B migration guide](https://tangle.tools/compare/e2b/?utm_source=gh-switch-e2b&utm_medium=readme&utm_campaign=switch-1216)
 and [Daytona migration guide](https://tangle.tools/compare/daytona/?utm_source=gh-switch-daytona&utm_medium=readme&utm_campaign=switch-1216)
 show the TypeScript changes to create a sandbox, run a command and delete it.

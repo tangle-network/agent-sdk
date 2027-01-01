@@ -59,8 +59,12 @@ function daytonaVendor(config: Pick<DaytonaProviderOptions, "apiKey" | "target" 
         const name = checkpointSnapshotName(options?.name);
         await vendorCall("snapshot", async () => {
           const source = await daytona().get(sandboxId);
-          const image = await source.captureImage({ name });
-          await daytona().images.get(image.id, { wait: "ready" });
+          const captured = await source.captureImage({ name });
+          // Without a budget this wait ends after one hold, whatever state the image reached.
+          const image = await daytona().images.get(captured.id, { wait: "ready", timeoutSeconds: READY_TIMEOUT_SECONDS });
+          if (image.status !== "ready") {
+            throw new EnvironmentProviderError("provision_failed", `daytona snapshot: image ${name} is ${image.status}${image.error === undefined ? "" : `: ${image.error}`}`, { provider: "daytona" });
+          }
         });
         return { id: name };
       },
