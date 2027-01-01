@@ -44,10 +44,11 @@
     "check-types": "tsc --noEmit",
     "clean": "rm -rf dist",
     "prepublishOnly": "pnpm run build",
-    "test:live": "vitest run tests"
+    "test": "vitest run tests",
+    "test:live": "vitest run tests/live-conformance.integration.test.ts"
   },
   "dependencies": {
-    "@daytonaio/sdk": ">=0.226.1 <1.0.0",
+    "@daytona/sdk": "^2.24.0",
     "@tangle-network/agent-core": "^1.0.5",
     "@tangle-network/agent-interface": "^5.10.49",
     "@tangle-network/agent-provider-cli-bridge": "^2.0.33"
