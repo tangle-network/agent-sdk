@@ -75,6 +75,36 @@ actualBridge("testkit conformance on a Claude Code native session", () => {
     }
   }, 45_000);
 
+  it("resumes a graph node's session from the new environment of its next visit", async () => {
+    const bridge = await startActualBridge("claude", LOCAL_BRIDGE);
+    try {
+      const provider = createCliBridgeProvider({ baseUrl: bridge.baseUrl, defaultModel: MODEL });
+      await provider.capabilities();
+      const sessionId = "graph-resumed-node";
+      for (const visit of ["draft", "revise"]) {
+        // Agent Runtime gives each visit an environment of its own and labels it with its key.
+        const environment = await provider.create({
+          idempotencyKey: `runtime:${visit}`,
+          metadata: { retainedIdempotencyKey: `runtime:${visit}` },
+          profile: { name: "writer", harness: "claude-code" },
+          workspace: { cwd: { base: "host", path: bridge.projectDir } },
+        });
+        const { controlRef } = await environment.dispatch!({
+          sessionId,
+          prompt: `evidence-case:${visit}`,
+          turnId: `${visit}-turn`,
+          executionId: `${visit}-run`,
+        });
+        const result = await environment.session!(sessionId, { controlRef: controlRef! }).result();
+        expect(result.success, bridge.logs()).toBe(true);
+        expect(result.sessionId).toBe(sessionId);
+        await environment.destroy!();
+      }
+    } finally {
+      await bridge.stop();
+    }
+  }, 45_000);
+
   // The suite is the testkit's own: a detached turn keeps one durable control reference, a
   // competing run cannot read it, every event has a stable id, and both the same client and a
   // provider rebuilt from nothing replay the same events after a cursor.
