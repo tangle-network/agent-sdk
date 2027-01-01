@@ -10,11 +10,17 @@ const EMPTY_DISK = "22222222-2222-4222-8222-222222222222";
 const BACKUP = "33333333-3333-4333-8333-333333333333";
 const CAME_FROM: Record<string, string> = { [FILES]: "fresh", [EMPTY_DISK]: "unknown", [BACKUP]: "restored" };
 
+const CONTAINER = {
+  hostId: "fixture-host", containerId: "a".repeat(64), imageId: `sha256:${"b".repeat(64)}`,
+  bundleRevision: "c".repeat(40), bundleChecksum: `sha256:${"d".repeat(64)}`,
+};
+
 /** A Sandbox API that stops and resumes one sandbox and takes turns, behind the real SDK over HTTP. */
 async function sandboxApi() {
   const state = {
     status: "running", payerHasMoney: true, stops: true, starts: true, readsUntilStopped: 0, changes: [] as string[],
     metadata: {} as Record<string, unknown>, turns: [] as Record<string, unknown>[],
+    unavailableRoute: undefined as "backend" | "capabilities" | undefined,
     files: FILES as string | undefined,
     suspendedAt: undefined as string | undefined,
     /** What the sandbox has after its next resume. */
@@ -38,9 +44,14 @@ async function sandboxApi() {
       }),
       ...(state.status !== "running" ? {} : {
         connection: { runtimeUrl: `${baseUrl}/v1/sandboxes/${ID}/runtime`, authToken: "fixture-runtime-token", edgeStatus: "ready" },
+        captureProof: CONTAINER,
       }),
     });
-    if (path === "/v1/backends") return answer(200, { backends: [], timestamp: new Date(0).toISOString() });
+    if (path === "/v1/backends") return answer(200, { backends: [{
+      type: "codex", name: "Codex", description: "HTTP fixture", callerCredentialOnly: false,
+      capabilities: { streaming: true, toolUse: true, reasoning: true, multimodal: false, imageInput: false,
+        contextWindow: 128_000, mcp: true, sessions: true, configurable: true, interactions: [] },
+    }], timestamp: new Date(0).toISOString() });
     if (path === `/v1/sandboxes/${ID}`) {
       const read = sandbox();
       if (state.status === "stopped" && state.readsUntilStopped > 0) state.readsUntilStopped -= 1;
@@ -64,16 +75,23 @@ async function sandboxApi() {
       return answer(200, sandbox());
     }
     if (state.status !== "running") return answer(503, { error: { code: "SANDBOX_STOPPED", message: "The sandbox is stopped" } });
-    if (path.endsWith("/capabilities")) return answer(200, { ...RETAINED_DEPLOYMENT_DOCUMENT, cliAuthReferences: true });
-    if (path.endsWith("/runtime/backend")) return answer(200, { type: "claude-code", status: "running" });
+    if (state.unavailableRoute && path.endsWith(`/${state.unavailableRoute}`)) {
+      return answer(503, { error: { code: "UNAVAILABLE", message: "Discovery is unavailable" } });
+    }
+    const backend = state.metadata.modelCredentials === undefined ? "codex" : "claude-code";
+    if (path.endsWith("/backend")) return answer(200, { type: backend });
+    if (path.endsWith("/capabilities")) return answer(200, {
+      ...RETAINED_DEPLOYMENT_DOCUMENT, cliAuthReferences: true,
+      nativeSessionCaptureVersion: 2, nativeSessionCaptureHarnesses: [backend],
+    });
     // No earlier turn has this id.
     if (path.endsWith("/messages/turns")) return response.writeHead(204).end();
     if (path.endsWith("/agents/run/stream")) {
       let body = "";
       for await (const chunk of request) body += chunk;
-      const { sessionId, runControlRef, ...turn } = JSON.parse(body) as Record<string, unknown>;
+      const { sessionId, runControlRef, ...turn } = JSON.parse(body);
       state.turns.push(turn);
-      const started = { executionId: request.headers["x-execution-id"], sessionId, runControlRef };
+      const started = { sessionId, executionId: runControlRef.executionId, runControlRef };
       response.writeHead(200, { "content-type": "text/event-stream" });
       return response.end(`event: execution.started\ndata: ${JSON.stringify(started)}\n\n`);
     }
@@ -95,15 +113,30 @@ it("stops a sandbox and resumes it under the same id, also from another process"
   expect(state.status).toBe("stopped");
   expect(kept).toEqual({ filesystemId: FILES });
 
-  // The platform's refusal reaches the caller, and the sandbox sleeps on.
-  state.payerHasMoney = false;
-  await expect(environment!.wake!(kept)).rejects.toMatchObject({ status: 402 });
-  expect(state.status).toBe("stopped");
-
-  // A caller that restarted has a new handle.
-  state.payerHasMoney = true;
+  // A caller that restarted has a new handle. It cannot dispatch after a refused wake.
   const found = await createTangleProvider({ client: client() }).get!(ID);
+  expect(found!.dispatch).toBeUndefined();
+  state.payerHasMoney = false;
+  await expect(found!.wake!(kept)).rejects.toMatchObject({ status: 402 });
+  expect(state.status).toBe("stopped");
+  expect(found!.dispatch).toBeUndefined();
+
+  // Resume succeeds, but live discovery fails. The same handle can retry without another resume.
+  state.payerHasMoney = true;
+  for (const route of ["backend", "capabilities"] as const) {
+    state.unavailableRoute = route;
+    await expect(found!.wake!(kept)).rejects.toMatchObject({ status: 503 });
+    expect(state.status).toBe("running");
+    expect(found!.dispatch).toBeUndefined();
+  }
+  state.unavailableRoute = undefined;
   expect(await found!.wake!(kept)).toEqual({ files: "same", ...kept });
+  expect(found!.capabilities?.streaming.detach).toBe(true);
+  expect(found!.capabilities?.profile.systemPrompt).toEqual({ replace: true, append: false });
+  const turn = await found!.dispatch!({ prompt: "Continue the work", sessionId: "retained-session", turnId: "after-wake" });
+  expect(turn.id).toBe("retained-session");
+  expect(turn.controlRef).toBeDefined();
+  expect(found!.session!(turn.id, { controlRef: turn.controlRef! }).id).toBe(turn.id);
   expect(found!.id).toBe(environment!.id);
   // The first handle still holds the old status, and the sandbox runs: nothing is resumed twice.
   await environment!.wake!(kept);
@@ -194,18 +227,20 @@ it.each([
   expect(state.changes).toEqual(["stopped", "running"]);
 }, 30_000);
 
-it("starts no turn on a subscription through an environment that was read while it slept", async () => {
+it("starts no turn on a subscription before the sandbox has proven that it takes the credential", async () => {
   const { state, client } = await sandboxApi();
   state.metadata = { modelCredentials: { cliAuth: { account: "research", secretEnv: "RESEARCH", format: "token" } } };
   const provider = createTangleProvider({ client: client() });
   const kept = await (await provider.get!(ID))!.sleep!();
-  const asleep = await provider.get!(ID);
-  await asleep!.wake!(kept);
-  expect(asleep!.dispatch).toBeUndefined();
+  const found = await provider.get!(ID);
+  expect(found!.dispatch).toBeUndefined();
   await expect((async () => {
-    for await (const _event of asleep!.stream({ prompt: "go on" })) { /* none */ }
+    for await (const _event of found!.stream({ prompt: "go on" })) { /* none */ }
   })()).rejects.toThrow(/does not prove native credential/);
   expect(state.turns).toEqual([]);
+
+  await found!.wake!(kept);
+  expect((await found!.dispatch!({ prompt: "go on", turnId: "worker:1" })).metadata).toMatchObject({ dispatched: true });
 }, 30_000);
 
 it.each([
@@ -232,8 +267,8 @@ it.each([
 
   state.starts = true;
   expect(await failed!.wake!(kept)).toEqual({ files: "same", ...kept });
-  const awake = await createTangleProvider({ client: client() }).get!(ID);
-  expect((await awake!.dispatch!({ prompt: "go on", turnId: "worker:1" })).metadata).toMatchObject({ dispatched: true });
+  expect(await failed!.status()).toBe("running");
+  expect((await failed!.dispatch!({ prompt: "go on", turnId: "worker:1" })).metadata).toMatchObject({ dispatched: true });
 }, 60_000);
 
 it("does not find a sandbox that failed without a stop, or that was deleted", async () => {

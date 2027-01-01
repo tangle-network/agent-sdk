@@ -745,7 +745,7 @@ End the turn before `sleep`. A sleeping environment reports the status `stopped`
 
 When the host cannot start the sandbox, its status can become `failed` with the files still there. `provider.get(id)` then returns an environment that reports `failed` and takes no turn: call `wake` to try again, or `destroy` to give the files up. For a sandbox that failed without having been stopped, `get` returns `null`, as for a deleted one.
 
-After `wake`, read the environment again with `provider.get(id)` and send the turn to that one. What a sandbox can do is measured when it is read, and a sleeping one cannot answer: an environment read then has no `dispatch` and no `session`, also after its `wake`.
+What a sandbox can do is measured when it is read, and a sleeping one cannot answer: an environment read then has no `dispatch` and no `session`. Its `wake` measures again and adds them. Code for any provider reads the environment again with `provider.get(id)` after a `wake`.
 
 With any other files, or when the platform does not name them, `wake` rejects with an `EnvironmentProviderError` of code `conflict`. It is not retryable, and the sandbox may run, so `sleep` or `destroy` it.
 

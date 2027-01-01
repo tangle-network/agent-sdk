@@ -1,5 +1,19 @@
 # @tangle-network/agent-provider-daytona
 
+## 0.9.0
+
+### Minor Changes
+
+- 2586f53: Move to Daytona v2 (`@daytona/sdk` 2.x). Daytona shuts down v0 containers from January 7, 2027.
+  
+  Breaking: the `apiUrl` option is removed (set `DAYTONA_V2_API_URL`), Node 22.15 or later is required, the box image must exist on v2, v0 sandbox IDs do not carry over, and v2 caps `lifetimeMs` at 24 hours unless your organization allows more. Checkpoints are now filesystem images.
+
+### Patch Changes
+
+- Updated dependencies [a5d6b1b]
+- Updated dependencies [1c3cb80]
+  - @tangle-network/agent-interface@5.10.68
+
 ## 0.8.0
 
 ### Minor Changes
