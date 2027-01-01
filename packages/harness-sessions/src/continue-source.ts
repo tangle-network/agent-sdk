@@ -1,6 +1,8 @@
 import { lstat } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { resolve } from 'node:path'
+import { join, resolve } from 'node:path'
+import { openCodeSessionFromFile, opencodeSessionsInStore } from './formats/opencode.js'
+import { isNativeStoreDatabase } from './native-store.js'
 import { continueTargets } from './continue-types.js'
 import { readerFor } from './registry.js'
 import type { HarnessSession, SessionRef } from './schema.js'
@@ -22,9 +24,22 @@ export async function continueSource(source?: string | HarnessSession): Promise<
   let refs: SessionRef[]
   if (info) {
     if (!info.isFile()) throw new Error('The source must be a regular native session file')
+    if (path.endsWith('.json') && !await isNativeStoreDatabase(path)) {
+      const session = await openCodeSessionFromFile(path)
+      if (session) return session
+    }
     refs = await refsForFile(path, null, null)
   } else {
     if (!/^[\w-][\w.:-]*$/u.test(source)) throw new Error('The source file does not exist')
+    // A named XDG store is authoritative for this caller's OpenCode session IDs.
+    if (source.startsWith('ses_') && process.env.XDG_DATA_HOME) {
+      const database = join(resolve(process.env.XDG_DATA_HOME), 'opencode', 'opencode.db')
+      const selected = await opencodeSessionsInStore(database, null, { nativeSessionId: source }).catch((error: unknown) => {
+        if (isMissing(error)) return []
+        throw error
+      })
+      if (selected.length === 1) return readerFor('opencode').read(selected[0])
+    }
     const matches = await Promise.all(continueTargets.map(harness =>
       readerFor(harness).locate(homedir(), { nativeSessionId: source })))
     refs = matches.flat().filter(ref => ref.nativeSessionId === source)

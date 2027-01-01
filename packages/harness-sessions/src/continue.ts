@@ -7,6 +7,7 @@ import { continueTargets, type ContinuedSession, type ContinuePreview, type Cont
 import { historyCounts, selectHistory } from './continue-history.js'
 import { prepareReceipt } from './continue-receipt.js'
 import { writeClaudeHistory } from './continue-claude.js'
+import { openCodeModel, writeOpenCodeHistory } from './continue-opencode.js'
 import { writeCodexHistory } from './continue-codex.js'
 
 async function profilePartCount(file?: string): Promise<number> {
@@ -24,7 +25,7 @@ export function continueSession(options: ContinueSessionOptions): Promise<Contin
 export async function continueSession(options: ContinueSessionOptions): Promise<ContinuePreview | ContinuedSession> {
   const { harness } = options.on
   if (!continueTargets.includes(harness)) throw new Error('Choose one of ' + continueTargets.join(', '))
-  if (harness !== 'codex' && harness !== 'claude-code') throw new Error('This target has no import plan yet. Run harness-sessions continue <session> --on codex --dry-run')
+  if (harness !== 'codex' && harness !== 'claude-code' && harness !== 'opencode') throw new Error('This target has no import plan yet. Run harness-sessions continue <session> --on codex --dry-run')
   const session = await continueSource(options.source)
   const end = options.from === undefined ? session.messages.length - 1 : session.messages.findIndex(message => message.id === options.from)
   if (end < 0) throw new Error(options.from === undefined ? 'Source has no messages' : 'Selected source message was not found')
@@ -40,8 +41,9 @@ export async function continueSession(options: ContinueSessionOptions): Promise<
     session.children.filter(child => child.toolCallId && callIds.has(child.toolCallId)).length
   const home = resolve(options.on.home ?? homedir())
   const cwd = resolve(options.on.cwd ?? session.cwd ?? process.cwd())
-  const model = options.on.model
+  const model = options.on.model ?? (harness === 'opencode' ? 'zai-coding-plan/glm-5.3' : undefined)
   if (model !== undefined && (!model.trim() || model.startsWith('-') || model.includes('\0'))) throw new Error('Invalid destination model')
+  if (harness === 'opencode') openCodeModel(model!)
   const acceptedBy = options.acceptedBy ?? null
   if (acceptedBy !== null && acceptedBy !== 'user' && acceptedBy !== 'policy') throw new Error('Unknown acceptance source')
   const sourcePartial = session.integrity.truncated || session.integrity.unparsedRecords > 0 || session.integrity.gaps.length > 0
@@ -61,8 +63,8 @@ export async function continueSession(options: ContinueSessionOptions): Promise<
   if (options.on.profile || options.goal) throw new Error('Native goal and profile materialization is unavailable. Review the dry run first')
   const workspace = await realpath(cwd)
   if (!(await stat(workspace)).isDirectory()) throw new Error('Destination workspace must be an existing directory')
-  const envKey = harness === 'claude-code' ? 'CLAUDE_CONFIG_DIR' : 'CODEX_HOME'
-  const defaultDir = join(home, harness === 'claude-code' ? '.claude' : '.codex')
+  const [envKey, defaultDir] = harness === 'opencode' ? ['XDG_DATA_HOME', join(home, '.local', 'share')] :
+    harness === 'claude-code' ? ['CLAUDE_CONFIG_DIR', join(home, '.claude')] : ['CODEX_HOME', join(home, '.codex')]
   const configDir = resolve(options.on.home === undefined ? process.env[envKey] ?? defaultDir : defaultDir)
   const acceptedAt = new Date().toISOString()
   const prepare = (sessionId: string) => prepareReceipt(session, messages, history, decisions, { harness, cwd: workspace, configDir, sessionId, model },
@@ -70,12 +72,27 @@ export async function continueSession(options: ContinueSessionOptions): Promise<
   let transfer: ContinuedSession['receipt']['transfer']
   let sessionId: string
   let command: string[]
+  const env: Record<string, string> = {}
+  if (home !== homedir()) env.HOME = home
+  if (configDir !== defaultDir || home !== homedir()) env[envKey] = configDir
   if (harness === 'claude-code') {
     sessionId = randomUUID()
     const admit = prepare(sessionId)
     await writeClaudeHistory(configDir, workspace, sessionId, history, model)
     transfer = admit()
     command = ['claude', '--resume', sessionId]
+  } else if (harness === 'opencode') {
+    sessionId = 'ses_' + randomUUID().replaceAll('-', '')
+    env.HOME = home
+    env.XDG_DATA_HOME = configDir
+    for (const [key, fallback] of Object.entries({ XDG_CONFIG_HOME: '.config', XDG_STATE_HOME: '.local/state', XDG_CACHE_HOME: '.cache' })) {
+      env[key] = options.on.home === undefined && process.env[key] ? resolve(process.env[key]!) : join(home, fallback)
+    }
+    if (options.on.home === undefined && process.env.OPENCODE_RUNTIME_ID) env.OPENCODE_RUNTIME_ID = process.env.OPENCODE_RUNTIME_ID
+    const admit = prepare(sessionId)
+    await writeOpenCodeHistory(env, workspace, sessionId, history, model!)
+    transfer = admit()
+    command = ['opencode', '--session', sessionId]
   } else {
     const written = await writeCodexHistory(home, configDir, workspace, history, model, prepare)
     sessionId = written.sessionId
@@ -83,11 +100,9 @@ export async function continueSession(options: ContinueSessionOptions): Promise<
     command = ['codex', 'resume', sessionId]
   }
   if (model) command.push('--model', model)
-  const env: string[] = []
-  if (home !== homedir()) env.push('HOME=' + home)
-  if (configDir !== defaultDir || home !== homedir()) env.push(envKey + '=' + configDir)
   const resume = ['sh', '-c', 'cd "$1" && shift && exec "$@"', 'continue', workspace, 'env',
+    ...(options.on.home && harness === 'opencode' && process.env.OPENCODE_RUNTIME_ID ? ['-u', 'OPENCODE_RUNTIME_ID'] : []),
     ...(options.on.home && home === homedir() && process.env[envKey] ? ['-u', envKey] : []),
-    ...env, ...command]
+    ...Object.entries(env).map(([key, value]) => key + '=' + value), ...command]
   return { harness, sessionId, resume, receipt: { transfer, counts, acceptedBy } }
 }

@@ -66,6 +66,7 @@ export function selectHistory(messages: SessionMessage[], calls: SessionToolCall
   const resultIds = new Set(messages.flatMap(message => message.parts.flatMap(part =>
     message.role === 'tool' && part.type === 'tool-result' ? [part.toolCallId] : [])))
   const pairs = new Map(calls.filter(c => resultIds.has(c.id)).map(c => [c.id, nativePair(c)]))
+  if (harness === 'opencode') counts.messages.reason += ' Result messages are folded into their native tool part.'
   const active = new Set<string>()
   const history: HistoryMessage[] = []
   const decisions: PortableContextMessagePlan[] = []
@@ -92,7 +93,7 @@ export function selectHistory(messages: SessionMessage[], calls: SessionToolCall
           selected = pair.call
         } else if (!isCall && message.role === 'tool' && pair && active.delete(part.toolCallId)) {
           selected = pair.result
-          if (resultChanged) changed = true
+          if (resultChanged || harness === 'opencode') changed = true
         }
         reason = 'Incomplete, private or unrepresentable tool data stays in the source.'
         account(kind, !selected ? 'leftOut' : !isCall && resultChanged ? 'changed' : 'whole', !selected ? reason : undefined)

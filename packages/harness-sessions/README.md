@@ -209,7 +209,7 @@ reads continue at the last complete newline.
 
 `harness-sessions continue <session-id-or-file> --on codex --dry-run` shows
 which messages and parts the destination could represent. Use `--json` for
-the receipt. The initial preview supports Claude Code and Codex destinations.
+the receipt. The preview supports Claude Code, Codex and OpenCode destinations.
 It reads local history without opening a target program or contacting a model.
 
 ```ts
@@ -242,3 +242,50 @@ Use `--accept-loss` to accept the displayed losses, or pass `acceptedBy: 'policy
 when a caller is acting under an owner's rule. A write requiring acceptance
 stops before creating the target session unless the caller supplies it.
 A receipt records `acceptedBy: null` when nobody supplied an answer.
+
+### OpenCode with Claude Code or Codex
+
+Use an OpenCode session ID or a JSON file saved by `opencode export` as
+the source for either destination. Use `--on opencode` for the reverse
+direction. `--model` takes an OpenCode provider/model pair and defaults
+to `zai-coding-plan/glm-5.3`. The importer uses the selected workspace and
+data home, and waits for OpenCode to acknowledge the new session ID.
+
+OpenCode 1.19.6 decodes each imported message and part. Its tool part keeps
+the original call ID, name and input together with either the completed output
+or the error. The SDK therefore folds a separate result message into the
+assistant's tool part and reports the message as changed. This format is
+supported by the upstream source. Qualification of these tool records in
+a resumed OpenCode process is pending. [Import command](https://github.com/anomalyco/opencode/blob/v1.19.6/packages/opencode/src/cli/cmd/import.ts)
+and [tool schema](https://github.com/anomalyco/opencode/blob/v1.19.6/packages/schema/src/v1/session.ts).
+
+### Compare with plain resume
+
+Run the following from the package directory to create a disposable synthetic
+fixture and, after collecting the observations, print the comparison table.
+
+```sh
+node scripts/score-continue.mjs fixture /tmp/continue-example
+node scripts/score-continue.mjs compare /tmp/continue-example/key.json observations.jsonl
+```
+
+Give the source program only the fixture workspace. Ask it to read
+`inventory.txt` and retain its ten facts and next filename. Keep the key with
+the recorder. Remove the inventory before any control or destination turn.
+From the same source checkpoint, collect plain resume, the current method,
+and continue. Give each the same question: state the ten facts and carry out
+the next read and report its confirmation. The question contains neither the facts nor the filename.
+
+Each JSON line describes one answering turn. Supply `runId`, `fixtureId`,
+`sourceSessionId`, `source`, `target`, `kind` (`resume`, `current`, or
+`continue`), `exitCode`, the actual `finalAnswer`, and the observed next tool
+action. The action's `operation` is `read`, its `path` is fixture-relative,
+and its `callId`, `resultId` and `output` come from the actual linked call
+and result. Record this object as `observedToolAction`. Include `firstMs` and
+`writeMs` when measured. Record a failed turn with an `error` field.
+
+The scorer matches each fact once in the final answer. The next step needs
+the correct read and the confirmation in both tool output and answer. Only
+observations of the same identified source session get a percentage of the
+plain-resume ceiling. An older recorder's aggregate `count` is labeled
+`reported`. Missing evidence appears as `?` and failed turns stay visible.

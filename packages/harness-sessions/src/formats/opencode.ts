@@ -253,11 +253,26 @@ function foldSession(db: DatabaseSync, ref: SessionRef, builder: SessionBuilder)
 /** Read one bounded JSON session produced by `opencode export`. The capture
  * owner supplies its expected native identity and enumerates the whole family. */
 export function readOpenCodeSessionExport(text: string, options: { nativeSessionId: string; label?: string }): HarnessSession {
-  return foldSessionExport(text, options, 'full').build()
+  return foldSessionExport(text, parse(text), options, 'full').build()
 }
 
-function foldSessionExport(text: string, options: { nativeSessionId: string; label?: string }, mode: BuildMode): SessionBuilder {
+async function readExportText(path: string, signal?: AbortSignal): Promise<string> {
+  const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+  try {
+    const bytes = await readHeldSessionFile(handle, BOUND_HARNESS_SESSION_READ_LIMITS.maxFileBytes, signal)
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)
+  } finally { await handle.close() }
+}
+
+/** An unbound export identifies its own session; the reader checks every message and part against it. */
+export async function openCodeSessionFromFile(path: string): Promise<HarnessSession | undefined> {
+  const text = await readExportText(path)
   const value = parse(text)
+  if (!isRecord(value?.info) || typeof value.info.id !== 'string' || !Array.isArray(value.messages)) return
+  return foldSessionExport(text, value, { nativeSessionId: value.info.id, label: path }, 'full').build()
+}
+
+function foldSessionExport(text: string, value: Record<string, unknown> | null, options: { nativeSessionId: string; label?: string }, mode: BuildMode): SessionBuilder {
   const info = value?.info
   if (!isRecord(info) || !Array.isArray(value?.messages) || !isRecord(info.time))
     throw new Error('Invalid OpenCode session export')
@@ -366,14 +381,10 @@ export function createFold(ref: SessionRef, mode: BuildMode, stats: SourceStats)
 async function fold(ref: SessionRef, mode: BuildMode, options: ReadOptions): Promise<SessionBuilder> {
   options.signal?.throwIfAborted()
   if (ref.format === EXPORT_FORMAT) {
-    const handle = await open(ref.path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
-    try {
-      const bytes = await readHeldSessionFile(handle, BOUND_HARNESS_SESSION_READ_LIMITS.maxFileBytes, options.signal)
-      const builder = foldSessionExport(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes),
-        { nativeSessionId: ref.nativeSessionId, label: ref.path }, mode)
-      if (ref.truncated) builder.markTruncated(`${ref.path}: the export copy was cut short`)
-      return builder
-    } finally { await handle.close() }
+    const text = await readExportText(ref.path, options.signal)
+    const builder = foldSessionExport(text, parse(text), { nativeSessionId: ref.nativeSessionId, label: ref.path }, mode)
+    if (ref.truncated) builder.markTruncated(`${ref.path}: the export copy was cut short`)
+    return builder
   }
   const builder = new SessionBuilder(HARNESS, FORMAT, EVIDENCE[FORMAT].servedModel, mode, ref.nativeSessionId, ref.parentNativeSessionId)
   await withSqlite(ref.path, (db) => foldSession(db, ref, builder))
