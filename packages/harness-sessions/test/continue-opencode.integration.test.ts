@@ -31,6 +31,7 @@ test.runIf(installed || process.env.REQUIRE_OPENCODE_INTEGRATION === '1')('rolls
     }
     await writeFile(source, record('user', 'Save the copper sample.') + '\n')
     const preview = await continueSession({ ...options, dryRun: true })
+    expect(preview.receipt.destination).toMatchObject({ provider: 'zai-coding-plan', model: 'zai-coding-plan/glm-5.3' })
     await cli(['db', 'SELECT 1'])
     const db = new DatabaseSync((await cli(['db', 'path'])).stdout.trim())
     try {
@@ -45,7 +46,48 @@ test.runIf(installed || process.env.REQUIRE_OPENCODE_INTEGRATION === '1')('rolls
       const { stdout } = await cli(['export', written.sessionId])
       const exported = JSON.parse(stdout)
       expect(exported.info.id).toBe(written.sessionId)
+      expect(exported.info.model).toMatchObject({ providerID: preview.receipt.destination.provider, id: 'glm-5.3' })
       expect(exported.messages[0].parts[0].text).toBe('Save the copper sample.')
     } finally { db.close() }
+  } finally { await rm(root, { recursive: true, force: true }) }
+}, 120_000)
+
+test.runIf(installed || process.env.REQUIRE_OPENCODE_INTEGRATION === '1')('exports the selected rows of a mixed transcript', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'continue-selection-'))
+  try {
+    const id = randomUUID()
+    const source = join(root, id + '.jsonl')
+    const rows: string[] = []
+    function add(role: string, content: unknown) {
+      rows.push(JSON.stringify({ type: role, uuid: randomUUID(), sessionId: id, cwd: root,
+        timestamp: '2025-04-03T02:01:00.000Z', message: { role, content } }))
+    }
+    const samples = [
+      'SAMPLE_CLIENT_SECRET = made-up', '"sampleSessionToken": "made-up"',
+      'sample_secret_access_key: made-up', 'Address in prose: https://sample:made-up@example.invalid/path',
+      'Sample xoxb-made-up', 'Sample npm_made_up', 'Sample AIzaMadeUp', 'Sample eyJtYWRl.dXA.example',
+    ]
+    const selected = ['Compare the copper and tin samples.', 'The blue sample is ready.']
+    add('user', selected[0])
+    for (const sample of samples) add('user', sample)
+    add('assistant', [{ type: 'tool_use', id: 'sample-call', name: 'read', input: { nested: { sampleToken: 'made-up' } } }])
+    add('user', [{ type: 'tool_result', tool_use_id: 'sample-call', content: 'Sample output' }])
+    add('user', selected[1])
+    await writeFile(source, rows.join('\n') + '\n')
+
+    const options = { source, on: { harness: 'opencode' as const, model: 'sample/local', cwd: root, home: root } }
+    const preview = await continueSession({ ...options, dryRun: true })
+    expect(preview.receipt.destination).toMatchObject({ provider: 'sample', model: 'sample/local' })
+    expect(preview.receipt.planned.messages).toMatchObject({ whole: 2, leftOut: samples.length + 2 })
+    expect(preview.receipt.requiresAcceptance).toBe(true)
+    const written = await continueSession({ ...options, acceptedBy: 'user' })
+    expect(written.receipt.counts).toEqual(preview.receipt.planned)
+    const { stdout } = await execute('opencode', ['export', written.sessionId], {
+      cwd: root, env: { PATH: process.env.PATH, HOME: root, XDG_DATA_HOME: join(root, '.local/share'),
+        OPENCODE_DISABLE_AUTOUPDATE: '1' }, timeout: 30_000,
+    })
+    const result = JSON.parse(stdout)
+    expect(result.info.model).toMatchObject({ providerID: 'sample', id: 'local' })
+    expect(result.messages.flatMap((message: { parts: { text: string }[] }) => message.parts.map(part => part.text))).toEqual(selected)
   } finally { await rm(root, { recursive: true, force: true }) }
 }, 120_000)

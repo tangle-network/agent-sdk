@@ -37,13 +37,21 @@ function account(count: ContinueCount, outcome: 'whole' | 'changed' | 'leftOut',
   if (reason && !count.reason.includes(reason)) count.reason += ' ' + reason
 }
 
-// Auth files and tool transport metadata are never inputs to this projection.
+const keySuffix = /(?:secret|token|secret[_-]?access[_-]?key)$/i
+const assignment = /(?:password|api[_-]?key|authorization|secret|token|secret[_-]?access[_-]?key)\s*["']?\s*[:=]\s*\S/i
+const address = /\/\/[^/\s:@?#]*:[^/\s@?#]+@/
+const keyPrefix = /\b(?:xoxb-|npm_|AIza|eyJ)/
+
+function privateText(text: string): boolean {
+  return looksLikeCredential(text) || assignment.test(text) || address.test(text) || keyPrefix.test(text)
+}
+
 function privateContent(value: unknown): boolean {
-  if (typeof value === 'string') return looksLikeCredential(value) ||
-    /(?:password|api[_-]?key|access[_-]?token|refresh[_-]?token|authorization)\s*["']?\s*[:=]\s*\S/i.test(value)
+  if (typeof value === 'string') return privateText(value)
   if (Array.isArray(value)) return value.some(privateContent)
   return !!value && typeof value === 'object' && Object.entries(value).some(([key, child]) =>
-    /^(?:authorization|cookie|password|api[_-]?key|access[_-]?token|refresh[_-]?token|signature|thinking|encrypted_content)$/i.test(key) || privateContent(child))
+    /^(?:authorization|cookie|password|api[_-]?key|signature|thinking|encrypted_content)$/i.test(key) ||
+    keySuffix.test(key) || privateText(key) || privateContent(child))
 }
 
 function nativePair(call: SessionToolCall): { call: HistoryPart; result: HistoryPart; changed: boolean } | null {

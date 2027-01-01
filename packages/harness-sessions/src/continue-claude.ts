@@ -34,5 +34,5 @@ export function planClaudeHistory(
   }
   rows.push({ type: 'last-prompt', lastPrompt, leafUuid: parentUuid, sessionId })
   const content = rows.map(row => JSON.stringify(row)).join('\n') + '\n'
-  return () => publishSessionFile(join(directory, sessionId + '.jsonl'), content)
+  return (signal: AbortSignal) => publishSessionFile(join(directory, sessionId + '.jsonl'), content, signal)
 }

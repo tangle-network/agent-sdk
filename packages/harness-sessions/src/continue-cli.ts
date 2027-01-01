@@ -23,6 +23,10 @@ export async function continueCommand(args: string[]) {
   const receipt = result.receipt
   const counts = 'planned' in receipt ? receipt.planned : receipt.counts
   process.stdout.write(('planned' in receipt ? 'Dry run for ' : 'Created session for ') + harness + '\n')
+  if ('destination' in receipt && receipt.destination.provider) {
+    process.stdout.write('Destination provider: ' + receipt.destination.provider + '\nDestination model: ' + receipt.destination.model + '\n')
+  }
+  if ('planned' in receipt) process.stdout.write('The filter checks common key formats; check before you continue.\n')
   if (receipt.method === 'interactive-first-message') {
     process.stdout.write('Kimi scans one staged session in an isolated home. Its first message points to the selected history in a readable attachment.\n')
     if ('historyFile' in receipt) process.stdout.write('History file: ' + receipt.historyFile + '\n')

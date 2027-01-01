@@ -39,7 +39,7 @@ export interface ContinuePreview {
     acceptedBy: 'user' | 'policy' | null
     requiresAcceptance: boolean
     sourcePartial: boolean
-    destination: { harness: ContinueHarness; model?: string; cwd: string; home: string }
+    destination: { harness: ContinueHarness; model?: string; provider?: string; cwd: string; home: string }
     sourceSessionId: string
     from: string
     operation: 'continue' | 'fork'

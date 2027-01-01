@@ -241,13 +241,14 @@ tool format. The command prints the resume command after the receipt.
 Programmatic callers can launch the returned argv directly. The caller owns
 the source session and can end it once the new session has answered.
 
+The filter checks common key formats; check before you continue.
 If a preview reports `requiresAcceptance`, inspect its counts before writing.
 Use `--accept-loss` to accept the displayed losses, or pass `acceptedBy: 'policy'`
 when a caller is acting under an owner's rule. A write requiring acceptance
 stops before creating the target session unless the caller supplies it.
 A receipt records `acceptedBy: null` when nobody supplied an answer.
 
-With Codex and OpenCode on PATH, `pnpm --filter @tangle-network/harness-sessions test:continue-native`
+Build the workspace and put Codex and OpenCode on PATH. Then `pnpm --filter @tangle-network/harness-sessions test:continue-native`
 exercises long transcripts, reopening a published Codex thread and retrying failed
 native writes in fresh destination homes. This integration command requires both programs.
 
@@ -296,7 +297,8 @@ and [selection rules](src/continue-history.ts).
 Use an OpenCode session ID or a JSON file saved by `opencode export` as
 the source for either destination. Use `--on opencode` for the reverse
 direction. `--model` takes an OpenCode provider/model pair and defaults
-to `zai-coding-plan/glm-5.3`. OpenCode imports into a temporary database in the selected workspace context.
+to `zai-coding-plan/glm-5.3`. The preview shows the selected provider and model.
+OpenCode imports into a temporary database in the selected workspace context.
 After it acknowledges the session, the SDK copies its project, session, messages
 and parts into the destination database in one SQLite transaction.
 

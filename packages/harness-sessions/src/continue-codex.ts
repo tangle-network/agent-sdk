@@ -1,8 +1,8 @@
-import { isAbsolute, join, relative, sep } from 'node:path'
+import { basename, isAbsolute, join, relative, sep } from 'node:path'
 import { tmpdir } from 'node:os'
 import { isDeepStrictEqual } from 'node:util'
 import { publishSessionFile } from './continue-file.js'
-import { glob, mkdtemp, readFile, realpath, rm } from 'node:fs/promises'
+import { glob, lstat, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import type { HistoryMessage } from './continue-history.js'
@@ -32,15 +32,32 @@ export function codexHistoryItems(history: HistoryMessage[]) {
   return items
 }
 
+async function readSettings(directory: string, signal: AbortSignal) {
+  const config = join(directory, 'config.toml')
+  const entry = await lstat(config).catch(error => {
+    if (error.code === 'ENOENT') return undefined
+    throw error
+  })
+  if (!entry) return undefined
+  const path = await realpath(config)
+  if (basename(path).toLowerCase() === 'auth.json' || !(await stat(path)).isFile()) {
+    throw new Error('Codex needs a regular configuration file')
+  }
+  return readFile(path, { signal })
+}
+
 /** The server can create a thread before it identifies it to the caller. Keep even
  * that state in a disposable home, then publish only its acknowledged rollout. */
-export function planCodexHistory(configDir: string, cwd: string, history: HistoryMessage[], model?: string) {
+export async function planCodexHistory(configDir: string, cwd: string, history: HistoryMessage[], signal: AbortSignal, model?: string) {
   const items = codexHistoryItems(history)
+  const settings = await readSettings(configDir, signal)
   return async () => {
     const home = await mkdtemp(join(tmpdir(), 'codex-import-'))
     let rollout: { sessionId: string; path: string; content: Buffer }
     try {
-      const { sessionId, path } = await inject(home, cwd, items, model)
+      if (settings !== undefined) await writeFile(join(home, 'config.toml'), settings, { flag: 'wx', mode: 0o600, signal })
+      signal.throwIfAborted()
+      const { sessionId, path } = await inject(home, cwd, items, signal, model)
       const store = await realpath(join(home, 'sessions'))
       const paths: string[] = []
       if (path) paths.push(relative(store, await realpath(path)))
@@ -58,15 +75,15 @@ export function planCodexHistory(configDir: string, cwd: string, history: Histor
       if (index !== items.length) throw new Error('Codex did not persist the complete native history')
       rollout = { sessionId, path: paths[0], content }
     } finally { await rm(home, { recursive: true, force: true }) }
-    await publishSessionFile(join(configDir, 'sessions', rollout.path), rollout.content)
+    await publishSessionFile(join(configDir, 'sessions', rollout.path), rollout.content, signal)
     return rollout.sessionId
   }
 }
 
-async function inject(home: string, cwd: string, items: object[], model?: string) {
+async function inject(home: string, cwd: string, items: object[], signal: AbortSignal, model?: string) {
   const env = { HOME: home, CODEX_HOME: home, PATH: process.env.PATH }
   const child = spawn('codex', ['app-server', '--listen', 'stdio://'], {
-    cwd, env, stdio: ['pipe', 'pipe', 'ignore'],
+    cwd, env, signal, killSignal: 'SIGKILL', stdio: ['pipe', 'pipe', 'ignore'],
   })
   const finished = new Promise<void>(resolve => child.once('close', () => resolve()))
   let failure: Error | undefined
@@ -103,7 +120,7 @@ async function inject(home: string, cwd: string, items: object[], model?: string
   try {
     await rpc('initialize', { clientInfo: { name: 'harness-sessions', version: '1' } })
     send({ method: 'initialized', params: {} })
-    const { thread } = await rpc('thread/start', { cwd, model, approvalPolicy: 'never', sandbox: 'read-only', ephemeral: false })
+    const { thread } = await rpc('thread/start', { cwd, model, ephemeral: false })
     if (!thread || typeof thread !== 'object' || !('id' in thread) || typeof thread.id !== 'string' ||
       !/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(thread.id)) throw new Error('Codex did not identify the new thread')
     for (let start = 0; start < items.length; start += 64) {

@@ -38,7 +38,7 @@ function grokUpdates(history: HistoryMessage[], sessionId: string) {
 export function planGrokHistory(home: string, configDir: string, cwd: string, sessionId: string,
   history: HistoryMessage[], model?: string) {
   const updates = grokUpdates(history, sessionId)
-  return () => writeGrokHistory(home, configDir, cwd, sessionId, updates, model)
+  return (signal: AbortSignal) => writeGrokHistory(home, configDir, cwd, sessionId, updates, signal, model)
 }
 
 async function sessionDirectories(configDir: string, sessionId: string) {
@@ -57,11 +57,11 @@ async function sessionDirectories(configDir: string, sessionId: string) {
 }
 
 async function writeGrokHistory(home: string, configDir: string, cwd: string, sessionId: string,
-  updates: ReturnType<typeof grokUpdates>, model?: string) {
+  updates: ReturnType<typeof grokUpdates>, signal: AbortSignal, model?: string) {
   if ((await sessionDirectories(configDir, sessionId)).length) throw new Error('Grok session already exists')
   let attempted = false
   let complete = false
-  const child = spawn('grok', ['agent', 'stdio'], { cwd, stdio: ['pipe', 'pipe', 'ignore'],
+  const child = spawn('grok', ['agent', 'stdio'], { cwd, signal, killSignal: 'SIGKILL', stdio: ['pipe', 'pipe', 'ignore'],
     env: { PATH: process.env.PATH, HOME: home, GROK_HOME: configDir, GROK_DISABLE_AUTOUPDATER: '1' } })
   const closed = new Promise<void>(resolve => child.once('close', () => resolve()))
   let failure: Error | undefined
@@ -113,6 +113,7 @@ async function writeGrokHistory(home: string, configDir: string, cwd: string, se
         throw new Error('Grok import readback differs for session ' + sessionId)
       }
     }
+    signal.throwIfAborted()
     complete = true
   } finally {
     reader.close()
@@ -121,8 +122,9 @@ async function writeGrokHistory(home: string, configDir: string, cwd: string, se
     const timeout = setTimeout(() => child.kill('SIGKILL'), 2000)
     try { await closed } finally { clearTimeout(timeout) }
     // Import can persist a partial directory before replying; stop the writer first.
-    if (attempted && !complete) {
+    if (attempted && (!complete || signal.aborted)) {
       for (const path of await sessionDirectories(configDir, sessionId)) await rm(path, { recursive: true, force: true })
     }
+    signal.throwIfAborted()
   }
 }

@@ -5,9 +5,10 @@ import { readFile, realpath, stat } from 'node:fs/promises'
 import { continueSource } from './continue-source.js'
 import { continueTargets, type ContinuedSession, type ContinuePreview, type ContinueSessionOptions } from './continue-types.js'
 import { historyCounts, selectHistory } from './continue-history.js'
+import { withInterrupt } from './continue-interrupt.js'
 import { prepareReceipt } from './continue-receipt.js'
 import { planClaudeHistory } from './continue-claude.js'
-import { planOpenCodeHistory } from './continue-opencode.js'
+import { openCodeModel, planOpenCodeHistory } from './continue-opencode.js'
 import { planCodexHistory } from './continue-codex.js'
 import { planPiHistory } from './continue-pi.js'
 import { kimiContinueHome, kimiHomeEnvironment, planKimiHistory } from './continue-kimi.js'
@@ -34,10 +35,15 @@ async function profilePartCount(file?: string): Promise<number> {
 export function continueSession(options: ContinueSessionOptions & { dryRun: true }): Promise<ContinuePreview>
 export function continueSession(options: ContinueSessionOptions & { dryRun?: false }): Promise<ContinuedSession>
 export function continueSession(options: ContinueSessionOptions): Promise<ContinuePreview | ContinuedSession>
-export async function continueSession(options: ContinueSessionOptions): Promise<ContinuePreview | ContinuedSession> {
+export function continueSession(options: ContinueSessionOptions): Promise<ContinuePreview | ContinuedSession> {
+  return withInterrupt(signal => continueWithSignal(options, signal))
+}
+
+async function continueWithSignal(options: ContinueSessionOptions, signal: AbortSignal): Promise<ContinuePreview | ContinuedSession> {
   const { harness } = options.on
   if (!continueTargets.includes(harness)) throw new Error('Choose one of ' + continueTargets.join(', '))
   const session = await continueSource(options.source)
+  signal.throwIfAborted()
   const end = options.from === undefined ? session.messages.length - 1 : session.messages.findIndex(message => message.id === options.from)
   if (end < 0) throw new Error(options.from === undefined ? 'Source has no messages' : 'Selected source message was not found')
   const messages = session.messages.slice(0, end + 1)
@@ -87,13 +93,13 @@ export async function continueSession(options: ContinueSessionOptions): Promise<
   if (harness === 'claude-code') {
     const create = planClaudeHistory(configDir, workspace, id, history, model)
     write = async () => {
-      await create()
+      await create(signal)
       return { sessionId: id, command: ['claude', '--resume', id] }
     }
   } else if (harness === 'grok') {
     const create = planGrokHistory(home, configDir, workspace, id, history, model)
     write = async () => {
-      await create()
+      await create(signal)
       return { sessionId: id, command: ['grok', '--resume', id] }
     }
   } else if (harness === 'kimi-code') {
@@ -102,14 +108,14 @@ export async function continueSession(options: ContinueSessionOptions): Promise<
     Object.assign(env, kimiHomeEnvironment(privateHome))
     admissionStore = env.KIMI_CODE_HOME
     const create = planKimiHistory(privateHome, workspace, id, history)
-    write = async () => ({ sessionId, historyFile: await create(), command: ['kimi', '--session', sessionId] })
+    write = async () => ({ sessionId, historyFile: await create(signal), command: ['kimi', '--session', sessionId] })
   } else if (harness === 'pi') {
     const safePath = '--' + workspace.replace(/^[/\\]/u, '').replace(/[/\\:]/gu, '-') + '--'
     const override = options.on.home === undefined && process.env.PI_CODING_AGENT_SESSION_DIR
     const directory = override ? resolve(workspace, override) : join(configDir, 'sessions', safePath)
     planStore = admissionStore = directory
     const create = planPiHistory(directory, workspace, id, history)
-    write = async () => ({ sessionId: id, command: ['pi', '--session', await create(), '--session-dir', directory] })
+    write = async () => ({ sessionId: id, command: ['pi', '--session', await create(signal), '--session-dir', directory] })
   } else if (harness === 'opencode') {
     const sessionId = 'ses_' + id.replaceAll('-', '')
     env.HOME = home
@@ -123,11 +129,11 @@ export async function continueSession(options: ContinueSessionOptions): Promise<
     planStore = admissionStore = JSON.stringify([configDir, env.OPENCODE_DB ?? null, env.OPENCODE_RUNTIME_ID ?? null])
     const create = planOpenCodeHistory(env, workspace, sessionId, history, model!)
     write = async () => {
-      await create()
+      await create(signal)
       return { sessionId, command: ['opencode', '--session', sessionId] }
     }
   } else {
-    const create = planCodexHistory(configDir, workspace, history, model)
+    const create = await planCodexHistory(configDir, workspace, history, signal, model)
     write = async () => {
       const sessionId = await create()
       return { sessionId, command: ['codex', 'resume', sessionId] }
@@ -136,9 +142,11 @@ export async function continueSession(options: ContinueSessionOptions): Promise<
 
   const receipt = prepareReceipt(session, messages[end].id, history, decisions, counts,
     { harness, cwd: workspace, planStore, admissionStore, model }, !!options.fork, sourcePartial, acceptedBy)
+  signal.throwIfAborted()
   if (options.dryRun) return { harness, sessionId: null, resume: [], receipt: {
     status: 'dry-run', ...importDetails, acceptedBy, requiresAcceptance, sourcePartial, operation: options.fork ? 'fork' : 'continue',
-    destination: { harness, model, cwd: workspace, home }, sourceSessionId: session.nativeSessionId,
+    destination: { harness, model, ...(harness === 'opencode' && { provider: openCodeModel(model!).providerID }),
+      cwd: workspace, home }, sourceSessionId: session.nativeSessionId,
     from: messages[end].id, planned: counts, blockers, planDigest: receipt.planDigest, contextDigest: receipt.contextDigest,
   } }
   if (blockers.length) throw new Error(blockers.join('. ') + '. Review --dry-run before continuing')

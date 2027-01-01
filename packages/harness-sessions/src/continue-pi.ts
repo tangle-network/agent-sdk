@@ -48,5 +48,5 @@ export function planPiHistory(
     }
   }
   const content = rows.join('\n') + '\n'
-  return () => publishSessionFile(file, content)
+  return (signal: AbortSignal) => publishSessionFile(file, content, signal)
 }

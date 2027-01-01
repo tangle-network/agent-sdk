@@ -77,16 +77,22 @@ export function planOpenCodeHistory(
   const content = JSON.stringify(document)
   const messages = document.messages.length
   const parts = document.messages.reduce((total, message) => total + message.parts.length, 0)
-  return () => importDocument(env, cwd, sessionID, content, messages, parts)
+  return (signal: AbortSignal) => importDocument(env, cwd, sessionID, content, messages, parts, signal)
 }
 
 async function importDocument(env: Record<string, string>, cwd: string, sessionID: string, content: string,
-  messages: number, parts: number) {
+  messages: number, parts: number, signal: AbortSignal) {
   const { DatabaseSync } = await import('node:sqlite')
-  const cli = (args: string[], database?: string) => execute('opencode', args, {
-    cwd, env: { PATH: process.env.PATH, ...env, OPENCODE_DISABLE_AUTOUPDATE: '1', ...(database && { OPENCODE_DB: database }) },
-    timeout: 60_000, killSignal: 'SIGKILL', maxBuffer: 1024 * 1024,
-  }).catch(() => { throw new Error('OpenCode could not complete ' + args[0]) })
+  const cli = async (args: string[], database?: string) => {
+    signal.throwIfAborted()
+    const running = execute('opencode', args, {
+      cwd, env: { PATH: process.env.PATH, ...env, OPENCODE_DISABLE_AUTOUPDATE: '1', ...(database && { OPENCODE_DB: database }) },
+      timeout: 60_000, signal, killSignal: 'SIGKILL', maxBuffer: 1024 * 1024,
+    })
+    const closed = new Promise<void>(resolve => running.child.once('close', () => resolve()))
+    try { return await running } catch { throw new Error('OpenCode could not complete ' + args[0]) }
+    finally { await closed }
+  }
   const directory = await mkdtemp(join(tmpdir(), 'opencode-import-'))
   let destination: InstanceType<typeof DatabaseSync> | undefined
   try {
@@ -125,6 +131,7 @@ async function importDocument(env: Record<string, string>, cwd: string, sessionI
       }
     } finally { source.close() }
     await rm(directory, { recursive: true, force: true })
+    signal.throwIfAborted()
     destination.exec('COMMIT')
   } catch (error) {
     await rm(directory, { recursive: true, force: true })

@@ -22,21 +22,22 @@ export function kimiHistoryText(part: HistoryPart): string {
   return 'Tool result (' + part.id + ', ' + (part.isError ? 'error' : 'success') + ')\n' + part.text
 }
 
-async function importInTerminal(cwd: string, env: NodeJS.ProcessEnv) {
+async function importInTerminal(cwd: string, env: NodeJS.ProcessEnv, signal: AbortSignal) {
   await new Promise<void>((resolve, reject) => {
-    const child = spawn('kimi', ['import-sessions'], { cwd, env, stdio: [0, 2, 2] })
-    child.once('error', () => reject(new Error('Cannot start kimi import-sessions. Check that kimi is on PATH')))
-    child.once('close', code => code === 0 ? resolve() : reject(new Error('Kimi import did not complete')))
+    const child = spawn('kimi', ['import-sessions'], { cwd, env, signal, killSignal: 'SIGKILL', stdio: [0, 2, 2] })
+    let failure: Error | undefined
+    child.once('error', () => { failure = new Error('Cannot complete kimi import-sessions') })
+    child.once('close', code => code === 0 && !failure ? resolve() : reject(failure ?? new Error('Kimi import did not complete')))
   })
 }
 
 export function planKimiHistory(home: string, cwd: string, sourceId: string, history: HistoryMessage[]) {
   const text = history.map(message => [message.parts[0]?.type === 'result' ? 'Tool' : message.role,
       ...message.parts.map(kimiHistoryText)].join('\n')).join('\n\n') + '\n'
-  return () => withDirectory(dirname(home), () => writeKimiHistory(home, cwd, sourceId, text))
+  return (signal: AbortSignal) => withDirectory(dirname(home), () => writeKimiHistory(home, cwd, sourceId, text, signal))
 }
 
-async function writeKimiHistory(home: string, cwd: string, sourceId: string, text: string) {
+async function writeKimiHistory(home: string, cwd: string, sourceId: string, text: string, signal: AbortSignal) {
   const sessionId = 'ses_' + sourceId
   const env = kimiHomeEnvironment(home)
   // Exclusive creation keeps an existing store or a concurrent import out of this scan.
@@ -49,14 +50,14 @@ async function writeKimiHistory(home: string, cwd: string, sourceId: string, tex
     const writePointer = planClaudeHistory(claude, cwd, sourceId, [
       { id: sourceId, at: null, role: 'user', parts: [{ type: 'text', text: prompt }] },
     ])
-    const file = await writePointer()
+    const file = await writePointer(signal)
     const folder = join(dirname(file), sourceId)
     await mkdir(folder, { mode: 0o700 })
     await writeFile(join(folder, 'history.txt'), text, { mode: 0o600, flag: 'wx' })
 
     // Kimi 2.7.2 sourceHomes() checks CLAUDE_CONFIG_DIR and CODEX_HOME,
     // falling back to HOME/.claude and HOME/.codex. Both routes stay here.
-    await importInTerminal(home, { PATH: process.env.PATH, TERM: process.env.TERM, ...env })
+    await importInTerminal(home, { PATH: process.env.PATH, TERM: process.env.TERM, ...env }, signal)
     const configDir = env.KIMI_CODE_HOME
 
     const entry = await headRecord(join(configDir, 'session_index.jsonl'),
@@ -78,6 +79,7 @@ async function writeKimiHistory(home: string, cwd: string, sourceId: string, tex
       throw new Error('Kimi did not retain the first message and complete history attachment for ' + sessionId)
     }
     await rm(claude, { recursive: true })
+    signal.throwIfAborted()
     return historyFile
   } catch (error) {
     await rm(home, { recursive: true, force: true })

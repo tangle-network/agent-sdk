@@ -1,9 +1,10 @@
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { access, glob, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
-import { constants } from 'node:fs'
+import { constants, watch } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { createInterface } from 'node:readline'
 import { expect, test } from 'vitest'
 import { continueSession } from '../src/continue.js'
@@ -80,20 +81,27 @@ for (const example of cases) {
       record('assistant', [{ type: 'tool_use', id: callId, name: 'read', input: { path: 'sample.txt' } }])
       record('user', [{ type: 'tool_result', tool_use_id: callId, content: result }])
       await writeFile(source, rows.join('\n') + '\n')
+      if (example === cases[0]) {
+        await mkdir(join(home, '.codex'), { recursive: true })
+        await writeFile(join(home, '.codex', 'config.toml'), [
+          'model = "sample-model"', 'model_provider = "sample"', '[model_providers.sample]',
+          'name = "Sample"', 'base_url = "http://127.0.0.1:9/v1"', 'wire_api = "responses"',
+        ].join('\n'))
+      }
+      const beforePreview = (await readdir(root)).sort()
       const preview = await continueSession({ ...options, dryRun: true })
       expect(preview.receipt.blockers).toEqual([])
       expect(preview.receipt.requiresAcceptance).toBe(false)
       expect(preview.receipt.planned.messages.whole).toBe(example.messages + 2)
-      expect(await readdir(root)).toEqual([sourceId + '.jsonl'])
+      expect((await readdir(root)).sort()).toEqual(beforePreview)
 
       if (example === cases[0]) {
         // Force publication to fail after the real server has created and
         // acknowledged a thread. The original destination must stay intact.
-        await mkdir(join(home, '.codex'), { recursive: true })
         const obstruction = join(home, '.codex', 'sessions')
         await writeFile(obstruction, 'occupied')
         await expect(continueSession(options)).rejects.toMatchObject({ code: expect.stringMatching(/ENOTDIR|EEXIST/) })
-        expect(await readdir(join(home, '.codex'))).toEqual(['sessions'])
+        expect((await readdir(join(home, '.codex'))).sort()).toEqual(['config.toml', 'sessions'])
         expect(await readFile(obstruction, 'utf8')).toBe('occupied')
         await rm(obstruction)
       }
@@ -114,11 +122,48 @@ for (const example of cases) {
       for await (const path of glob('sessions/*/*/*/*.jsonl', { cwd: join(home, '.codex') })) rollouts.push(path)
       expect(rollouts).toHaveLength(1)
       const rowsOnDisk = (await readFile(join(home, '.codex', rollouts[0]), 'utf8')).trimEnd().split('\n')
-      const items = rowsOnDisk.map(line => JSON.parse(line)).filter(row => row.type === 'response_item').map(row => row.payload)
-      expect(items.filter(item => item.role === 'user').map(item => item.content[0].text)).toEqual(texts)
+      const records = rowsOnDisk.map(line => JSON.parse(line))
+      if (example === cases[0]) expect(records.find(row => row.type === 'session_meta')?.payload.model_provider).toBe('sample')
+      const items = records.filter(row => row.type === 'response_item').map(row => row.payload)
+      expect(items.filter(item => item.role === 'user').slice(-texts.length).map(item => item.content[0].text)).toEqual(texts)
       expect(items).toContainEqual(expect.objectContaining({ type: 'function_call', call_id: callId, arguments: '{"path":"sample.txt"}' }))
       expect(items).toContainEqual(expect.objectContaining({ type: 'function_call_output', call_id: callId, output: result }))
       await resume(home, written.sessionId, root)
     } finally { await rm(root, { recursive: true, force: true }) }
   }, 120_000)
 }
+
+realCodex('removes the staging directory when the command is interrupted', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'continue-interrupt-'))
+  try {
+    const temporary = join(root, 'tmp')
+    const home = join(root, 'home')
+    await mkdir(temporary)
+    await mkdir(home)
+    const id = randomUUID()
+    const source = join(root, id + '.jsonl')
+    await writeFile(source, JSON.stringify({ uuid: randomUUID(), type: 'user', sessionId: id, cwd: root,
+      timestamp: '2025-04-03T02:01:00.000Z', message: { role: 'user', content: 'Read the sample.' } }) + '\n')
+    const cli = fileURLToPath(new URL('../dist/cli.js', import.meta.url))
+    const child = spawn(process.execPath, [cli, 'continue', source, '--on', 'codex', '--home', home], {
+      cwd: root, env: { PATH: process.env.PATH, HOME: home, TMPDIR: temporary, TMP: temporary, TEMP: temporary },
+      stdio: 'ignore',
+    })
+    const closed = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve, reject) => {
+      child.once('error', reject)
+      child.once('close', (code, signal) => resolve({ code, signal }))
+    })
+    let interrupted = false
+    const watcher = watch(temporary, (_, filename) => {
+      if (!interrupted && filename?.startsWith('codex-import-')) interrupted = child.kill('SIGINT')
+    })
+    const timeout = setTimeout(() => child.kill('SIGKILL'), 20_000)
+    try {
+      const result = await closed
+      expect(interrupted).toBe(true)
+      expect(result.signal === 'SIGINT' || result.code === 130).toBe(true)
+      expect((await readdir(temporary)).filter(name => name.startsWith('codex-import-'))).toEqual([])
+      expect(await readdir(home)).toEqual([])
+    } finally { clearTimeout(timeout); watcher.close() }
+  } finally { await rm(root, { recursive: true, force: true }) }
+}, 30_000)

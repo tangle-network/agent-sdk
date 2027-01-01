@@ -24,7 +24,8 @@ export async function withDirectory<T>(directory: string, work: () => Promise<T>
 }
 
 /** The final name appears only after the complete file has been closed. */
-export async function publishSessionFile(file: string, content: string | Buffer) {
+export async function publishSessionFile(file: string, content: string | Buffer, signal: AbortSignal) {
+  signal.throwIfAborted()
   const directory = dirname(file)
   return withDirectory(directory, async () => {
     const temporary = join(directory, '.' + randomUUID() + '.tmp')
@@ -32,9 +33,11 @@ export async function publishSessionFile(file: string, content: string | Buffer)
     let linked = false
     try {
       try { await handle.writeFile(content) } finally { await handle.close() }
+      signal.throwIfAborted()
       await link(temporary, file)
       linked = true
       await unlink(temporary)
+      signal.throwIfAborted()
       return file
     } catch (error) {
       if (linked) await unlink(file)
