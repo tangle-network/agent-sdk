@@ -52,6 +52,8 @@ import { verifyWorkspaceCheckpointDigests } from "./tangle-checkpoint-verify.js"
 import {
   awaitSandboxRunning,
   DEFAULT_TANGLE_READY_TIMEOUT_MS,
+  failedAsleep,
+  resumeSandbox,
   servedSandbox,
 } from "./tangle-readiness.js";
 import { nativeFreeModel, profileCredentialSource, TANGLE_NATIVE_FREE_MODEL, type ProfileCredentialSource } from "./model-credential-source.js";
@@ -495,6 +497,7 @@ export function createTangleProvider(
           ...(requestedResources === undefined
             ? {}
             : { resources: requestedResources }),
+          readyTimeoutMs,
           credentialSource,
           ...(freeModel === undefined ? {} : { freeModel }),
           ...(options.ephemeral ? { ephemeral: true } : {}),
@@ -623,60 +626,87 @@ export function createTangleProvider(
             if (!box || boundedIdentifier(box.id, "Tangle environment id") !== id) return null;
             const outputSchemaDigest = retainedOutputSchemaDigest(box.metadata?.[AUTHORED_OUTPUT_METADATA_KEY]);
             // The new live container must prove capture, output support and any retained budget.
-            if (options.requireNativeSessionCapture || outputSchemaDigest !== undefined ||
-                box.metadata?.[MODEL_SEND_BUDGET_METADATA_KEY] !== undefined) {
-              await resumeForReconnect(box, options.client, readyTimeoutMs, operation?.signal);
+            // One whose start failed proves it after its wake: until then it reports `failed`.
+            if (!failedAsleep(box) && (options.requireNativeSessionCapture || outputSchemaDigest !== undefined ||
+                box.metadata?.[MODEL_SEND_BUDGET_METADATA_KEY] !== undefined)) {
+              await resumeSandbox(box, options.client, readyTimeoutMs, operation?.signal);
               if (options.requireNativeSessionCapture) requireNativeCaptureProof(box);
             }
-            let backendType: string | undefined;
-            let backendReadError: unknown;
-            if (box.status === "running" && box.backend) {
-              try {
-                const status = await awaitWithSignal(box.backend.status(), operation?.signal);
-                backendType = boundedIdentifier(status.type, "Tangle current backend");
-              } catch (error) {
-                operation?.signal?.throwIfAborted();
-                backendReadError = error;
+            const needsLiveMeasurements = box.status !== "running";
+            const attach = async (signal?: AbortSignal, existing?: { handle: AgentEnvironment; fields: string[] }) => {
+              let backendType: string | undefined;
+              let backendReadError: unknown;
+              if (box.status === "running" && box.backend) {
+                try {
+                  const status = await awaitWithSignal(box.backend.status(), signal);
+                  backendType = boundedIdentifier(status.type, "Tangle current backend");
+                } catch (error) {
+                  signal?.throwIfAborted();
+                  // Older servers may have no backend route. Other failures on wake can be retried.
+                  if (existing && (error as { status?: unknown } | null)?.status !== 404) throw error;
+                  backendReadError = error;
+                }
               }
-            }
-            let captureCapabilities;
-            if (outputSchemaDigest !== undefined && backendType !== "claude-code") {
-              throw new Error(
-                "Tangle cannot reconnect the retained outputSchema without its native Claude Code backend",
-                backendReadError === undefined ? undefined : { cause: backendReadError },
-              );
-            }
-            if (options.requireNativeSessionCapture) {
-              if (backendType === undefined) {
-                // The read's own failure (a 429 or 503 while the platform suspends the box)
-                // stays the cause, so a caller classifies it as the transport fault it is.
+              let captureCapabilities;
+              const provable = !failedAsleep(box);
+              if (provable && outputSchemaDigest !== undefined && backendType !== "claude-code") {
                 throw new Error(
-                  "Tangle native capture requires the current selected backend before reconnect",
+                  "Tangle cannot reconnect the retained outputSchema without its native Claude Code backend",
                   backendReadError === undefined ? undefined : { cause: backendReadError },
                 );
               }
-              captureCapabilities = await awaitWithSignal(requireNativeCaptureCapability(box, backendType), operation?.signal);
-            }
-            const declaredCapabilities = await selectedEnvironmentCapabilities(backendType);
-            const environment = await sandboxInstanceAsEnvironment(
-              box,
-              providerName,
-              options.client,
-              declaredCapabilities,
-              operation?.signal ? { signal: operation.signal } : undefined,
-              {
-                ...confidentialVerifierOption(options.confidentialAttestationVerifier),
-                ...(options.ephemeral ? { ephemeral: true } : {}),
-                ...(outputSchemaDigest === undefined ? {} : { outputSchemaDigest }),
-                ...(reconnectBindings === undefined ? {} : { proxySecrets: reconnectBindings }),
-                ...(resolveModelCredentials === undefined ? {} : { resolveModelCredentials }),
-                ...(options.requireNativeSessionCapture ? { requireNativeSessionCapture: true } : {}),
-                ...(captureCapabilities === undefined ? {} : { captureCapabilities }),
-                ...(backendType === undefined ? {} : { captureHarness: backendType, credentialHarness: backendType }),
-              },
-            );
-            if (outputSchemaDigest !== undefined && environment.capabilities?.structuredOutput?.jsonSchema !== true) {
-              throw new Error("Tangle reconnected sandbox does not prove retained Claude Code JSON-schema support");
+              if (provable && options.requireNativeSessionCapture) {
+                if (existing) requireNativeCaptureProof(box);
+                if (backendType === undefined) {
+                  // The read's own failure (a 429 or 503 while the platform suspends the box)
+                  // stays the cause, so a caller classifies it as the transport fault it is.
+                  throw new Error(
+                    "Tangle native capture requires the current selected backend before reconnect",
+                    backendReadError === undefined ? undefined : { cause: backendReadError },
+                  );
+                }
+                captureCapabilities = await awaitWithSignal(requireNativeCaptureCapability(box, backendType), signal);
+              }
+              const declaredCapabilities = await selectedEnvironmentCapabilities(backendType);
+              const environment = await sandboxInstanceAsEnvironment(
+                box,
+                providerName,
+                options.client,
+                declaredCapabilities,
+                signal ? { signal } : undefined,
+                {
+                  readyTimeoutMs,
+                  ...confidentialVerifierOption(options.confidentialAttestationVerifier),
+                  ...(options.ephemeral ? { ephemeral: true } : {}),
+                  ...(outputSchemaDigest === undefined ? {} : { outputSchemaDigest }),
+                  ...(reconnectBindings === undefined ? {} : { proxySecrets: reconnectBindings }),
+                  ...(resolveModelCredentials === undefined ? {} : { resolveModelCredentials }),
+                  ...(options.requireNativeSessionCapture ? { requireNativeSessionCapture: true } : {}),
+                  ...(captureCapabilities === undefined ? {} : { captureCapabilities }),
+                  ...(backendType === undefined ? {} : { captureHarness: backendType, credentialHarness: backendType }),
+                },
+                existing,
+              );
+              if (provable && outputSchemaDigest !== undefined && environment.capabilities?.structuredOutput?.jsonSchema !== true) {
+                throw new Error("Tangle reconnected sandbox does not prove retained Claude Code JSON-schema support");
+              }
+              return environment;
+            };
+            const environment = await attach(operation?.signal);
+            if (needsLiveMeasurements && environment.wake) {
+              const wake = environment.wake;
+              const fields = Object.keys(environment);
+              let attaching: Promise<AgentEnvironment> | undefined;
+              const wakeAndMeasure: typeof wake = async (options) => {
+                const receipt = await wake(options);
+                if (environment.wake === wakeAndMeasure) {
+                  attaching ??= attach(options.signal, { handle: environment, fields })
+                    .finally(() => { attaching = undefined; });
+                  await awaitWithSignal(attaching, options.signal);
+                }
+                return receipt;
+              };
+              environment.wake = wakeAndMeasure;
             }
             return environment;
           },
@@ -753,46 +783,6 @@ export function createTangleProvider(
         }
       : {}),
   };
-}
-
-/**
- * Wait for a usable sandbox before a reconnect reads its container.
- *
- * The platform suspends a sandbox after its idle timeout (30 minutes by
- * default) and nothing resumes it on access. A root turn stalled on an
- * upstream 429 for that long comes back to a stopped box; without a resume,
- * every later reconnect finds no live backend and refuses identically until
- * the driver exhausts its attempts. After the resume the sidecar reports the
- * interrupted execution as a terminal failure, so the caller settles that
- * execution and replaces it once instead of dispatching beside it.
- * A box can also report running while its replacement filesystem incarnation
- * is still becoming ready. The same SDK wait closes that gap before backend
- * status is read.
- */
-async function resumeForReconnect(
-  box: SandboxInstanceLike,
-  client: TangleProviderOptions["client"],
-  timeoutMs: number,
-  signal: AbortSignal | undefined,
-): Promise<void> {
-  // A running lifecycle status can precede the filesystem incarnation and
-  // selected backend becoming readable after a container restart. The SDK's
-  // waitFor("running") also waits for that incarnation to be ready.
-  if (box.status === "stopped") {
-    if (!box.resume) {
-      throw new Error(`Tangle sandbox ${box.id} is stopped and the linked client cannot resume it`);
-    }
-    try {
-      await awaitWithSignal(box.resume({ timeoutMs, ...(signal ? { signal } : {}) }), signal);
-    } catch (error) {
-      signal?.throwIfAborted();
-      // Another reconnect may have resumed the same box first; its state decides.
-      await box.refresh?.(signal).catch(() => undefined);
-      const after = statusFromUnknown(box.status);
-      if (after !== "running" && after !== "pending" && after !== "provisioning") throw error;
-    }
-  }
-  await awaitSandboxRunning(box, client, { timeoutMs, ...(signal ? { signal } : {}) });
 }
 
 async function resolveBackend(

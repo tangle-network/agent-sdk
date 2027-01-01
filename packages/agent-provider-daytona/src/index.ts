@@ -1,8 +1,7 @@
-import { randomUUID } from "node:crypto";
 import { posix } from "node:path";
-import { Daytona, type Sandbox } from "@daytonaio/sdk";
+import { Daytona } from "@daytona/sdk";
+import type { Sandbox } from "@daytona/sdk/v2";
 
-const CODE_TOOLBOX_LANGUAGE_LABEL = "code-toolbox-language";
 import {
   BOX_TEMPLATE_NAME,
   BRIDGE_RUN_TAG,
@@ -24,73 +23,87 @@ import {
   type ExecResult,
 } from "@tangle-network/agent-interface/environment-provider";
 
+/** Daytona's default cap on a sandbox lifetime, and the token lifetime when a sandbox reports none. */
+const DEFAULT_MAX_LIFETIME_SECONDS = 86_400;
+const READY_TIMEOUT_SECONDS = 600;
+
 export interface DaytonaProviderOptions extends Omit<BridgeSandboxProviderOptions, "vendor"> {
   /** Defaults to the SDK's own reading of `DAYTONA_API_KEY`. */
   apiKey?: string;
-  apiUrl?: string;
+  /** Daytona region for new sandboxes. Defaults to the project's. */
   target?: string;
-  /** Box snapshot used when `workspace.environment` names none. */
+  /** Box image used when `workspace.environment` names none. */
   snapshot?: string;
 }
 
-/** A provider whose environments are Daytona sandboxes running CLI Bridge from the box snapshot. */
+/** A provider whose environments are Daytona sandboxes running CLI Bridge from the box image. */
 export function createDaytonaProvider(options: DaytonaProviderOptions): AgentEnvironmentProvider {
-  const { apiKey, apiUrl, target, snapshot, ...bridge } = options;
-  return createBridgeSandboxProvider({ ...bridge, vendor: daytonaVendor({ apiKey, apiUrl, target, snapshot }) });
+  const { apiKey, target, snapshot, ...bridge } = options;
+  return createBridgeSandboxProvider({ ...bridge, vendor: daytonaVendor({ apiKey, target, snapshot }) });
 }
 
-function daytonaVendor(config: Pick<DaytonaProviderOptions, "apiKey" | "apiUrl" | "target" | "snapshot">): BridgeSandboxVendor {
-  let client: Daytona | undefined;
+function daytonaVendor(config: Pick<DaytonaProviderOptions, "apiKey" | "target" | "snapshot">): BridgeSandboxVendor {
+  let client: Daytona["v2"] | undefined;
   // The SDK constructor throws without a credential, so refusals and capabilities never need one.
-  const daytona = (): Daytona =>
+  const daytona = (): Daytona["v2"] =>
     (client ??= new Daytona({
       ...(config.apiKey === undefined ? {} : { apiKey: config.apiKey }),
-      ...(config.apiUrl === undefined ? {} : { apiUrl: config.apiUrl }),
-      ...(config.target === undefined ? {} : { target: config.target }),
-    }));
+    }).v2);
   return {
     name: "daytona",
     support: { environment: true, image: false, resources: false, egress: ["open", "strict", "blocked"] },
-    // A Daytona snapshot of a running sandbox restores by name through `create({ snapshot })`.
+    // A checkpoint is a filesystem image of the running sandbox; `create(name)` boots a new one from it.
     snapshots: {
       async create(sandboxId, options) {
         options?.signal?.throwIfAborted();
         const name = checkpointSnapshotName(options?.name);
         await vendorCall("snapshot", async () => {
           const source = await daytona().get(sandboxId);
-          await source.createSnapshot(name, 600);
+          const captured = await source.captureImage({ name });
+          // Without a budget this wait ends after one hold, whatever state the image reached.
+          const image = await daytona().images.get(captured.id, { wait: "ready", timeoutSeconds: READY_TIMEOUT_SECONDS });
+          if (image.status !== "ready") {
+            throw new EnvironmentProviderError("provision_failed", `daytona snapshot: image ${name} is ${image.status}${image.error === undefined ? "" : `: ${image.error}`}`, { provider: "daytona" });
+          }
         });
         return { id: name };
       },
     },
     async create(request) {
       request.signal?.throwIfAborted();
+      const image = request.snapshot ?? request.environment ?? config.snapshot ?? BOX_TEMPLATE_NAME;
       const pending = vendorCall("create", async () => {
+        const requested = async (): Promise<Sandbox> => {
+          try {
+            return await daytona().create(image, {
+              user: "node",
+              ...(request.name === undefined ? {} : { name: request.name }),
+              ...(config.target === undefined ? {} : { region: config.target }),
+              labels: { ...request.metadata },
+              env: request.env,
+              // The lifetime deletes the sandbox on the wall clock. v2's default is 300 seconds, so it is always set.
+              lifecyclePolicy: { timeoutSeconds: Math.ceil(request.lifetimeMs / 1000), onTimeout: "delete", idleExpirySeconds: -1 },
+              ...(request.egress?.mode === "blocked" ? { networkPolicy: { blockAll: true } } : {}),
+              ...(request.egress?.mode === "strict" ? { networkPolicy: { blockAll: true, allowDomains: [...request.egress.allowDomains] } } : {}),
+            });
+          } catch (error) {
+            // A create that fails after it was accepted names the sandbox it leaves behind.
+            const leftover = (error as { sandboxId?: unknown }).sandboxId;
+            if (typeof leftover === "string") await daytona().get(leftover).then((left) => left.delete()).catch(() => undefined);
+            throw error;
+          }
+        };
+        const sandbox = await requested();
         try {
-          return await daytona().create(
-          {
-            snapshot: request.snapshot ?? request.environment ?? config.snapshot ?? BOX_TEMPLATE_NAME,
-            user: "node",
-            ...(request.name === undefined ? {} : { name: request.name }),
-            labels: { ...request.metadata },
-            envVars: request.env,
-            public: false,
-            ttlMinutes: Math.ceil(request.lifetimeMs / 60_000),
-            autoStopInterval: 0,
-            autoDeleteInterval: 0,
-            ...(request.egress?.mode === "blocked" ? { networkBlockAll: true } : {}),
-            ...(request.egress?.mode === "strict" ? { domainAllowList: request.egress.allowDomains.join(",") } : {}),
-          },
-          { timeout: 600 },
-          );
+          // v2 `create` returns after its wait budget whatever state the sandbox reached.
+          await sandbox.wait({ until: "started", timeoutSeconds: READY_TIMEOUT_SECONDS });
         } catch (error) {
-          // A create that times out after the POST names the sandbox it leaves running.
-          const leftover = (error as { sandboxId?: unknown }).sandboxId;
-          if (typeof leftover === "string") await daytona().get(leftover).then((sandbox) => sandbox.delete(60, true)).catch(() => undefined);
+          await sandbox.delete().catch(() => undefined);
           throw error;
         }
+        return sandbox;
       });
-      return daytonaSandbox(await untilAborted(pending, request.signal, (late) => late.delete(60, true)));
+      return daytonaSandbox(await untilAborted(pending, request.signal, (late) => late.delete()));
     },
     async connect(id) {
       try {
@@ -103,16 +116,13 @@ function daytonaVendor(config: Pick<DaytonaProviderOptions, "apiKey" | "apiUrl" 
     async list(query) {
       const out: Array<{ id: string; status: AgentEnvironmentStatus; name?: string; metadata: Record<string, string> }> = [];
       try {
-        const listed = daytona().list({
-          ...(query.metadata === undefined ? {} : { labels: query.metadata }),
-          ...(query.name === undefined ? {} : { name: query.name }),
-        });
-        for await (const sandbox of listed) {
-          if (sandbox.labels[BRIDGE_RUN_TAG] === undefined) continue;
+        // `iter` reads the current records; v2's filtered search is eventually consistent, so filter here.
+        for await (const sandbox of daytona().iter()) {
+          const labels = sandbox.labels ?? {};
+          if (labels[BRIDGE_RUN_TAG] === undefined) continue;
           if (query.name !== undefined && sandbox.name !== query.name) continue;
-          // The SDK adds its own language label to every sandbox it creates.
-          const { [CODE_TOOLBOX_LANGUAGE_LABEL]: _language, ...metadata } = sandbox.labels;
-          out.push({ id: sandbox.id, status: daytonaStatus(sandbox.state), name: sandbox.name, metadata });
+          if (Object.entries(query.metadata ?? {}).some(([key, value]) => labels[key] !== value)) continue;
+          out.push({ id: sandbox.id, status: daytonaStatus(sandbox.state), ...(sandbox.name === undefined ? {} : { name: sandbox.name }), metadata: { ...labels } });
         }
       } catch (error) {
         throw typedError("list", error);
@@ -123,52 +133,42 @@ function daytonaVendor(config: Pick<DaytonaProviderOptions, "apiKey" | "apiUrl" 
 }
 
 function daytonaSandbox(sandbox: Sandbox): BridgeSandbox {
-  const run = async (command: string): Promise<ExecResult> => {
-    const result = await vendorCall("exec", () => sandbox.process.executeCommand(command, undefined, undefined, 60));
-    return { exitCode: result.exitCode, stdout: result.result, stderr: "" };
+  const run = async (command: string, signal?: AbortSignal): Promise<ExecResult> => {
+    const result = await vendorCall("exec", () => sandbox.process.run(command, signal === undefined ? {} : { signal }));
+    return { exitCode: result.exitCode ?? 1, stdout: result.stdout, stderr: result.stderr };
   };
   const mustRun = async (command: string, what: string): Promise<void> => {
     const result = await run(command);
-    if (result.exitCode !== 0) throw new EnvironmentProviderError("transport", `${what} failed (exit ${result.exitCode}): ${result.stdout.trim().slice(0, 300)}`, { provider: "daytona" });
+    if (result.exitCode !== 0) throw new EnvironmentProviderError("transport", `${what} failed (exit ${result.exitCode}): ${`${result.stdout}${result.stderr}`.trim().slice(0, 300)}`, { provider: "daytona" });
   };
   return {
     id: sandbox.id,
-    region: sandbox.target,
-    // executeCommand returns one output field; a session command returns stdout and stderr apart.
-    exec: (command, options) => markedExec(command, options, "daytona", async (script, signal) => {
-      const session = `exec-${randomUUID()}`;
-      try {
-        await untilAborted(vendorCall("exec", () => sandbox.process.createSession(session)), signal);
-        const response = await untilAborted(vendorCall("exec", () => sandbox.process.executeSessionCommand(session, { command: script, runAsync: false })), signal);
-        return { exitCode: response.exitCode ?? 1, stdout: response.stdout ?? "", stderr: response.stderr ?? "" };
-      } finally {
-        await sandbox.process.deleteSession(session).catch(() => undefined);
-      }
-    }),
+    ...(sandbox.region === undefined ? {} : { region: sandbox.region }),
+    exec: (command, options) => markedExec(command, options, "daytona", (script, signal) => untilAborted(run(script, signal), signal)),
     async spawn(command, options) {
       const launch = envFileLaunch(command, options);
-      const session = `bridge-${randomUUID()}`;
       try {
         await mustRun(launch.prepare, "creating the Bridge env directory");
-        await vendorCall("spawn", () => sandbox.fs.uploadFile(Buffer.from(launch.content), launch.file));
-        await vendorCall("spawn", () => sandbox.process.createSession(session));
-        await vendorCall("spawn", () => sandbox.process.executeSessionCommand(session, { command: launch.launch, runAsync: true }));
+        await vendorCall("spawn", () => sandbox.fs.writeText(launch.file, launch.content));
+        // No execution deadline: the Bridge serves turns until the sandbox is deleted.
+        await vendorCall("spawn", () => sandbox.process.start(launch.launch));
       } catch (error) {
         await run(launch.cleanup).catch(() => undefined);
         throw error;
       }
     },
     async read(path, options) {
-      const content = await untilAborted(vendorCall("read", () => sandbox.fs.downloadFile(path)), options?.signal);
-      return content.toString("utf8");
+      return untilAborted(vendorCall("read", () => sandbox.fs.readText(path)), options?.signal);
     },
     async write(path, content, options) {
       await untilAborted(mustRun(`mkdir -p ${shellQuote(posix.dirname(path))}`, `creating the parent of ${path}`), options?.signal);
-      await untilAborted(vendorCall("write", () => sandbox.fs.uploadFile(Buffer.from(content, "utf8"), path)), options?.signal);
+      await untilAborted(vendorCall("write", () => sandbox.fs.writeText(path, content)), options?.signal);
     },
     async endpoint(port) {
-      const link = await vendorCall("endpoint", () => sandbox.getPreviewLink(port));
-      return { url: link.url, headers: { "X-Daytona-Preview-Token": link.token } };
+      // A v2 preview header token is short-lived; a signed link lasts as long as the sandbox can.
+      const expiresInSeconds = sandbox.lifecyclePolicy?.timeoutSeconds ?? DEFAULT_MAX_LIFETIME_SECONDS;
+      const link = await vendorCall("endpoint", () => sandbox.ports.signedPreviewLink(port, { expiresInSeconds }));
+      return { url: link.url, headers: {} };
     },
     async status(options) {
       try {
@@ -181,7 +181,7 @@ function daytonaSandbox(sandbox: Sandbox): BridgeSandbox {
     },
     async destroy() {
       try {
-        await vendorCall("destroy", () => sandbox.delete(60, true));
+        await vendorCall("destroy", () => sandbox.delete());
       } catch (error) {
         if (!(error instanceof EnvironmentProviderError && error.code === "not_found")) throw error;
       }
@@ -204,9 +204,9 @@ function typedError(operation: string, error: unknown): EnvironmentProviderError
   // 410 is Daytona's answer for a sandbox that existed and is permanently gone.
   const code = status === 410 ? "not_found" : typeof status === "number"
     ? environmentProviderErrorCodeForStatus(status)
-    : name === "DaytonaNotFoundError" ? "not_found"
-      : name === "DaytonaAuthenticationError" ? "auth_failed"
-        : name === "DaytonaTimeoutError" ? "timeout"
+    : name === "NotFoundError" ? "not_found"
+      : name === "AuthenticationError" ? "auth_failed"
+        : name === "RequestTimeoutError" || name === "ClientTimeoutError" ? "timeout"
           : operation === "create" ? "provision_failed" : "transport";
   const message = error instanceof Error ? error.message : String(error);
   return new EnvironmentProviderError(code, `daytona ${operation}: ${message}`, {
@@ -217,12 +217,10 @@ function typedError(operation: string, error: unknown): EnvironmentProviderError
 }
 
 const STATUS_BY_STATE: Readonly<Record<string, AgentEnvironmentStatus>> = {
-  started: "running", stopped: "stopped", paused: "stopped", archived: "stopped", error: "failed", build_failed: "failed",
-  destroyed: "expired", destroying: "expired", pending_build: "pending",
+  queued: "pending", creating: "provisioning", starting: "provisioning", pausing: "provisioning", stopping: "provisioning",
+  started: "running", stopped: "stopped", paused: "stopped", error: "failed", destroying: "expired", destroyed: "expired",
 };
-const TRANSITION_STATES = new Set(["creating", "restoring", "starting", "stopping", "building_snapshot", "pulling_snapshot", "archiving", "resizing", "snapshotting", "forking", "pausing", "resuming"]);
 
 function daytonaStatus(state: string | undefined): AgentEnvironmentStatus {
-  if (state === undefined) return "unknown";
-  return STATUS_BY_STATE[state] ?? (TRANSITION_STATES.has(state) ? "provisioning" : "unknown");
+  return (state === undefined ? undefined : STATUS_BY_STATE[state]) ?? "unknown";
 }

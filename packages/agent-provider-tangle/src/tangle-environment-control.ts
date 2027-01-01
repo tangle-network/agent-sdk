@@ -1,9 +1,11 @@
-import { canonicalCandidateDigest } from "@tangle-network/agent-interface";
+import { canonicalCandidateDigest, EnvironmentProviderError } from "@tangle-network/agent-interface";
 import type {
+  AgentEnvironment,
   AgentSessionRef,
   AgentTurnInput,
 } from "@tangle-network/agent-interface/environment-provider";
 import type {
+  SandboxClientLike,
   SandboxInstanceLike,
   SandboxSessionLike,
 } from "./tangle-types.js";
@@ -13,6 +15,90 @@ import {
 } from "./tangle-prompt.js";
 import { awaitWithSignal } from "./tangle-contract-safety.js";
 import { assertOptionKeys } from "./tangle-environment-validation.js";
+import { resumeSandbox } from "./tangle-readiness.js";
+
+/** How often `sleep` reads a sandbox that is still stopping. */
+const STOP_POLL_MS = 1_000;
+
+/**
+ * Stop the sandbox with its files kept, and resume it. Neither without both on the linked client, or
+ * for a running sandbox whose files the platform does not name: no wake could prove them. A sandbox
+ * that does not run keeps the pair, so that its wake can refuse.
+ */
+export function environmentSleep(
+  box: SandboxInstanceLike,
+  client: SandboxClientLike,
+  readyTimeoutMs: number,
+): Pick<AgentEnvironment, "sleep" | "wake"> {
+  if (!box.stop || !box.resume) return {};
+  if (!box.filesystemIncarnationId && box.status === "running") return {};
+  return {
+    async sleep(options) {
+      assertOptionKeys(options, ["signal"], "Tangle sleep");
+      options?.signal?.throwIfAborted();
+      await awaitWithSignal(box.stop?.(options?.signal ? { signal: options.signal } : undefined), options?.signal);
+      await awaitStopped(box, readyTimeoutMs, options?.signal);
+      return { filesystemId: filesystemOf(box) };
+    },
+    async wake(options) {
+      assertOptionKeys(options, ["filesystemId", "signal"], "Tangle wake");
+      options.signal?.throwIfAborted();
+      // The platform can have stopped or resumed it since this handle last read its status.
+      await awaitWithSignal(box.refresh?.(options.signal), options.signal);
+      // The caller's own name for the files: the platform names new ones as soon as a rebuild begins.
+      const kept = options.filesystemId;
+      // While it is being rebuilt, the platform may not say yet where its files come from.
+      if (box.filesystemIncarnationReadiness !== "transitioning") filesSince(box, kept);
+      await resumeSandbox(box, client, readyTimeoutMs, options.signal);
+      return filesSince(box, kept);
+    },
+  };
+}
+
+/**
+ * Wait until the computer has stopped. The platform answers a stop once it has accepted it: it then
+ * reports `stopped` with the phase `suspending`, while the computer still runs and is billed. Without
+ * a phase the status alone decides. One that is `moving` starts again on another host.
+ */
+async function awaitStopped(box: SandboxInstanceLike, timeoutMs: number, signal?: AbortSignal): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    await awaitWithSignal(box.refresh?.(signal), signal);
+    const phase = box.lifecycleState;
+    const stopped = box.status === "stopped";
+    if (stopped && (phase === undefined || phase === "suspended")) return;
+    // Not `conflict`: nothing is known against the files, and the caller can ask again.
+    if (!stopped || Date.now() >= deadline) {
+      throw new EnvironmentProviderError(
+        "transport",
+        `Tangle sandbox ${box.id} did not confirm its stop: it is ${String(box.status)}${phase ? ` (${phase})` : ""}`,
+      );
+    }
+    await awaitWithSignal(new Promise<void>((resolve) => { setTimeout(resolve, STOP_POLL_MS); }), signal);
+  }
+}
+
+/** What the sandbox has of the files that `kept` names. */
+function filesSince(box: SandboxInstanceLike, kept: string): { files: "same" | "restored"; filesystemId: string } {
+  const found = filesystemOf(box);
+  if (found === kept) return { files: "same", filesystemId: found };
+  // A create from another sandbox's snapshot is `restored` as well, but that is the sandbox's first
+  // name, which `kept` then is. A later one comes from the sandbox's own backup.
+  if (box.filesystemIncarnationProvenance === "restored") return { files: "restored", filesystemId: found };
+  throw new EnvironmentProviderError(
+    "conflict",
+    `Tangle sandbox ${box.id} does not have the files it was stopped with: it has ${found} ` +
+      `(${box.filesystemIncarnationProvenance ?? "unknown"}), not ${kept}`,
+  );
+}
+
+function filesystemOf(box: SandboxInstanceLike): string {
+  if (box.filesystemIncarnationId) return box.filesystemIncarnationId;
+  throw new EnvironmentProviderError(
+    "conflict",
+    `Tangle sandbox ${box.id} does not say which files it has, so nothing proves that it keeps them`,
+  );
+}
 
 /** Concurrent owners join one successful destroy; a failed request remains retryable. */
 export function environmentDestruction(box: SandboxInstanceLike, ephemeral = false) {

@@ -5,7 +5,7 @@ catalog:
   "@types/node": 26.6.5
   tsdown: 0.23.2
   typescript: 6.0.3
-  undici: 8.12.3
+  undici: 8.14.1
   zod: ^4.6.6
   vitest: 5.0.5
 
@@ -29,7 +29,7 @@ minimumReleaseAgeExclude:
 # protobufjs (via the Daytona SDK's OpenTelemetry exporters) runs a postinstall
 # that only checks its optional CLI's dependencies; nothing here uses that CLI.
   - '@changesets/cli@3.0.3'
-  - '@modelcontextprotocol/sdk@1.32.2'
+  - '@modelcontextprotocol/sdk@1.32.3'
   - '@noble/hashes@2.4.0'
   - '@types/node@26.6.5'
   - '@types/spdx-expression-parse@4.0.0'
@@ -37,9 +37,10 @@ minimumReleaseAgeExclude:
   - 'spdx-expression-parse@5.0.0'
   - 'tsdown@0.23.2'
   - 'typescript@7.0.2'
-  - 'undici@8.12.3'
+  - 'undici@8.14.1'
   - 'vitest@5.0.5'
   - 'zod@4.6.7'
+  - 'computesdk@4.2.9'
 allowBuilds:
   protobufjs: false
   # dockerode (via @computesdk/docker, a test backing provider) pulls ssh2 native speedups; the local socket path uses neither.

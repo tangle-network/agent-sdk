@@ -1,6 +1,6 @@
 {
   "name": "@tangle-network/agent-provider-tangle",
-  "version": "5.0.47",
+  "version": "5.0.50",
   "description": "AgentEnvironmentProvider adapter for Tangle sandboxes",
   "type": "module",
   "license": "MIT",
@@ -54,9 +54,9 @@
     "test": "vitest run src"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "1.32.2",
-    "@tangle-network/agent-interface": "^5.10.62",
-    "sandbox-mcp-sdk": "npm:@tangle-network/sandbox@1.0.1133",
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "@tangle-network/agent-interface": "^5.10.69",
+    "sandbox-mcp-sdk": "npm:@tangle-network/sandbox@1.0.1140",
     "zod": "catalog:"
   },
   "peerDependencies": {

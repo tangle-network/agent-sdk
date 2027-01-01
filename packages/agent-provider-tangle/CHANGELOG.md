@@ -1,5 +1,42 @@
 # @tangle-network/agent-provider-tangle
 
+## 5.0.50
+
+### Patch Changes
+
+- 4023ed8: A sleeping sandbox whose start failed is no longer reported as gone. `get` returned `null` for it, as for a deleted one, so a caller could give up files that were still there. It now returns an environment that reports `failed` and takes no turn. Its `wake` asks for the start again, and its `destroy` deletes it. For a sandbox that failed without having been stopped, `get` still returns `null`.
+- b7bda98: `AgentEnvironment.wake` now says that the environment has to be read again with the provider's `get` before its next turn. One that was read while it slept may lack `dispatch`, `session` and others for good.
+  
+  The Tangle provider's `get` now returns a sleeping sandbox that runs on a subscription credential. It threw before, so a process that restarted could not wake the sandbox.
+- b2fa352: Restore deployment-backed operations on a recovered sandbox handle after waking it.
+- Updated dependencies [b7bda98]
+  - @tangle-network/agent-interface@5.10.69
+
+## 5.0.49
+
+### Patch Changes
+
+- 1c3cb80: An environment can now offer `sleep` and `wake`: stop its computer with the files kept, and start it again under the same id. Both are optional, and a provider offers both or neither. Agent Runtime uses the pair to let a worker wait for its payer's money.
+  
+  `sleep` returns `{ filesystemId }`, the name of the files. Store it and pass it to `wake`, also after a restart of your process. `wake` returns `{ files, filesystemId }`: `same`, or `restored` when the provider rebuilt the computer from a backup of this environment, so that files outside the home directory may be missing. With any other files, or when the provider does not name them, it rejects with an `EnvironmentProviderError` of code `conflict`, which is not retryable.
+  
+  The Tangle provider stops and resumes the sandbox, which accrues no compute charge while it is stopped. It keeps the files at least 30 days by default, or as long as `deleteAfterStoppedMs` says.
+- Updated dependencies [a5d6b1b]
+- Updated dependencies [1c3cb80]
+  - @tangle-network/agent-interface@5.10.68
+
+## 5.0.48
+
+### Patch Changes
+
+- 61774f0: `sandbox_exec` in the Sandbox MCP server waits 5 minutes for a command instead of 30 seconds, so an install or a test run can finish. `timeoutSeconds` sets up to 10 minutes, and `background` starts a longer command or a server and names a log file to look at later. A command stopped at its limit now says so, and what to do next.
+  
+  `sandbox_create` says when a sandbox stops by itself and what it bills until then. The limit stays 5 minutes without work; `idleMinutes` changes it.
+- 515500e: A turn's profile can name every harness that your installed `@tangle-network/sandbox` hosts. Before, the provider kept its own list and refused GitHub Copilot CLI, Qwen Code, DeepSeek Harness and goose, which Sandbox 1.0.1138 added. A Sandbox package that cannot host Gemini CLI (before 1.0.1138) now gets the refusal `harness_not_hostable` from the provider.
+- Updated dependencies [d8a3623]
+- Updated dependencies [61774f0]
+  - @tangle-network/agent-interface@5.10.67
+
 ## 5.0.47
 
 ### Patch Changes

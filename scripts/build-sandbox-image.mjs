@@ -1,5 +1,5 @@
 // Builds the CLI Bridge box from renderBoxDockerfile() as a Docker image, an E2B template or a
-// Daytona snapshot. Logs go to stderr; the last stdout line is `<TARGET>=<name-or-id>`.
+// Daytona image. Logs go to stderr; the last stdout line is `<TARGET>=<name-or-id>`.
 // Usage: node scripts/build-sandbox-image.mjs --target <e2b|daytona|docker> [--name <name>]
 //          [--harnesses claude-code,...] [--print [--skip-pin-check]]
 import { spawnSync } from "node:child_process";
@@ -125,21 +125,19 @@ const targets = {
     output: "DAYTONA_SNAPSHOT",
     defaultName: (box) => box.BOX_TEMPLATE_NAME,
     async build({ dockerfile, name, apiKey }) {
-      const { Daytona, Image } = await loadSdk("agent-provider-daytona", "@daytonaio/sdk");
-      const directory = mkdtempSync(join(tmpdir(), "tangle-cli-bridge-box-"));
-      try {
-        writeFileSync(join(directory, "Dockerfile"), dockerfile);
-        const image = Image.fromDockerfile(join(directory, "Dockerfile"));
-        // DAYTONA_API_URL and DAYTONA_TARGET are read from the environment by the SDK.
-        const snapshot = await new Daytona({ apiKey }).snapshot.create(
-          { name, image },
-          { onLogs: (chunk) => log(chunk.trimEnd()) },
-        );
-        log(`Daytona snapshot ${snapshot.name} is ${snapshot.state}`);
-        return snapshot.name;
-      } finally {
-        rmSync(directory, { recursive: true, force: true });
-      }
+      const { Daytona } = await loadSdk("agent-provider-daytona", "@daytona/sdk");
+      const { ImageBuilder } = await loadSdk("agent-provider-daytona", "@daytona/sdk/v2");
+      // DAYTONA_V2_API_URL selects another API endpoint; DAYTONA_TARGET names the build region.
+      const { images } = new Daytona({ apiKey }).v2;
+      const region = process.env.DAYTONA_TARGET;
+      // v2 takes the Dockerfile's contents, not its path.
+      const image = await images.build(ImageBuilder.fromDockerfile(dockerfile), { name, ...(region ? { region } : {}) });
+      await images.followBuildLogs(image.id, { onLogs: (chunk) => log(chunk.trimEnd()) });
+      // Without a budget this wait ends after one hold, whatever state the image reached.
+      const built = await images.get(image.id, { wait: "ready", timeoutSeconds: 1_800 });
+      if (built.status !== "ready") throw new Failure(`Daytona image ${name} is ${built.status}${built.error ? `: ${built.error}` : ""}`);
+      log(`Daytona image ${name} is ready`);
+      return name;
     },
   },
 };

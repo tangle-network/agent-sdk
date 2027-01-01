@@ -477,6 +477,44 @@ export interface AgentEnvironment {
   interactive?(ref: AgentInteractiveSessionRef): AgentInteractiveSession;
   refresh?(options?: { signal?: AbortSignal }): Promise<void>;
   /**
+   * Stop the computer and keep its files and sessions, so that it costs no compute until `wake`.
+   * Resolves once it has stopped; `status` then reports `stopped`. End the turn first: a turn that
+   * still runs is cut. The provider keeps the files for a limited time only. A provider offers both
+   * operations or neither. While the environment sleeps, only `wake` and `destroy` are certain to
+   * leave its state clear: another request, a lookup included, can fail or start it again. After an
+   * abort or a timeout it may still run: call `sleep` again. It can also reject although the computer
+   * has stopped, when the read after the stop is lost: call it again then too.
+   *
+   * `filesystemId` names the files that are kept. Store it with the environment id, and pass it to
+   * `wake`: a caller that restarted cannot tell otherwise whether they are the same. When you have
+   * one from an earlier `sleep`, keep that one until `wake` returns another.
+   */
+  sleep?(options?: { signal?: AbortSignal }): Promise<{ filesystemId: string }>;
+  /**
+   * Start the computer again with its files, under the same environment id. Resolves once it
+   * takes a turn, and at once when it already runs. Rejects with the provider's own refusal, such
+   * as no room for it or no money. After the provider's refusal it sleeps on. After an abort or a
+   * timeout it may be starting: call `wake` or `sleep` again.
+   *
+   * `files` is `same` when it has the files that `filesystemId` names. It is `restored` when the
+   * provider rebuilt the computer from a backup of this environment: files under the home directory
+   * came back as the backup has them, and others, such as installed system packages, may be missing.
+   * Tell the agent so before its next turn, and go on with the `filesystemId` returned here.
+   *
+   * Rejects with an `EnvironmentProviderError` of code `conflict`, which is not retryable, when the
+   * files are any others, or the provider does not say which they are. Send it no turn then. The
+   * computer may run: `sleep` or `destroy` it.
+   *
+   * After `wake`, read the environment again with the provider's `get` and use that one for turns. A
+   * provider measures what an environment can do when it is read: one that was read while it slept
+   * may lack `dispatch`, `session` and others for good, and a rebuilt computer may offer others than
+   * before. A provider that offers `wake` therefore offers `get`.
+   */
+  wake?(options: { filesystemId: string; signal?: AbortSignal }): Promise<{
+    files: "same" | "restored";
+    filesystemId: string;
+  }>;
+  /**
    * Release this environment. A first call that resolves with nothing means it is gone. A provider
    * whose environment is not a machine of its own can release it and still not prove that an agent
    * in it stopped; it then resolves with {@link AgentEnvironmentDestroyResult} instead. Read the
