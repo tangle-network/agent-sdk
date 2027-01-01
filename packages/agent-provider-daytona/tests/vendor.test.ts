@@ -90,11 +90,19 @@ describe("Daytona v2 vendor", () => {
 
   it("checkpoints as a ready image", async () => {
     const source = sandbox();
-    const get = vi.fn().mockResolvedValue({ state: "ready" });
+    const get = vi.fn().mockResolvedValue({ status: "ready" });
     seen.v2 = { get: vi.fn().mockResolvedValue(source), images: { get } };
     await expect(vendor().snapshots!.create("sbx_1", { name: "ckpt" })).resolves.toEqual({ id: "ckpt" });
     expect(source.captureImage).toHaveBeenCalledWith({ name: "ckpt" });
-    expect(get).toHaveBeenCalledWith("img_1", { wait: "ready" });
+    expect(get).toHaveBeenCalledWith("img_1", { wait: "ready", timeoutSeconds: 600 });
+  });
+
+  it.each([
+    [{ status: "failed", error: "disk full" }, "daytona snapshot: image ckpt is failed: disk full"],
+    [{ status: "building" }, "daytona snapshot: image ckpt is building"],
+  ])("refuses a checkpoint whose image is not ready: %o", async (image, message) => {
+    seen.v2 = { get: vi.fn().mockResolvedValue(sandbox()), images: { get: vi.fn().mockResolvedValue(image) } };
+    await expect(vendor().snapshots!.create("sbx_1", { name: "ckpt" })).rejects.toMatchObject({ code: "provision_failed", message });
   });
 
   it("lists only its own sandboxes that match the query", async () => {

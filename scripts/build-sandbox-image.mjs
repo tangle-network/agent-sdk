@@ -1,5 +1,5 @@
 // Builds the CLI Bridge box from renderBoxDockerfile() as a Docker image, an E2B template or a
-// Daytona snapshot. Logs go to stderr; the last stdout line is `<TARGET>=<name-or-id>`.
+// Daytona image. Logs go to stderr; the last stdout line is `<TARGET>=<name-or-id>`.
 // Usage: node scripts/build-sandbox-image.mjs --target <e2b|daytona|docker> [--name <name>]
 //          [--harnesses claude-code,...] [--print [--skip-pin-check]]
 import { spawnSync } from "node:child_process";
@@ -133,8 +133,10 @@ const targets = {
       // v2 takes the Dockerfile's contents, not its path.
       const image = await images.build(ImageBuilder.fromDockerfile(dockerfile), { name, ...(region ? { region } : {}) });
       await images.followBuildLogs(image.id, { onLogs: (chunk) => log(chunk.trimEnd()) });
-      const built = await images.get(image.id, { wait: "ready" });
-      log(`Daytona image ${name} is ${built.state}`);
+      // Without a budget this wait ends after one hold, whatever state the image reached.
+      const built = await images.get(image.id, { wait: "ready", timeoutSeconds: 1_800 });
+      if (built.status !== "ready") throw new Failure(`Daytona image ${name} is ${built.status}${built.error ? `: ${built.error}` : ""}`);
+      log(`Daytona image ${name} is ready`);
       return name;
     },
   },
