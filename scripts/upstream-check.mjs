@@ -735,6 +735,14 @@ async function main() {
     );
     process.exit(2);
   }
+  // A receipt an earlier release committed matches the path the workflow uploads,
+  // so a run that wrote none still had one to send. The runner's own checkout
+  // forgets them; the repository keeps them.
+  if (process.env.GITHUB_ACTIONS === "true") {
+    const receipts = join(root, "artifacts");
+    for (const file of existsSync(receipts) ? readdirSync(receipts) : [])
+      if (file.startsWith(`${upId}-`)) rmSync(join(receipts, file));
+  }
   await handler();
 }
 

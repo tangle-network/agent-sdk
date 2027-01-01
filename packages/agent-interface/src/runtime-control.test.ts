@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, expectTypeOf, it } from "vitest";
 import {
   AgentRunCancellationAcknowledgementSchema,
   AgentRunCancellationRequestSchema,
@@ -10,6 +10,7 @@ import {
   sameAgentRunControlRef,
 } from "./runtime-control.js";
 import { interactionRequestDigest } from "./interaction-envelope.js";
+import type { StreamEvent } from "./stream-events.js";
 
 describe("durable run control", () => {
   it("validates provider-neutral coordinates needed after process restart", () => {
@@ -196,7 +197,32 @@ describe("runtime event envelope", () => {
         sourceEventId: "event-2",
         raw: { vendor: { agentType: "reviewer" } },
       },
-    ];
+      { type: "native.session.observed", provider: "claude-code", nativeSessionId: "native-1" },
+      { type: "usage", inputTokens: 12, outputTokens: 0, costUsd: 0.01, scope: "turn", estimated: false },
+      { type: "todo", items: [{ id: "todo-1", text: "Run the tests", status: "in_progress" }] },
+      { type: "compaction", phase: "completed", summary: "The tests pass." },
+      { type: "background", id: "job-1", kind: "shell", status: "running" },
+      {
+        type: "background",
+        id: "job-2",
+        kind: "local_agent",
+        status: "running",
+        toolCallId: "call-1",
+        child: {
+          kind: "subagent",
+          parent: { kind: "child", id: "job-1" },
+          name: "Review tests",
+          model: "model-1",
+          inSession: "session-2",
+          turnId: "turn-1",
+          unobserved: true,
+          sourceEventId: "event-3",
+          time: { started: 1_000, updated: 1_200, ended: 1_300 },
+        },
+      },
+    ] satisfies StreamEvent[];
+    // A new event type without a sample above fails the type check.
+    expectTypeOf<Exclude<StreamEvent["type"], (typeof events)[number]["type"]>>().toBeNever();
     for (const event of events) {
       expect(CanonicalStreamEventSchema.parse(event)).toEqual(event);
     }
@@ -207,6 +233,46 @@ describe("runtime event envelope", () => {
         adminOverride: true,
       }),
     ).toThrow();
+  });
+
+  it("refuses background details that the event type does not have", () => {
+    const event = { type: "background", id: "job-1", kind: "shell", status: "running" };
+    for (const [child, path] of [
+      [{ name: "Build" }, ["child", "kind"]],
+      [{ kind: "other" }, ["child", "kind"]],
+      [{ kind: "shell", parent: { kind: "child" } }, ["child", "parent", "id"]],
+      [{ kind: "workflow", unobserved: false }, ["child", "unobserved"]],
+      [{ kind: "subagent", time: { started: -1 } }, ["child", "time", "started"]],
+      [{ kind: "subagent", prompt: "work" }, ["child"]],
+    ] as const) {
+      const parsed = CanonicalStreamEventSchema.safeParse({ ...event, child });
+      expect(parsed.error?.issues.map((issue) => issue.path), JSON.stringify(child)).toEqual([path]);
+    }
+  });
+
+  it("refuses a background child that ended before it started", () => {
+    const event = { type: "background", id: "job-1", kind: "shell", status: "exited" };
+    const parse = (ended: number) => CanonicalStreamEventSchema.safeParse({
+      ...event,
+      child: { kind: "shell", time: { started: 1_000, ended } },
+    });
+    expect(parse(1_000).success).toBe(true);
+    expect(parse(999).error?.issues).toMatchObject([
+      { path: ["child", "time", "ended"], message: "a child task end time cannot precede its start time" },
+    ]);
+  });
+
+  it("refuses a background child that is its own parent", () => {
+    const event = { type: "background", id: "job-1", kind: "shell", status: "running" };
+    const parse = (kind: "session" | "child") => CanonicalStreamEventSchema.safeParse({
+      ...event,
+      child: { kind: "shell", parent: { kind, id: "job-1" } },
+    });
+    // A session is another kind of thing, so its id may be the same word.
+    expect(parse("session").success).toBe(true);
+    expect(parse("child").error?.issues).toMatchObject([
+      { path: ["child", "parent", "id"], message: "a child task cannot be its own parent" },
+    ]);
   });
 
   it("preserves caller cancellation as a canonical terminal status", () => {

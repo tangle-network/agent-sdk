@@ -1,5 +1,17 @@
 # @tangle-network/agent-provider-tangle
 
+## 5.0.48
+
+### Patch Changes
+
+- 61774f0: `sandbox_exec` in the Sandbox MCP server waits 5 minutes for a command instead of 30 seconds, so an install or a test run can finish. `timeoutSeconds` sets up to 10 minutes, and `background` starts a longer command or a server and names a log file to look at later. A command stopped at its limit now says so, and what to do next.
+  
+  `sandbox_create` says when a sandbox stops by itself and what it bills until then. The limit stays 5 minutes without work; `idleMinutes` changes it.
+- 515500e: A turn's profile can name every harness that your installed `@tangle-network/sandbox` hosts. Before, the provider kept its own list and refused GitHub Copilot CLI, Qwen Code, DeepSeek Harness and goose, which Sandbox 1.0.1138 added. A Sandbox package that cannot host Gemini CLI (before 1.0.1138) now gets the refusal `harness_not_hostable` from the provider.
+- Updated dependencies [d8a3623]
+- Updated dependencies [61774f0]
+  - @tangle-network/agent-interface@5.10.67
+
 ## 5.0.47
 
 ### Patch Changes

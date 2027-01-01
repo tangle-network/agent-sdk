@@ -1,5 +1,14 @@
 # @tangle-network/agent-provider-cli-bridge
 
+## 2.0.44
+
+### Patch Changes
+
+- 61774f0: Requests to a CLI Bridge or a sandbox box don't follow redirects. If your `baseUrl` redirects, set it to the final address.
+- Updated dependencies [d8a3623]
+- Updated dependencies [61774f0]
+  - @tangle-network/agent-interface@5.10.67
+
 ## 2.0.43
 
 ### Patch Changes

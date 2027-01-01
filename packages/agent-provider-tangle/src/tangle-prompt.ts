@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { normalizeRuntimeBackendConfig } from "@tangle-network/sandbox";
+import { ALL_BACKEND_TYPES, normalizeRuntimeBackendConfig } from "@tangle-network/sandbox";
 import { projectAgentTerminalRecord } from "@tangle-network/sandbox/runtime";
 import {
   assertCliAuthReferenceSupported,
@@ -291,19 +291,6 @@ export type SandboxBackendFieldCoverage = Exhaustive<
 /** Harness ids the Sandbox SDK's backend profile can name. */
 type SandboxProfileHarness = NonNullable<NonNullable<BackendConfig["profile"]>["harness"]>;
 
-// The SDK exports no runtime list of profile harnesses, so this one is checked against its
-// type in both directions: an id the SDK adds or drops fails the build instead of drifting.
-const SANDBOX_PROFILE_HARNESS_LIST = [
-  "claude-code", "nanoclaw", "codex", "opencode", "kimi-code", "pi", "prime", "gemini", "hermes",
-  "openclaw", "amp", "factory-droids", "cursor", "grok", "nanocode", "exo", "acp", "cli-base",
-] as const satisfies readonly SandboxProfileHarness[];
-
-export type SandboxProfileHarnessCoverage = Exhaustive<
-  Exclude<SandboxProfileHarness, (typeof SANDBOX_PROFILE_HARNESS_LIST)[number]>
->;
-
-const SANDBOX_PROFILE_HARNESSES: ReadonlySet<HarnessType> = new Set<HarnessType>(SANDBOX_PROFILE_HARNESS_LIST);
-
 type AgentProfileSeat = NonNullable<AgentProfile["seats"]>[number];
 
 /** A profile whose every named harness, its own and each seat's, is one the Sandbox can host. */
@@ -325,13 +312,11 @@ export class TangleHarnessNotHostableError extends Error {
   }
 }
 
-function isSandboxProfileHarness(harness: HarnessType): harness is SandboxProfileHarness {
-  return SANDBOX_PROFILE_HARNESSES.has(harness);
-}
-
+/** The installed Sandbox package says which harnesses it hosts, so an update of it adds its new ones here. */
 function sandboxHostableHarness(harness: HarnessType): SandboxProfileHarness {
-  if (!isSandboxProfileHarness(harness)) throw new TangleHarnessNotHostableError(harness);
-  return harness;
+  const hosted = ALL_BACKEND_TYPES.find((type) => type === harness);
+  if (hosted === undefined) throw new TangleHarnessNotHostableError(harness);
+  return hosted;
 }
 
 function sandboxHostableProfile(profile: AgentProfile): SandboxProfile {
