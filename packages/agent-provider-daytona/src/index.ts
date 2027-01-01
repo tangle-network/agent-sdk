@@ -69,17 +69,27 @@ function daytonaVendor(config: Pick<DaytonaProviderOptions, "apiKey" | "target" 
       request.signal?.throwIfAborted();
       const image = request.snapshot ?? request.environment ?? config.snapshot ?? BOX_TEMPLATE_NAME;
       const pending = vendorCall("create", async () => {
-        const sandbox = await daytona().create(image, {
-          user: "node",
-          ...(request.name === undefined ? {} : { name: request.name }),
-          ...(config.target === undefined ? {} : { region: config.target }),
-          labels: { ...request.metadata },
-          env: request.env,
-          // The lifetime deletes the sandbox on the wall clock. v2's default is 300 seconds, so it is always set.
-          lifecyclePolicy: { timeoutSeconds: Math.ceil(request.lifetimeMs / 1000), onTimeout: "delete", idleExpirySeconds: -1 },
-          ...(request.egress?.mode === "blocked" ? { networkPolicy: { blockAll: true } } : {}),
-          ...(request.egress?.mode === "strict" ? { networkPolicy: { blockAll: true, allowDomains: [...request.egress.allowDomains] } } : {}),
-        });
+        const requested = async (): Promise<Sandbox> => {
+          try {
+            return await daytona().create(image, {
+              user: "node",
+              ...(request.name === undefined ? {} : { name: request.name }),
+              ...(config.target === undefined ? {} : { region: config.target }),
+              labels: { ...request.metadata },
+              env: request.env,
+              // The lifetime deletes the sandbox on the wall clock. v2's default is 300 seconds, so it is always set.
+              lifecyclePolicy: { timeoutSeconds: Math.ceil(request.lifetimeMs / 1000), onTimeout: "delete", idleExpirySeconds: -1 },
+              ...(request.egress?.mode === "blocked" ? { networkPolicy: { blockAll: true } } : {}),
+              ...(request.egress?.mode === "strict" ? { networkPolicy: { blockAll: true, allowDomains: [...request.egress.allowDomains] } } : {}),
+            });
+          } catch (error) {
+            // A create that fails after it was accepted names the sandbox it leaves behind.
+            const leftover = (error as { sandboxId?: unknown }).sandboxId;
+            if (typeof leftover === "string") await daytona().get(leftover).then((left) => left.delete()).catch(() => undefined);
+            throw error;
+          }
+        };
+        const sandbox = await requested();
         try {
           // v2 `create` returns after its wait budget whatever state the sandbox reached.
           await sandbox.wait({ until: "started", timeoutSeconds: READY_TIMEOUT_SECONDS });
