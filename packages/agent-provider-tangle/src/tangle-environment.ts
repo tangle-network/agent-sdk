@@ -73,11 +73,13 @@ import {
 } from "./tangle-environment-validation.js";
 import {
   environmentDestruction,
+  environmentSleep,
   interruptExecutionAfterAbort,
 } from "./tangle-environment-control.js";
 import { dispatchEnvironmentRun } from "./tangle-environment-dispatch.js";
 import { sandboxSessionAsAgentSession } from "./tangle-environment-session.js";
 import { tangleInteractionResponder } from "./tangle-interaction-response.js";
+import { DEFAULT_TANGLE_READY_TIMEOUT_MS } from "./tangle-readiness.js";
 import { createExecutionUsageLog } from "./tangle-usage-log.js";
 import { createStepUsageFold } from "./tangle-step-usage.js";
 import { observeTangleEnvironment } from "./tangle-observation.js";
@@ -106,6 +108,7 @@ export async function sandboxInstanceAsEnvironment(
     confidentialAttestationVerifier?: TangleConfidentialAttestationVerifier;
     requireNativeSessionCapture?: boolean;
     ephemeral?: boolean;
+    readyTimeoutMs?: number;
     requireCliAuthReferences?: boolean;
     credentialSource?: ProfileCredentialSource;
     freeModel?: string;
@@ -385,6 +388,8 @@ export async function sandboxInstanceAsEnvironment(
       await awaitWithSignal(box.refresh?.(options?.signal), options?.signal);
       options?.signal?.throwIfAborted();
     },
+    ...(request?.ephemeral === true ? {}
+      : environmentSleep(box, client, request?.readyTimeoutMs ?? DEFAULT_TANGLE_READY_TIMEOUT_MS)),
     ...(support.destroy ? { destroy: environmentDestruction(box, request?.ephemeral === true) } : {}),
   };
   bindTangleEvidenceEnvironment(environment, box);

@@ -52,6 +52,7 @@ import { verifyWorkspaceCheckpointDigests } from "./tangle-checkpoint-verify.js"
 import {
   awaitSandboxRunning,
   DEFAULT_TANGLE_READY_TIMEOUT_MS,
+  resumeSandbox,
   servedSandbox,
 } from "./tangle-readiness.js";
 import { nativeFreeModel, profileCredentialSource, TANGLE_NATIVE_FREE_MODEL, type ProfileCredentialSource } from "./model-credential-source.js";
@@ -495,6 +496,7 @@ export function createTangleProvider(
           ...(requestedResources === undefined
             ? {}
             : { resources: requestedResources }),
+          readyTimeoutMs,
           credentialSource,
           ...(freeModel === undefined ? {} : { freeModel }),
           ...(options.ephemeral ? { ephemeral: true } : {}),
@@ -625,7 +627,7 @@ export function createTangleProvider(
             // The new live container must prove capture, output support and any retained budget.
             if (options.requireNativeSessionCapture || outputSchemaDigest !== undefined ||
                 box.metadata?.[MODEL_SEND_BUDGET_METADATA_KEY] !== undefined) {
-              await resumeForReconnect(box, options.client, readyTimeoutMs, operation?.signal);
+              await resumeSandbox(box, options.client, readyTimeoutMs, operation?.signal);
               if (options.requireNativeSessionCapture) requireNativeCaptureProof(box);
             }
             let backendType: string | undefined;
@@ -665,6 +667,7 @@ export function createTangleProvider(
               declaredCapabilities,
               operation?.signal ? { signal: operation.signal } : undefined,
               {
+                readyTimeoutMs,
                 ...confidentialVerifierOption(options.confidentialAttestationVerifier),
                 ...(options.ephemeral ? { ephemeral: true } : {}),
                 ...(outputSchemaDigest === undefined ? {} : { outputSchemaDigest }),
@@ -753,46 +756,6 @@ export function createTangleProvider(
         }
       : {}),
   };
-}
-
-/**
- * Wait for a usable sandbox before a reconnect reads its container.
- *
- * The platform suspends a sandbox after its idle timeout (30 minutes by
- * default) and nothing resumes it on access. A root turn stalled on an
- * upstream 429 for that long comes back to a stopped box; without a resume,
- * every later reconnect finds no live backend and refuses identically until
- * the driver exhausts its attempts. After the resume the sidecar reports the
- * interrupted execution as a terminal failure, so the caller settles that
- * execution and replaces it once instead of dispatching beside it.
- * A box can also report running while its replacement filesystem incarnation
- * is still becoming ready. The same SDK wait closes that gap before backend
- * status is read.
- */
-async function resumeForReconnect(
-  box: SandboxInstanceLike,
-  client: TangleProviderOptions["client"],
-  timeoutMs: number,
-  signal: AbortSignal | undefined,
-): Promise<void> {
-  // A running lifecycle status can precede the filesystem incarnation and
-  // selected backend becoming readable after a container restart. The SDK's
-  // waitFor("running") also waits for that incarnation to be ready.
-  if (box.status === "stopped") {
-    if (!box.resume) {
-      throw new Error(`Tangle sandbox ${box.id} is stopped and the linked client cannot resume it`);
-    }
-    try {
-      await awaitWithSignal(box.resume({ timeoutMs, ...(signal ? { signal } : {}) }), signal);
-    } catch (error) {
-      signal?.throwIfAborted();
-      // Another reconnect may have resumed the same box first; its state decides.
-      await box.refresh?.(signal).catch(() => undefined);
-      const after = statusFromUnknown(box.status);
-      if (after !== "running" && after !== "pending" && after !== "provisioning") throw error;
-    }
-  }
-  await awaitSandboxRunning(box, client, { timeoutMs, ...(signal ? { signal } : {}) });
 }
 
 async function resolveBackend(
