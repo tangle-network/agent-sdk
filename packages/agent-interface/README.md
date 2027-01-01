@@ -157,7 +157,8 @@ An authored `AgentProfile.outputFile` selects that output for one profile; it is
 Use `AgentProfile.outputSchema` to require a native JSON object result for one
 profile. The schema participates in profile identity. A provider must advertise
 `structuredOutput.jsonSchema` and return its terminal value with the exact schema
-digest. A profile can select either `outputSchema` or `outputFile`.
+digest. A value past the bounds of the contract travels as the text `value_json`;
+read a receipt with `agentStructuredOutputResultSchema`, which takes both forms. A profile can select either `outputSchema` or `outputFile`.
 Runtime resolves the policy before provider materialization; other profiles keep their existing output mode.
 Its request binds one canonical managed-workspace-relative path to the exact admitted control reference.
 A published result identifies the stopped source, immutable preserved regular file, raw byte length and SHA-256,

@@ -4,7 +4,7 @@ import {
   AgentRunModelChangeAcknowledgementSchema,
   agentRunModelChangeAcknowledgementMatchesRequest,
   sameAgentRunControlRef,
-  agentStructuredOutputReceiptSchema,
+  agentStructuredOutputResultSchema,
   CanonicalStreamEventSchema,
   boundedEventContentRecordSchema,
   type AgentExactRunControlRef,
@@ -352,12 +352,12 @@ export function environmentEventFromSandboxEvent(
     ? undefined
     : declaredModes[0] as AgentEnvironmentEvent["usageMode"] ??
       (terminal ? "cumulative" : undefined);
-  const receipt = record.type === "raw" ? nativeStructuredReceipt(data) : undefined;
+  const structured = record.type === "raw" ? nativeStructuredReceipt(data) : undefined;
   // Preserve the public resume key without promoting it to native attribution.
-  const normalized: StreamEvent | undefined = receipt
-    ? { type: "raw", backend: "claude-code", event: { type: "structured_output", data: receipt } }
+  const normalized: StreamEvent | undefined = structured
+    ? { type: "raw", backend: "claude-code", event: { type: "structured_output", data: structured.receipt } }
     : normalizeSandboxEvent(record.type, data, identity);
-  let eventData = receipt ? bindStructuredReceipt(data, receipt.schemaDigest, expected) : data;
+  let eventData = structured ? bindStructuredReceipt(data, structured.schemaDigest, expected) : data;
   if (record.type === "stream.terminal" && typeof record.id === "string") {
     // Sidecar positions this announcement at the last journal record it delivered.
     // Give the announcement its own replay-stable identity and keep the SSE resume position.
@@ -388,7 +388,9 @@ function nativeStructuredReceipt(data: EventRecord) {
     native !== null && typeof native === "object" && !Array.isArray(native) &&
     (native as EventRecord).type === "structured_output"
   ) {
-    return agentStructuredOutputReceiptSchema.parse((native as EventRecord).data);
+    const { data: receipt } = native as EventRecord;
+    // The receipt goes on as it came: a value that travels as text exceeds the bounds of `normalized`.
+    return { receipt, schemaDigest: agentStructuredOutputResultSchema.parse(receipt).schemaDigest };
   }
 }
 
