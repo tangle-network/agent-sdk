@@ -1,5 +1,12 @@
 # @tangle-network/agent-interface
 
+## 5.10.71
+
+### Patch Changes
+
+- cb432f6: The profile guide says that its example connects to DeepWiki, a public service, and when to leave it out.
+- 71e65f5: Carry a structured result that is larger than the bounds of `value`. A receipt may hold `value_json`, the JSON text of the object, in place of `value`. Parse either one with `agentStructuredOutputResultSchema`, which returns the digest and the whole value. `agentStructuredOutputReceiptSchema` is unchanged. The Tangle provider accepts both forms and passes the receipt on as it came.
+
 ## 5.10.70
 
 ### Patch Changes
