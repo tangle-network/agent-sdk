@@ -134,7 +134,7 @@ Events declare this distinction with the existing `usageMode` field.
 Measured usage requires explicit `estimated: false` and valid reported input and output totals; `estimated: true` is an estimate, and absent provenance remains unknown.
 Observed zero is retained. Missing cache classes and cost remain unknown; `cost_scope` applies only to cost.
 `usage.cost` is a billed amount and nothing else. A price the Bridge names as an estimate (a runner's own figure from token rates, `estimated_cost` on the wire or `estimatedCostUsd` in a retained session's usage event) arrives as `usage.estimatedCost` with `usage.costStatus: "estimated"`: nobody was billed it, and a subscription seat is not billed per token. `tokenUsageCostStatus(usage)` from `@tangle-network/agent-interface` answers `known`, `estimated` or `unknown` for any usage. In a sum, one estimated part makes the total an estimate, and a part with neither amount leaves the total unknown. A runner that reports tokens and no price (Codex) stays unknown.
-The numeric `result.usage` compatibility projection alone does not certify complete measured usage.
+`result.usage` is absent when any receipt left out its input or output count, and carries `tokensKnown: false` when the counters are an estimate. The event of such a receipt carries `data.tokensKnown: false`.
 Old peers and opaque canonical native envelopes remain readable with uncertified provenance; nested native or application records cannot assert host observation authority.
 When `dispatch()` receives no `sessionId`, it creates one from that turn's stable run id and returns it.
 Replay and result reads fail loudly after cli-bridge's configured replay retention expires.
@@ -352,6 +352,7 @@ It holds no account, so it states no plan, credit balance, quota, or billing per
 Those five surfaces are never claimed in the capability document and always carry `unavailable` with the reason.
 
 The usage of one run is summed across its events and attributed to that run's execution id, which the observation carries as the provenance source.
+An estimate or a partial receipt withdraws that run's total, because the rest is then no measurement of the whole run.
 An environment rebuilt with `provider.get(id)` has measured nothing yet, so it reports the usage surface as unavailable until a turn completes through it.
 The endpoint holds only a scheme, a host, and an explicit port; userinfo, path, and query are dropped, and the bearer beside the base URL is never read.
 

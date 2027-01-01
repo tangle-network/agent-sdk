@@ -8,6 +8,7 @@ import {
   observationOf,
   type AgentEnvironmentObservation,
 } from "./environment-observation.js";
+import { CanonicalStreamEventSchema } from "./runtime-control.js";
 
 const provenance = {
   origin: "measured" as const,
@@ -108,6 +109,22 @@ describe("AgentEnvironmentObservationSchema", () => {
   it("parses a fully populated observation", () => {
     const observation = makeObservation();
     expect(AgentEnvironmentObservationSchema.parse(observation)).toEqual(observation);
+  });
+
+  it("carries usage that says its counters are no measurement", () => {
+    const observation = makeObservation();
+    const usage = { inputTokens: 100, outputTokens: 50, tokensKnown: false as const };
+    const modelUsage = { state: "known" as const, value: usage, provenance };
+    expect(AgentEnvironmentObservationSchema.parse({ ...observation, modelUsage }).modelUsage)
+      .toEqual(modelUsage);
+    expect(CanonicalStreamEventSchema.parse({
+      type: "child-task",
+      childId: "child-1",
+      status: "running",
+      time: { started: 1, updated: 2 },
+      usage,
+      sourceEventId: "event-1",
+    })).toMatchObject({ usage });
   });
 
   it("validates a provider that declares no observed surfaces", () => {

@@ -2,10 +2,11 @@ import {
   RuntimeEventEnvelopeSchema,
   type RuntimeEventEnvelope,
   type StreamEvent,
-  type TokenUsage,
 } from "@tangle-network/agent-interface";
 import type { AgentEnvironmentEvent } from "@tangle-network/agent-interface/environment-provider";
+import { lacksTokenMeasurement, wireUsageFromNativeEvent } from "./usage-total.js";
 import {
+  modelRequestsFromOpenAi,
   providerUsageFromOpenAi as recordValue,
   responseIdentityFromOpenAi,
   usageFromOpenAi,
@@ -47,7 +48,9 @@ export function retainedCanonicalEvent(
   const event = envelope.event;
   // Native Bridge observations arrive inside the canonical raw event.
   const nativeEvent = event.type === "raw" ? recordValue(event.event) : undefined;
-  const usage = usageFromNativeEvent(nativeEvent);
+  const wireUsage = wireUsageFromNativeEvent(nativeEvent);
+  const usage = usageFromOpenAi(wireUsage);
+  const modelRequests = modelRequestsFromOpenAi(wireUsage);
   const usageMode = nativeEvent?.type === "usage" &&
     (nativeEvent.usageMode === "delta" || nativeEvent.usageMode === "cumulative")
     ? nativeEvent.usageMode
@@ -64,6 +67,8 @@ export function retainedCanonicalEvent(
     data: {
       ...eventPayload(event),
       ...identity,
+      ...(modelRequests === undefined ? {} : { modelRequests }),
+      ...(lacksTokenMeasurement(wireUsage) ? { tokensKnown: false } : {}),
       eventId: envelope.eventId,
       sequence: envelope.sequence,
       cursor: frame.id,
@@ -114,21 +119,6 @@ function parseEnvelope(data: string): RuntimeEventEnvelope {
 function eventPayload(event: StreamEvent): Record<string, unknown> {
   const { type: _type, ...payload } = event;
   return payload;
-}
-
-function usageFromNativeEvent(providerEvent: Record<string, unknown> | undefined): TokenUsage | undefined {
-  if (providerEvent?.type !== "usage") return undefined;
-  const data = recordValue(providerEvent.data);
-  const usage = recordValue(providerEvent.usage) ?? recordValue(data?.usage);
-  if (!usage) return undefined;
-  return usageFromOpenAi({
-    prompt_tokens: usage.inputTokens, completion_tokens: usage.outputTokens,
-    total_tokens: usage.totalTokens, cache_read_input_tokens: usage.cacheReadInputTokens,
-    cache_write_input_tokens: usage.cacheCreationInputTokens, reasoning_tokens: usage.reasoningTokens,
-    cost: usage.cost,
-    // A retained session names the runner's own price for a result beside the counters.
-    estimated_cost: data?.estimatedCostUsd,
-  });
 }
 
 function isBaseTenInteger(value: string): boolean {

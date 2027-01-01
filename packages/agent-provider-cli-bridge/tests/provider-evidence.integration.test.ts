@@ -106,6 +106,7 @@ actualBridge("actual cli-bridge native response evidence", () => {
         expect(result.usage).toBeUndefined();
       } else if (scenario === "estimated") {
         expect(rawUsage.estimated).toBe(true);
+        expect(result.usage?.tokensKnown).toBe(false);
       } else {
         const inputTokens = scenario === "zero" ? 0 : 15;
         const outputTokens = scenario === "zero" ? 0 : 11;
@@ -113,12 +114,14 @@ actualBridge("actual cli-bridge native response evidence", () => {
         expect(result.usage).toMatchObject({ inputTokens, outputTokens });
         expect(rawUsage.cost).toBeUndefined();
       }
-      // A Bridge estimate is not a measured receipt, so each event that carries one says so.
+      // An estimate or a partial receipt is no measured total, so each event that carries one says so.
       const estimates = result.events?.filter(event =>
         (event.providerEvent as { usage?: { estimated?: unknown } } | undefined)?.usage?.estimated === true) ?? [];
       expect(estimates.length > 0).toBe(scenario === "estimated");
       expect(estimates.every(event => event.data.tokensKnown === false)).toBe(true);
-      expect(result.events?.some(event => event.data.tokensKnown === false)).toBe(scenario === "estimated");
+      expect(result.events?.some(event => event.data.tokensKnown === false)).toBe(["estimated", "partial"].includes(scenario));
+      expect((await environment.observe!()).modelUsage?.state)
+        .toBe(["estimated", "partial"].includes(scenario) ? "unavailable" : "known");
       if (scenario === "ring-conflict") {
         expect(result.events).toHaveLength(1024);
         expect(result.events?.some(event => event.data.provider_models !== undefined)).toBe(false);

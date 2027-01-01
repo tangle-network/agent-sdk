@@ -1088,6 +1088,85 @@ describe("cli-bridge native retained sessions", () => {
     expect(requests.filter((request) => request.url.endsWith("/events")).at(-1)?.since).toBe("3");
   });
 
+  // The Bridge reports one receipt for each model call, with its own counters beside the portable
+  // ones. A call that reported only part of its tokens carries no portable usage at all.
+  it.each([
+    { scenario: "complete", measured: true },
+    { scenario: "one call without an input count", measured: false },
+    { scenario: "one call that measured zero", measured: true },
+  ])("reports the same usage live, in the result and after a restart: $scenario", async ({ scenario, measured }) => {
+    const receipt = (usage: Record<string, unknown>, portable?: Record<string, unknown>) => ({
+      type: "raw",
+      backend: "pi",
+      event: {
+        type: "usage",
+        data: { modelRequests: 1, usage, estimatedCostUsd: 0.25 },
+        ...(portable === undefined ? {} : { usage: portable }),
+        usageMode: "delta",
+        providerEvent: { usage },
+      },
+    });
+    const base = { model_requests: 1, estimated: false, cost_known: false };
+    const whole = receipt(
+      { ...base, prompt_tokens: 3, completion_tokens: 2 }, { inputTokens: 3, outputTokens: 2 });
+    const middle = scenario === "one call without an input count"
+      ? receipt({ ...base, completion_tokens: 40 })
+      : scenario === "one call that measured zero"
+        ? receipt({ ...base, prompt_tokens: 0, completion_tokens: 0 }, { inputTokens: 0, outputTokens: 0 })
+        : whole;
+    const options = {
+      baseUrl,
+      defaultModel: model,
+      capabilities: defaultCliBridgeCapabilities("pi"),
+      fetch: createNativeFetch([], [
+        ...[whole, middle, whole].map((event, index) => nativeEnvelope(index + 1, event)),
+        nativeEnvelope(4, { type: "status", status: "completed" }),
+      ]),
+    };
+    const environment = await createCliBridgeProvider(options).create({
+      idempotencyKey: environmentId,
+      profile: { name: "native-pi", harness: "pi" },
+    });
+    const live: string[] = [];
+    const marks: unknown[] = [];
+    for await (const event of environment.stream({
+      prompt: "run three model calls",
+      sessionId,
+      turnId: "native-turn",
+      executionId: nativeRunId,
+    })) {
+      if (event.usageMode === undefined) continue;
+      live.push((await environment.observe!()).modelUsage!.state);
+      marks.push(event.data.tokensKnown);
+    }
+    const session = environment.session!(sessionId);
+    const controlRef = session.controlRef;
+    if (!controlRef) throw new Error("the native stream left no exact run reference");
+    const result = await session.result();
+    const rebuilt = (await createCliBridgeProvider(options).get!(environment.id))!;
+    const replay = await rebuilt.session!(sessionId, { controlRef }).result();
+
+    const tokens = scenario === "complete"
+      ? { inputTokens: 9, outputTokens: 6 } : { inputTokens: 6, outputTokens: 4 };
+    const total = { ...tokens, estimatedCost: 0.75, costStatus: "estimated" };
+    expect(live).toEqual(measured
+      ? ["known", "known", "known"] : ["known", "unavailable", "unavailable"]);
+    expect(marks).toEqual(measured ? [undefined, undefined, undefined] : [undefined, false, undefined]);
+    expect(result.usage).toEqual(measured ? total : undefined);
+    expect(result.metadata).toMatchObject({
+      modelRequests: 3,
+      provider_usage: { model_requests: 3, completion_tokens: measured ? tokens.outputTokens : 44, estimated: false },
+    });
+    expect(result.metadata?.provider_usage).toHaveProperty("estimated_cost", 0.75);
+    expect(replay.usage).toEqual(result.usage);
+    expect(replay.metadata).toEqual(result.metadata);
+    for (const handle of [environment, rebuilt]) {
+      expect((await handle.observe!()).modelUsage).toMatchObject(measured
+        ? { state: "known", value: total, provenance: { source: controlRef.executionId } }
+        : { state: "unavailable" });
+    }
+  });
+
   it("rejects a native replay response without the accepted run identity", async () => {
     const requests: Array<{
       url: string;

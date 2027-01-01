@@ -37,6 +37,7 @@ import {
   toolResultsFromDelta,
   usageFromOpenAi,
 } from "./wire.js";
+import { lacksTokenMeasurement } from "./usage-total.js";
 
 function subscriptionRemediation(error: Record<string, unknown>) {
   const { cause, fix, harness, provider } = error;
@@ -231,8 +232,7 @@ export async function* streamCliBridgeTurn(
         data: {
           ...identityData,
           ...(nextModelRequests === undefined ? {} : { modelRequests: nextModelRequests }),
-          // The Bridge estimates counters for a CLI that reported none; they are not measured tokens.
-          ...(rawUsage?.estimated === true ? { tokensKnown: false } : {}),
+          ...(lacksTokenMeasurement(rawUsage) ? { tokensKnown: false } : {}),
         },
         ...(nextUsage ? { usage: nextUsage } : {}),
         usageMode: "delta",
@@ -500,7 +500,7 @@ async function* finishCliBridgeStream(
           ...(finalModelRequests === undefined
             ? {}
             : { modelRequests: finalModelRequests }),
-          ...(result.providerUsage?.estimated === true ? { tokensKnown: false } : {}),
+          ...(lacksTokenMeasurement(result.providerUsage) ? { tokensKnown: false } : {}),
         },
         ...(result.usage ? { usage: result.usage } : {}),
         ...(result.providerUsage ? { usageMode: "cumulative" as const } : {}),

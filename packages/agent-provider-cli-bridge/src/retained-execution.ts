@@ -2,8 +2,6 @@ import {
   AgentTurnResultSchema,
   CONTRACT_MAX_ARRAY_LENGTH,
   type StreamEvent,
-  type TokenUsage,
-  tokenUsageCostStatus,
 } from "@tangle-network/agent-interface";
 import type {
   AgentEnvironmentEvent,
@@ -46,7 +44,8 @@ import {
   requestHeaders,
   trimSlash,
 } from "./transport.js";
-import { modelRequestCount, providerUsageFromOpenAi, responseIdentityFromOpenAi, usageFromOpenAi } from "./wire.js";
+import { createCliBridgeUsageTotal } from "./usage-total.js";
+import { modelRequestCount, responseIdentityFromOpenAi } from "./wire.js";
 import { lookupCliBridgeContext } from "./context-transfer.js";
 
 export const MAX_CLI_BRIDGE_RESULT_EVENTS = 1_024;
@@ -410,9 +409,7 @@ export async function collectCliBridgeTurnResult(
   const events: AgentEnvironmentEvent[] = [];
   let eventCount = 0;
   let text = "";
-  let usage: TokenUsage | undefined;
-  let providerUsage: Record<string, unknown> | undefined;
-  let providerTokensSeen = false;
+  const total = createCliBridgeUsageTotal();
   const providerModels = new Set<string>();
   let observedModelRequests = 0;
   let modelRequestsKnown = false;
@@ -434,15 +431,7 @@ export async function collectCliBridgeTurnResult(
         const delta = visibleTextDelta(event);
         if (delta !== undefined) text += delta;
       }
-      const observedUsage = providerUsageFromOpenAi(providerUsageFromOpenAi(event.providerEvent)?.usage);
-      const rawUsage = observedUsage ??
-        (event.usage ? { prompt_tokens: event.usage.inputTokens, completion_tokens: event.usage.outputTokens } : undefined);
-      if (rawUsage) {
-        providerUsage = foldProviderUsage(providerUsage, rawUsage, event.usageMode, providerTokensSeen);
-        providerTokensSeen = event.usageMode === "cumulative"
-          ? hasTokenReceipt(rawUsage) : providerTokensSeen || hasTokenReceipt(rawUsage);
-      }
-      usage = observedUsage ? usageFromOpenAi(providerUsage) : addTokenUsage(usage, event.usage, event.usageMode);
+      total.add(event);
       for (const model of responseIdentityFromOpenAi(event.data)?.provider_models ?? []) {
         providerModels.add(model);
         if (providerModels.size > CONTRACT_MAX_ARRAY_LENGTH) throw new Error("cli-bridge provider model observations exceed contract bounds");
@@ -457,7 +446,7 @@ export async function collectCliBridgeTurnResult(
       if (modelRequests !== undefined) {
         if (event.type === "result") {
           terminalModelRequests = modelRequests;
-        } else if (event.type === "usage") {
+        } else {
           observedModelRequests += modelRequests;
           modelRequestsKnown = true;
         }
@@ -497,6 +486,7 @@ export async function collectCliBridgeTurnResult(
         ...events.slice(eventCount % MAX_CLI_BRIDGE_RESULT_EVENTS),
         ...events.slice(0, eventCount % MAX_CLI_BRIDGE_RESULT_EVENTS),
       ];
+  const usage = total.usage;
   return AgentTurnResultSchema.parse({
     text,
     success,
@@ -526,7 +516,7 @@ export async function collectCliBridgeTurnResult(
       ...(servedModel === undefined ? {} : { model: servedModel }),
       ...(providerModels.size ? { provider_models: [...providerModels] } : {}),
       ...(success && providerModels.size === 1 ? { provider_model: [...providerModels][0] } : {}),
-      ...(providerUsage === undefined ? {} : { provider_usage: providerUsage }),
+      ...(total.wire === undefined ? {} : { provider_usage: total.wire }),
       ...(systemFingerprint === undefined ? {} : { system_fingerprint: systemFingerprint }),
     },
     events: resultEvents,
@@ -553,76 +543,4 @@ export function visibleTextDelta(event: AgentEnvironmentEvent): string | undefin
       : undefined;
   }
   return typeof event.data.delta === "string" ? event.data.delta : undefined;
-}
-
-/** Respect cumulative receipts and keep missing optional classes unknown. */
-export function addTokenUsage(
-  current: TokenUsage | undefined,
-  next: TokenUsage | undefined,
-  mode?: "delta" | "cumulative",
-): TokenUsage | undefined {
-  if (mode === "cumulative") return next ? { ...next } : undefined;
-  if (!next) return current;
-  if (!current) return { ...next };
-  const sum = Object.fromEntries(Object.entries(next).flatMap(([key, count]) => {
-    if (key === "tokensKnown" || key === "cost" || key === "estimatedCost" || typeof count !== "number") return [];
-    const prior = current[key as Exclude<keyof TokenUsage, "tokensKnown" | "costStatus">];
-    return prior === undefined ? [] : [[key, prior + count]];
-  })) as unknown as TokenUsage;
-  // Billed amounts add up to a billed amount. One estimate among the parts makes the total an
-  // estimate, and a part with neither leaves the total unknown: no amount and no status.
-  const statuses = [tokenUsageCostStatus(current), tokenUsageCostStatus(next)];
-  const amount = (current.cost ?? current.estimatedCost ?? 0) + (next.cost ?? next.estimatedCost ?? 0);
-  if (statuses.every((status) => status === "known")) {
-    sum.cost = amount;
-  } else if (!statuses.includes("unknown")) {
-    sum.estimatedCost = amount;
-    sum.costStatus = "estimated";
-  }
-  // A sum with an unmeasured part is not a measurement.
-  return current.tokensKnown === false || next.tokensKnown === false
-    ? { ...sum, tokensKnown: false }
-    : sum;
-}
-
-const TOKEN_FIELDS = ["prompt_tokens", "input_tokens", "completion_tokens", "output_tokens", "total_tokens",
-  "fresh_input_tokens", "cache_read_input_tokens", "cache_write_input_tokens", "cache_creation_input_tokens", "reasoning_tokens"];
-const hasTokenReceipt = (usage: Record<string, unknown>): boolean =>
-  TOKEN_FIELDS.some(key => key in usage) || "estimated" in usage;
-
-/** Coverage lives outside the bounded event ring: a later delta cannot fill an earlier omission. */
-function foldProviderUsage(
-  current: Record<string, unknown> | undefined,
-  next: Record<string, unknown>,
-  mode: AgentEnvironmentEvent["usageMode"],
-  hasPriorTokens: boolean,
-): Record<string, unknown> {
-  if (!current || mode === "cumulative") return { ...next };
-  const folded = { ...current, ...next };
-  if (hasTokenReceipt(next)) {
-    for (const key of [...TOKEN_FIELDS, "model_requests"]) {
-      const value = next[key], prior = current[key];
-      if (typeof value === "number" && Number.isSafeInteger(value) && value >= 0 &&
-        (!hasPriorTokens || (typeof prior === "number" && Number.isSafeInteger(prior) && prior >= 0))) {
-        const count = value + (hasPriorTokens ? prior as number : 0);
-        if (Number.isSafeInteger(count)) { folded[key] = count; continue; }
-      }
-      delete folded[key];
-    }
-    const estimated = current.estimated === true || next.estimated === true ? true :
-      next.estimated === false && (!hasPriorTokens || current.estimated === false) ? false : undefined;
-    if (estimated === undefined) delete folded.estimated;
-    else folded.estimated = estimated;
-  }
-  if (next.cost_scope !== "total") {
-    const cost = current.cost, delta = next.cost;
-    if (current.cost_known === true && next.cost_known === true && typeof cost === "number" && typeof delta === "number") {
-      folded.cost = cost + delta;
-    } else { delete folded.cost; folded.cost_known = false; }
-    // An estimate adds up the same way, and a part without one leaves the total without one.
-    const estimate = current.estimated_cost, deltaEstimate = next.estimated_cost;
-    if (typeof estimate === "number" && typeof deltaEstimate === "number") folded.estimated_cost = estimate + deltaEstimate;
-    else delete folded.estimated_cost;
-  }
-  return folded;
 }

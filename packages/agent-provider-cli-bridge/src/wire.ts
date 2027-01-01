@@ -418,6 +418,8 @@ export function usageFromOpenAi(value: unknown): TokenUsage | undefined {
   const outputTokens = nonNegativeSafeInteger(record.completion_tokens) ?? nonNegativeSafeInteger(record.output_tokens);
   if (inputTokens === undefined || outputTokens === undefined) return undefined;
   const usage: TokenUsage = { inputTokens, outputTokens };
+  // The Bridge estimates counters for a runner that reported none. They are no measurement.
+  if (record.estimated === true) usage.tokensKnown = false;
   for (const [key, wireKey] of [
     ["totalTokens", "total_tokens"], ["cacheReadInputTokens", "cache_read_input_tokens"],
     ["cacheCreationInputTokens", "cache_write_input_tokens"], ["reasoningTokens", "reasoning_tokens"],
@@ -488,7 +490,7 @@ function nonNegativeSafeInteger(value: unknown): number | undefined {
     : undefined;
 }
 
-function finiteNonNegativeNumber(value: unknown): number | undefined {
+export function finiteNonNegativeNumber(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) && value >= 0
     ? value
     : undefined;
