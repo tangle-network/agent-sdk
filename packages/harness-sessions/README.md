@@ -245,10 +245,13 @@ A receipt records `acceptedBy: null` when nobody supplied an answer.
 
 ### What continues between harnesses
 
-**All 36 pairs await real-program verification.** Rows identify the source reader.
+Rows identify the source reader.
 Columns identify the destination writer. The cells describe ordinary conversation
 text and completed tool calls with object arguments and textual results, with a
 terminal available. Same-harness cells use the SDK to create a new session.
+
+<!-- BEGIN score-continue table -->
+**All 36 pairs await real-program verification.**
 
 | From ↓ / On → | [Claude Code](src/continue-claude.ts) | [Codex](src/continue-codex.ts) | [OpenCode](src/continue-opencode.ts) | [Pi](src/continue-pi.ts) | [Kimi Code](src/continue-kimi.ts) | [Grok](src/continue-grok.ts) |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -258,6 +261,13 @@ terminal available. Same-harness cells use the SDK to create a new session.
 | [Pi](src/formats/pi.ts) | whole | whole | whole | whole | calls as text | whole |
 | [Kimi Code](src/formats/kimi.ts) | whole | whole | whole | whole | calls as text | whole |
 | [Grok](src/formats/grok.ts) | whole | whole | whole | whole | calls as text | whole |
+
+Recorded ordinary-session continue observations: 0 scored, 0 failed.
+<!-- END score-continue table -->
+
+The offline scorer generates this table. To regenerate the checked-in Markdown
+from its aggregate data, run `node scripts/score-continue.mjs table --write`
+in the package directory. Use `table --check` to detect a stale copy.
 
 **whole** means the writer has native records for the selected text, calls and
 results. **calls as text** means the destination gets a readable record of the
@@ -392,3 +402,21 @@ It prints reported counts from older recorders separately from scored answers.
 Include the SDK's `receipt.counts` on an observation for per-kind changed
 and omitted counts. A missing or incomplete receipt produces `?` in the
 corresponding column. An unobserved pair stays in the table as `missing`.
+
+After collecting a full campaign, run the following in the package directory.
+The first command replaces the published aggregate with the selected campaign's
+ordinary-session observations. Review that change alongside the generated table.
+
+```sh
+node scripts/score-continue.mjs pair-data keys.json observations.jsonl
+node scripts/score-continue.mjs table --write
+node scripts/score-continue.mjs table --check
+```
+
+The aggregate includes identified `short` and `many-tool-calls` continue runs.
+An accepted receipt on a scored answer can lower a pair's expected fidelity.
+An unobserved pair uses its source-level expectation. A failed run contributes
+to the failure count. Record an unsupported destination as `outcome: "unsupported"`
+with its nonzero exit code. For Kimi Code, record `terminal: true` to identify
+an interactive refusal. These refusals yield **not possible** in the campaign table. Neither a fact score nor a write receipt qualifies a pair.
+The SDK lookup and the table read the same [scorer data](src/continue-pair-data.json).
