@@ -19,7 +19,7 @@ The sandbox boots `template` (default: the box template `pnpm build:sandbox-imag
 
 Pass the computesdk snapshot manager to unlock them: `createComputeSdkProvider({ compute: { instances: compute.instances, snapshot: compute.snapshot }, … })` when your backing provider supports snapshots. Every environment then exposes `checkpoint()` and `fork(ref)`; a fork restores through `CreateInstanceOptions.snapshotId`, whatever that maps to on the backing provider.
 
-computesdk 4.1 limits what the adapter can prove on every backing provider:
+computesdk 4.2 limits what the adapter can prove on every backing provider:
 
 - `getById` answers `null` for any failure, so a transport or auth error reads as an absent sandbox in `get` and `status`.
 - `list` returns no tags, so `list` reconnects to every sandbox computesdk lists and reads the tags each one carries in `TANGLE_BRIDGE_TAGS`; the e2b backing provider lists its first page only.

@@ -231,7 +231,7 @@
     }
   },
   "devDependencies": {
-    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "@types/node": "catalog:",
     "tsdown": "catalog:",
     "typescript": "6.0.3",

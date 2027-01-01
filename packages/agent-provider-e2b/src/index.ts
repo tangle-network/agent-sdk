@@ -131,7 +131,8 @@ function e2bSandbox(sandbox: e2b.Sandbox, guard: Guard): BridgeSandbox {
       const handle = await guard(start(`${command} >/tmp/bridge.log 2>&1`, options.env, options.cwd), "provision_failed");
       await handle.disconnect();
     },
-    read: (path, options) => guard(sandbox.files.read(path, options), "transport"),
+    // e2b 2.68 rejects an unknown or null `format`; omit it so the read stays text.
+    read: (path, options) => guard(sandbox.files.read(path, { signal: options?.signal }), "transport"),
     write: async (path, content, options) => void (await guard(sandbox.files.write(path, content, options), "transport")),
     endpoint: async (port) => ({ url: `https://${sandbox.getHost(port)}` }),
     status: async (options) => lifecycleStatus((await guard(sandbox.getInfo(options).catch(nullIfGone), "transport"))?.state),

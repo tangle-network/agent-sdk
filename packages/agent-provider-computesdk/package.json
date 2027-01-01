@@ -49,14 +49,14 @@
     "@tangle-network/agent-provider-cli-bridge": "^2.0.33"
   },
   "peerDependencies": {
-    "computesdk": "^4.1.14"
+    "computesdk": "^4.2.9"
   },
   "devDependencies": {
-    "@computesdk/docker": "1.2.66",
-    "@computesdk/e2b": "1.7.68",
+    "@computesdk/docker": "1.2.99",
+    "@computesdk/e2b": "1.7.108",
     "@tangle-network/agent-provider-testkit": "workspace:*",
     "@types/node": "catalog:",
-    "computesdk": "4.1.14",
+    "computesdk": "4.2.9",
     "typescript": "6.0.3",
     "vitest": "catalog:"
   }

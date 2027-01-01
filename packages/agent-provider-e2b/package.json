@@ -46,7 +46,7 @@
   "dependencies": {
     "@tangle-network/agent-interface": "^5.10.49",
     "@tangle-network/agent-provider-cli-bridge": "^2.0.33",
-    "e2b": "^2.62.0"
+    "e2b": "^2.68.0"
   },
   "devDependencies": {
     "@tangle-network/agent-provider-testkit": "workspace:*",
