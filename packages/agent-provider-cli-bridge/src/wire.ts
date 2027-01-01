@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { type SSEFrame, SSEFrameParser } from "@tangle-network/agent-core/sse";
 import type {
   AgentProfile,
   AgentProfileRef,
@@ -321,46 +322,19 @@ export async function* parseSse(
   body: AsyncIterable<Uint8Array>,
 ): AsyncIterable<CliBridgeSseFrame> {
   const decoder = new TextDecoder();
-  let buffer = "";
-  for await (const value of body) {
-    buffer += decoder.decode(value, { stream: true });
-    let boundary = findFrameBoundary(buffer);
-    while (boundary) {
-      const frame = buffer.slice(0, boundary.index);
-      buffer = buffer.slice(boundary.index + boundary.length);
-      const data = dataFromFrame(frame);
-      if (data) yield data;
-      boundary = findFrameBoundary(buffer);
-    }
+  const parser = new SSEFrameParser();
+  for await (const chunk of body) {
+    yield* bridgeFrames(parser.push(decoder.decode(chunk, { stream: true })));
   }
-  buffer += decoder.decode();
-  if (buffer) {
-    const data = dataFromFrame(buffer);
-    if (data) yield data;
-  }
+  yield* bridgeFrames(parser.push(decoder.decode()));
+  yield* bridgeFrames(parser.flush());
 }
 
-function findFrameBoundary(value: string): { index: number; length: number } | undefined {
-  const lf = value.indexOf("\n\n");
-  const crlf = value.indexOf("\r\n\r\n");
-  if (lf === -1 && crlf === -1) return undefined;
-  if (crlf !== -1 && (lf === -1 || crlf < lf)) return { index: crlf, length: 4 };
-  return { index: lf, length: 2 };
-}
-
-function dataFromFrame(frame: string): CliBridgeSseFrame | undefined {
-  const lines = frame.split(/\r?\n/);
-  const data = lines
-    .filter((line) => line.startsWith("data:"))
-    .map((line) => line.slice("data:".length).trimStart())
-    .join("\n");
-  if (!data) return undefined;
-  const id = lines.find((line) => line.startsWith("id:"))?.slice("id:".length).trim();
-  const event = lines
-    .find((line) => line.startsWith("event:"))
-    ?.slice("event:".length)
-    .trim();
-  return { data, ...(id ? { id } : {}), ...(event ? { event } : {}) };
+/** The frames that carry data. An absent event name or id stays absent. */
+function* bridgeFrames(frames: readonly SSEFrame[]): Iterable<CliBridgeSseFrame> {
+  for (const { data, event, id } of frames) {
+    if (data) yield { data, ...(id ? { id } : {}), ...(event ? { event } : {}) };
+  }
 }
 
 export function toolCallsFromDelta(
