@@ -28,6 +28,7 @@ export async function continueCommand(args: string[]) {
     if ('historyFile' in receipt) process.stdout.write('History file: ' + receipt.historyFile + '\n')
   }
   process.stdout.write('Loss acceptance: ' + (receipt.acceptedBy ?? 'none') + '\n')
+  if ('blockers' in receipt) for (const reason of receipt.blockers) process.stdout.write('Blocked: ' + reason + '\n')
   if ('sourcePartial' in receipt && receipt.sourcePartial) process.stdout.write('Source history is partial.\n')
   process.stdout.write('Kind\tWhole\tChanged\tLeft out\tReason\n')
   for (const [kind, row] of Object.entries(counts)) {

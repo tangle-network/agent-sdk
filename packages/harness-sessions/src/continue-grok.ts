@@ -1,3 +1,6 @@
+import { readdir, rm, lstat } from 'node:fs/promises'
+import { join } from 'node:path'
+import { isMissing } from './source.js'
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { isDeepStrictEqual } from 'node:util'
@@ -32,9 +35,32 @@ function grokUpdates(history: HistoryMessage[], sessionId: string) {
   return updates
 }
 
-export async function writeGrokHistory(home: string, configDir: string, cwd: string, sessionId: string,
+export function planGrokHistory(home: string, configDir: string, cwd: string, sessionId: string,
   history: HistoryMessage[], model?: string) {
   const updates = grokUpdates(history, sessionId)
+  return () => writeGrokHistory(home, configDir, cwd, sessionId, updates, model)
+}
+
+async function sessionDirectories(configDir: string, sessionId: string) {
+  const sessions = join(configDir, 'sessions')
+  const buckets = await readdir(sessions, { withFileTypes: true }).catch(error => {
+    if (isMissing(error)) return []
+    throw error
+  })
+  const paths: string[] = []
+  for (const bucket of buckets) {
+    if (!bucket.isDirectory()) continue
+    const path = join(sessions, bucket.name, sessionId)
+    try { await lstat(path); paths.push(path) } catch (error) { if (!isMissing(error)) throw error }
+  }
+  return paths
+}
+
+async function writeGrokHistory(home: string, configDir: string, cwd: string, sessionId: string,
+  updates: ReturnType<typeof grokUpdates>, model?: string) {
+  if ((await sessionDirectories(configDir, sessionId)).length) throw new Error('Grok session already exists')
+  let attempted = false
+  let complete = false
   const child = spawn('grok', ['agent', 'stdio'], { cwd, stdio: ['pipe', 'pipe', 'ignore'],
     env: { PATH: process.env.PATH, HOME: home, GROK_HOME: configDir, GROK_DISABLE_AUTOUPDATER: '1' } })
   const closed = new Promise<void>(resolve => child.once('close', () => resolve()))
@@ -77,7 +103,9 @@ export async function writeGrokHistory(home: string, configDir: string, cwd: str
     const summary = { info: { id: sessionId, cwd }, created_at: now, updated_at: now, current_model_id: selected,
       session_summary: 'Continued session', num_messages: updates.length }
     const target = { sessionId, cwd }
+    attempted = true
     const result = await rpc('_x.ai/session/import', { ...target, state: { summary }, updates })
+    if (result.imported === false) attempted = false
     if (result.imported !== true) throw new Error('Grok did not create the requested session')
     for (let offset = 0; offset < updates.length; offset += 64) {
       const page = await rpc('_x.ai/session/updates', { ...target, offset, limit: 64 })
@@ -85,11 +113,16 @@ export async function writeGrokHistory(home: string, configDir: string, cwd: str
         throw new Error('Grok import readback differs for session ' + sessionId)
       }
     }
+    complete = true
   } finally {
     reader.close()
     child.stdin.end()
     child.kill()
     const timeout = setTimeout(() => child.kill('SIGKILL'), 2000)
     try { await closed } finally { clearTimeout(timeout) }
+    // Import can persist a partial directory before replying; stop the writer first.
+    if (attempted && !complete) {
+      for (const path of await sessionDirectories(configDir, sessionId)) await rm(path, { recursive: true, force: true })
+    }
   }
 }

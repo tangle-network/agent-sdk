@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, isAbsolute } from 'node:path'
 import { promisify } from 'node:util'
 import type { HistoryMessage, HistoryPart } from './continue-history.js'
 
@@ -70,20 +70,67 @@ function exportDocument(history: HistoryMessage[], sessionID: string, cwd: strin
   }
 }
 
-export async function writeOpenCodeHistory(
+export function planOpenCodeHistory(
   env: Record<string, string>, cwd: string, sessionID: string, history: HistoryMessage[], model: string,
 ) {
   const document = exportDocument(history, sessionID, cwd, model)
+  const content = JSON.stringify(document)
+  const messages = document.messages.length
+  const parts = document.messages.reduce((total, message) => total + message.parts.length, 0)
+  return () => importDocument(env, cwd, sessionID, content, messages, parts)
+}
+
+async function importDocument(env: Record<string, string>, cwd: string, sessionID: string, content: string,
+  messages: number, parts: number) {
+  const { DatabaseSync } = await import('node:sqlite')
+  const cli = (args: string[], database?: string) => execute('opencode', args, {
+    cwd, env: { PATH: process.env.PATH, ...env, OPENCODE_DISABLE_AUTOUPDATE: '1', ...(database && { OPENCODE_DB: database }) },
+    timeout: 60_000, killSignal: 'SIGKILL', maxBuffer: 1024 * 1024,
+  }).catch(() => { throw new Error('OpenCode could not complete ' + args[0]) })
   const directory = await mkdtemp(join(tmpdir(), 'opencode-import-'))
+  let destination: InstanceType<typeof DatabaseSync> | undefined
   try {
+    const staged = join(directory, 'stage.db')
+    if ((await cli(['db', 'path'], staged)).stdout.trim() !== staged) throw new Error('OpenCode needs isolated database support')
     const file = join(directory, 'session.json')
-    await writeFile(file, JSON.stringify(document), { flag: 'wx', mode: 0o600 })
-    const { stdout, stderr } = await execute('opencode', ['import', file], {
-      cwd, env: { PATH: process.env.PATH, ...env, OPENCODE_DISABLE_AUTOUPDATE: '1' },
-      timeout: 60_000, killSignal: 'SIGKILL', maxBuffer: 1024 * 1024,
-    }).catch(() => { throw new Error('OpenCode import failed for ' + sessionID + ' under ' + env.XDG_DATA_HOME) })
+    await writeFile(file, content, { flag: 'wx', mode: 0o600 })
+    const { stdout, stderr } = await cli(['import', file], staged)
     if (!(stdout + '\n' + stderr).split(/\r?\n/u).some(line => line.trim() === 'Imported session: ' + sessionID)) {
-      throw new Error('OpenCode did not acknowledge ' + sessionID + ' under ' + env.XDG_DATA_HOME)
+      throw new Error('OpenCode did not acknowledge the staged import')
     }
-  } finally { await rm(directory, { recursive: true, force: true }) }
+
+    // Let the same binary create/migrate the selected store. The importer itself
+    // commits one row at a time, so publish its native rows in one SQLite transaction.
+    const target = (await cli(['db', 'path'])).stdout.trim()
+    if (!isAbsolute(target) || target === staged) throw new Error('OpenCode needs a persistent destination database')
+    await cli(['db', 'SELECT 1'])
+    destination = new DatabaseSync(target)
+    destination.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; BEGIN IMMEDIATE')
+    const source = new DatabaseSync(staged, { readOnly: true })
+    try {
+      for (const [table, predicate, expected] of [
+        ['project', 'id IN (SELECT project_id FROM session WHERE id=?)', 1],
+        ['session', 'id=?', 1], ['message', 'session_id=?', messages], ['part', 'session_id=?', parts],
+      ] as const) {
+        const columns = source.prepare('PRAGMA table_info(' + table + ')').all().map(row => String(row.name))
+        const names = columns.map(name => '"' + name.replaceAll('"', '""') + '"').join(',')
+        const insert = destination.prepare('INSERT INTO ' + table + '(' + names + ') VALUES (' +
+          columns.map(() => '?').join(',') + ')' + (table === 'project' ? ' ON CONFLICT(id) DO NOTHING' : ''))
+        let count = 0
+        for (const row of source.prepare('SELECT * FROM ' + table + ' WHERE ' + predicate).iterate(sessionID)) {
+          insert.run(...columns.map(name => row[name]))
+          count++
+        }
+        if (count !== expected) throw new Error('Incomplete OpenCode import in ' + table)
+      }
+    } finally { source.close() }
+    await rm(directory, { recursive: true, force: true })
+    destination.exec('COMMIT')
+  } catch (error) {
+    await rm(directory, { recursive: true, force: true })
+    throw error
+  } finally {
+    // Closing an uncommitted SQLite transaction rolls back all four tables.
+    destination?.close()
+  }
 }

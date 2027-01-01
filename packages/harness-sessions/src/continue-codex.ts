@@ -1,5 +1,8 @@
-import { join } from 'node:path'
-import { glob } from 'node:fs/promises'
+import { isAbsolute, join, relative, sep } from 'node:path'
+import { tmpdir } from 'node:os'
+import { isDeepStrictEqual } from 'node:util'
+import { publishSessionFile } from './continue-file.js'
+import { glob, mkdtemp, readFile, realpath, rm } from 'node:fs/promises'
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import type { HistoryMessage } from './continue-history.js'
@@ -29,13 +32,39 @@ export function codexHistoryItems(history: HistoryMessage[]) {
   return items
 }
 
-/** Allocate and inject through the app-server used by Codex. Never starts a model turn. */
-export async function writeCodexHistory<T>(
-  home: string, configDir: string, cwd: string, history: HistoryMessage[], model: string | undefined,
-  beforeWrite: (id: string) => () => T,
-): Promise<{ sessionId: string; transfer: T }> {
-  const env: NodeJS.ProcessEnv = { HOME: home, PATH: process.env.PATH }
-  if (configDir !== join(home, '.codex')) env.CODEX_HOME = configDir
+/** The server can create a thread before it identifies it to the caller. Keep even
+ * that state in a disposable home, then publish only its acknowledged rollout. */
+export function planCodexHistory(configDir: string, cwd: string, history: HistoryMessage[], model?: string) {
+  const items = codexHistoryItems(history)
+  return async () => {
+    const home = await mkdtemp(join(tmpdir(), 'codex-import-'))
+    let rollout: { sessionId: string; path: string; content: Buffer }
+    try {
+      const { sessionId, path } = await inject(home, cwd, items, model)
+      const store = await realpath(join(home, 'sessions'))
+      const paths: string[] = []
+      if (path) paths.push(relative(store, await realpath(path)))
+      else for await (const file of glob('*/*/*/rollout-*-' + sessionId + '.jsonl', { cwd: store })) paths.push(file)
+      if (paths.length !== 1 || isAbsolute(paths[0]) || paths[0].split(sep).includes('..') ||
+          !paths[0].endsWith('.jsonl')) throw new Error('Codex did not persist the imported rollout')
+      const content = await readFile(join(store, paths[0]))
+      let index = 0
+      for (const line of content.toString('utf8').trimEnd().split('\n')) {
+        const row = JSON.parse(line)
+        const item = items[index]
+        if (item && row.type === 'response_item' && row.payload &&
+            Object.entries(item).every(([key, value]) => isDeepStrictEqual(row.payload[key], value))) index++
+      }
+      if (index !== items.length) throw new Error('Codex did not persist the complete native history')
+      rollout = { sessionId, path: paths[0], content }
+    } finally { await rm(home, { recursive: true, force: true }) }
+    await publishSessionFile(join(configDir, 'sessions', rollout.path), rollout.content)
+    return rollout.sessionId
+  }
+}
+
+async function inject(home: string, cwd: string, items: object[], model?: string) {
+  const env = { HOME: home, CODEX_HOME: home, PATH: process.env.PATH }
   const child = spawn('codex', ['app-server', '--listen', 'stdio://'], {
     cwd, env, stdio: ['pipe', 'pipe', 'ignore'],
   })
@@ -71,31 +100,16 @@ export async function writeCodexHistory<T>(
       })
     } finally { clearTimeout(timer); pending = undefined }
   }
-  let allocated: { id: string; path?: string } | undefined
   try {
     await rpc('initialize', { clientInfo: { name: 'harness-sessions', version: '1' } })
     send({ method: 'initialized', params: {} })
     const { thread } = await rpc('thread/start', { cwd, model, approvalPolicy: 'never', sandbox: 'read-only', ephemeral: false })
     if (!thread || typeof thread !== 'object' || !('id' in thread) || typeof thread.id !== 'string' ||
       !/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(thread.id)) throw new Error('Codex did not identify the new thread')
-    allocated = { id: thread.id, path: 'path' in thread && typeof thread.path === 'string' ? thread.path : undefined }
-    const prepared = beforeWrite(thread.id)
-    await rpc('thread/inject_items', { threadId: thread.id, items: codexHistoryItems(history) })
-    return { sessionId: thread.id, transfer: prepared() }
-  } catch (error) {
-    if (!allocated) throw error
-    const store = join(configDir, 'sessions')
-    let path = allocated.path
-    if (!path) {
-      try {
-        for await (const file of glob('*/*/*/rollout-*-' + allocated.id + '.jsonl', { cwd: store })) {
-          path = join(store, file)
-          break
-        }
-      } catch { /* The app-server may have allocated the ID without persisting a rollout. */ }
+    for (let start = 0; start < items.length; start += 64) {
+      await rpc('thread/inject_items', { threadId: thread.id, items: items.slice(start, start + 64) })
     }
-    const location = path || ('session store ' + store + ' (rollout path unconfirmed)')
-    throw new Error('Codex continuation failed after allocating ' + allocated.id + ' at ' + location, { cause: error })
+    return { sessionId: thread.id, path: 'path' in thread && typeof thread.path === 'string' ? thread.path : undefined }
   } finally {
     lines.close()
     child.stdin.end()

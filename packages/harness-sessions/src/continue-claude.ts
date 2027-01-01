@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { link, mkdir, unlink, writeFile } from 'node:fs/promises'
+import { publishSessionFile } from './continue-file.js'
 import { join } from 'node:path'
 import type { HistoryMessage, HistoryPart } from './continue-history.js'
 
@@ -9,11 +9,10 @@ function block(part: HistoryPart) {
   return { type: 'tool_result', tool_use_id: part.id, content: part.text, is_error: part.isError }
 }
 
-export async function writeClaudeHistory(
+export function planClaudeHistory(
   configDir: string, cwd: string, sessionId: string, history: HistoryMessage[], model?: string,
 ) {
   const directory = join(configDir, 'projects', Array.from(cwd, ch => /[A-Za-z0-9]/u.test(ch) ? ch : '-').join(''))
-  await mkdir(directory, { recursive: true, mode: 0o700 })
   let parentUuid: string | null = null
   let lastPrompt = ''
   const rows: object[] = []
@@ -34,13 +33,6 @@ export async function writeClaudeHistory(
     parentUuid = uuid
   }
   rows.push({ type: 'last-prompt', lastPrompt, leafUuid: parentUuid, sessionId })
-  const temporary = join(directory, '.' + randomUUID() + '.tmp')
-  try {
-    await writeFile(temporary, rows.map(row => JSON.stringify(row)).join('\n') + '\n', { flag: 'wx', mode: 0o600 })
-    const file = join(directory, sessionId + '.jsonl')
-    await link(temporary, file)
-    return file
-  } finally {
-    await unlink(temporary).catch(error => { if (error.code !== 'ENOENT') throw error })
-  }
+  const content = rows.map(row => JSON.stringify(row)).join('\n') + '\n'
+  return () => publishSessionFile(join(directory, sessionId + '.jsonl'), content)
 }

@@ -1,7 +1,8 @@
 import { spawn } from 'node:child_process'
 import { mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
-import { writeClaudeHistory } from './continue-claude.js'
+import { withDirectory } from './continue-file.js'
+import { planClaudeHistory } from './continue-claude.js'
 import type { HistoryMessage, HistoryPart } from './continue-history.js'
 import { headRecord } from './formats/head.js'
 import { kimiReader, kimiRefForFile } from './formats/kimi.js'
@@ -29,13 +30,15 @@ async function importInTerminal(cwd: string, env: NodeJS.ProcessEnv) {
   })
 }
 
-export async function writeKimiHistory(home: string, cwd: string, sourceId: string, history: HistoryMessage[]) {
-  if (!process.stdin.isTTY || !process.stderr.isTTY) {
-    throw new Error('Kimi import-sessions requires a terminal. Repeat the continue command in a terminal')
-  }
+export function planKimiHistory(home: string, cwd: string, sourceId: string, history: HistoryMessage[]) {
+  const text = history.map(message => [message.parts[0]?.type === 'result' ? 'Tool' : message.role,
+      ...message.parts.map(kimiHistoryText)].join('\n')).join('\n\n') + '\n'
+  return () => withDirectory(dirname(home), () => writeKimiHistory(home, cwd, sourceId, text))
+}
+
+async function writeKimiHistory(home: string, cwd: string, sourceId: string, text: string) {
   const sessionId = 'ses_' + sourceId
   const env = kimiHomeEnvironment(home)
-  await mkdir(dirname(home), { recursive: true, mode: 0o700 })
   // Exclusive creation keeps an existing store or a concurrent import out of this scan.
   await mkdir(home, { mode: 0o700 })
   try {
@@ -43,13 +46,12 @@ export async function writeKimiHistory(home: string, cwd: string, sourceId: stri
     const claude = env.CLAUDE_CONFIG_DIR
     const relativeFile = sourceId + '/history.txt'
     const prompt = 'Read ' + relativeFile + ' in the Source copy directory for the conversation and recorded tool outcomes.'
-    const file = await writeClaudeHistory(claude, cwd, sourceId, [
+    const writePointer = planClaudeHistory(claude, cwd, sourceId, [
       { id: sourceId, at: null, role: 'user', parts: [{ type: 'text', text: prompt }] },
     ])
+    const file = await writePointer()
     const folder = join(dirname(file), sourceId)
     await mkdir(folder, { mode: 0o700 })
-    const text = history.map(message => [message.parts[0]?.type === 'result' ? 'Tool' : message.role,
-      ...message.parts.map(kimiHistoryText)].join('\n')).join('\n\n') + '\n'
     await writeFile(join(folder, 'history.txt'), text, { mode: 0o600, flag: 'wx' })
 
     // Kimi 2.7.2 sourceHomes() checks CLAUDE_CONFIG_DIR and CODEX_HOME,

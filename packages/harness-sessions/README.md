@@ -227,11 +227,15 @@ The source may also be an already read `HarnessSession`. Omit it when
 `CODEX_THREAD_ID` or `CLAUDE_CODE_SESSION_ID` identifies the caller.
 `--from <message-id>` includes that message as the last one in the preview.
 `--fork` marks the operation as a fork. A dry run has a null session ID and an
-empty resume command. The receipt lists planned decisions and excludes
-transcript text, tool arguments and profile values.
+empty resume command. Both paths prepare the same native history. Preview reports
+per-kind counts, any blockers, and the plan and selected-history digests. With the
+same source and destination, the written receipt carries the same digests. Its
+transfer metadata summarizes message membership with `transferredMessageCount`
+and `omittedMessageCount`. Receipt size is independent of transcript length.
 
 A local write to Claude Code creates its project JSONL. A write to Codex
-starts its app-server, creates a thread, and injects history. Paired tool
+starts its app-server in a temporary home, injects history and verifies the rollout
+before publishing it in the selected Codex store. Paired tool
 calls with object arguments and textual results are written in each target's
 tool format. The command prints the resume command after the receipt.
 Programmatic callers can launch the returned argv directly. The caller owns
@@ -242,6 +246,10 @@ Use `--accept-loss` to accept the displayed losses, or pass `acceptedBy: 'policy
 when a caller is acting under an owner's rule. A write requiring acceptance
 stops before creating the target session unless the caller supplies it.
 A receipt records `acceptedBy: null` when nobody supplied an answer.
+
+With Codex and OpenCode on PATH, `pnpm --filter @tangle-network/harness-sessions test:continue-native`
+exercises long transcripts, reopening a published Codex thread and retrying failed
+native writes in fresh destination homes. This integration command requires both programs.
 
 ### What continues between harnesses
 
@@ -288,8 +296,9 @@ and [selection rules](src/continue-history.ts).
 Use an OpenCode session ID or a JSON file saved by `opencode export` as
 the source for either destination. Use `--on opencode` for the reverse
 direction. `--model` takes an OpenCode provider/model pair and defaults
-to `zai-coding-plan/glm-5.3`. The importer uses the selected workspace and
-data home, and waits for OpenCode to acknowledge the new session ID.
+to `zai-coding-plan/glm-5.3`. OpenCode imports into a temporary database in the selected workspace context.
+After it acknowledges the session, the SDK copies its project, session, messages
+and parts into the destination database in one SQLite transaction.
 
 OpenCode 1.19.6 decodes each imported message and part. Its tool part keeps
 the original call ID, name and input together with either the completed output

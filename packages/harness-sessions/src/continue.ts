@@ -6,12 +6,12 @@ import { continueSource } from './continue-source.js'
 import { continueTargets, type ContinuedSession, type ContinuePreview, type ContinueSessionOptions } from './continue-types.js'
 import { historyCounts, selectHistory } from './continue-history.js'
 import { prepareReceipt } from './continue-receipt.js'
-import { writeClaudeHistory } from './continue-claude.js'
-import { openCodeModel, writeOpenCodeHistory } from './continue-opencode.js'
-import { writeCodexHistory } from './continue-codex.js'
-import { writePiHistory } from './continue-pi.js'
-import { kimiContinueHome, kimiHomeEnvironment, writeKimiHistory } from './continue-kimi.js'
-import { writeGrokHistory } from './continue-grok.js'
+import { planClaudeHistory } from './continue-claude.js'
+import { planOpenCodeHistory } from './continue-opencode.js'
+import { planCodexHistory } from './continue-codex.js'
+import { planPiHistory } from './continue-pi.js'
+import { kimiContinueHome, kimiHomeEnvironment, planKimiHistory } from './continue-kimi.js'
+import { planGrokHistory } from './continue-grok.js'
 
 const stores = {
   grok: ['GROK_HOME', '.grok'],
@@ -65,93 +65,94 @@ export async function continueSession(options: ContinueSessionOptions): Promise<
   const cwd = resolve(options.on.cwd ?? session.cwd ?? process.cwd())
   const model = options.on.model ?? (harness === 'opencode' ? 'zai-coding-plan/glm-5.3' : undefined)
   if (model !== undefined && (!model.trim() || model.startsWith('-') || model.includes('\0'))) throw new Error('Invalid destination model')
-  if (harness === 'opencode') openCodeModel(model!)
   const acceptedBy = options.acceptedBy ?? null
   if (acceptedBy !== null && acceptedBy !== 'user' && acceptedBy !== 'policy') throw new Error('Unknown acceptance source')
   const sourcePartial = session.integrity.truncated || session.integrity.unparsedRecords > 0 || session.integrity.gaps.length > 0
   const requiresAcceptance = sourcePartial || Object.values(counts).some(row => row.changed || row.leftOut)
-  const preview: ContinuePreview = { harness, sessionId: null, resume: [], receipt: {
-    status: 'dry-run', ...importDetails, acceptedBy, requiresAcceptance, sourcePartial, operation: options.fork ? 'fork' : 'continue',
-    destination: { harness, model, cwd, home }, sourceSessionId: session.nativeSessionId,
-    from: messages[end].id, planned: counts,
-    messages: method ? decisions.map(decision => ({ ...decision, parts: decision.parts.map(part =>
-      part.action === 'include' ? { ...part, action: 'transform', reason: 'Text in the first-message attachment.',
-        output: { type: 'file', filename: 'history.txt', mediaType: 'text/plain' } } : part) })) : decisions,
-  } }
-  if (options.dryRun) return preview
-  if (requiresAcceptance && !acceptedBy) {
-    const losses = Object.entries(counts).filter(([, row]) => row.changed || row.leftOut)
-      .map(([kind, row]) => kind + ': ' + row.changed + ' changed, ' + row.leftOut + ' left out')
-    if (sourcePartial) losses.push('source history is partial')
-    throw new Error('Acceptance required (' + losses.join(', ') + '). Review --dry-run and repeat with --accept-loss to approve')
-  }
-  if (options.on.profile || options.goal) throw new Error('Native goal and profile materialization is unavailable. Review the dry run first')
   const workspace = await realpath(cwd)
   if (!(await stat(workspace)).isDirectory()) throw new Error('Destination workspace must be an existing directory')
   const [envKey, suffix] = stores[harness]
   const defaultDir = join(home, suffix)
   const configDir = resolve(options.on.home === undefined ? process.env[envKey] ?? defaultDir : defaultDir)
-  const acceptedAt = new Date().toISOString()
-  const prepare = (sessionId: string, store = configDir) => prepareReceipt(session, messages, history, decisions, { harness, cwd: workspace, configDir: store, sessionId, model },
-      acceptedAt, !!options.fork, acceptedBy ?? 'system')
-  let historyFile: string | undefined
-  let transfer: ContinuedSession['receipt']['transfer']
-  let sessionId: string
-  let command: string[]
+  let planStore = configDir
+  let admissionStore = configDir
+  const blockers: string[] = []
+  if (options.on.profile || options.goal) blockers.push('Native goal and profile materialization is unavailable')
+  if (method && (!process.stdin.isTTY || !process.stderr.isTTY)) blockers.push('Kimi import-sessions requires a terminal')
+  const id = randomUUID()
+  let write: () => Promise<{ sessionId: string; command: string[]; historyFile?: string }>
   const env: Record<string, string> = {}
   if (home !== homedir()) env.HOME = home
   if (configDir !== defaultDir || home !== homedir()) env[envKey] = configDir
   if (harness === 'claude-code') {
-    sessionId = randomUUID()
-    const admit = prepare(sessionId)
-    await writeClaudeHistory(configDir, workspace, sessionId, history, model)
-    transfer = admit()
-    command = ['claude', '--resume', sessionId]
+    const create = planClaudeHistory(configDir, workspace, id, history, model)
+    write = async () => {
+      await create()
+      return { sessionId: id, command: ['claude', '--resume', id] }
+    }
   } else if (harness === 'grok') {
-    sessionId = randomUUID()
-    const admit = prepare(sessionId)
-    await writeGrokHistory(home, configDir, workspace, sessionId, history, model)
-    transfer = admit()
-    command = ['grok', '--resume', sessionId]
+    const create = planGrokHistory(home, configDir, workspace, id, history, model)
+    write = async () => {
+      await create()
+      return { sessionId: id, command: ['grok', '--resume', id] }
+    }
   } else if (harness === 'kimi-code') {
-    const sourceId = randomUUID()
-    sessionId = 'ses_' + sourceId
-    const privateHome = kimiContinueHome(configDir, sourceId)
-    const privateEnv = kimiHomeEnvironment(privateHome)
-    const admit = prepare(sessionId, privateEnv.KIMI_CODE_HOME)
-    historyFile = await writeKimiHistory(privateHome, workspace, sourceId, history)
-    Object.assign(env, privateEnv)
-    transfer = admit()
-    command = ['kimi', '--session', sessionId]
+    const sessionId = 'ses_' + id
+    const privateHome = kimiContinueHome(configDir, id)
+    Object.assign(env, kimiHomeEnvironment(privateHome))
+    admissionStore = env.KIMI_CODE_HOME
+    const create = planKimiHistory(privateHome, workspace, id, history)
+    write = async () => ({ sessionId, historyFile: await create(), command: ['kimi', '--session', sessionId] })
   } else if (harness === 'pi') {
-    sessionId = randomUUID()
     const safePath = '--' + workspace.replace(/^[/\\]/u, '').replace(/[/\\:]/gu, '-') + '--'
     const override = options.on.home === undefined && process.env.PI_CODING_AGENT_SESSION_DIR
     const directory = override ? resolve(workspace, override) : join(configDir, 'sessions', safePath)
-    const admit = prepare(sessionId)
-    const file = await writePiHistory(directory, workspace, sessionId, history)
-    transfer = admit()
-    command = ['pi', '--session', file, '--session-dir', directory]
+    planStore = admissionStore = directory
+    const create = planPiHistory(directory, workspace, id, history)
+    write = async () => ({ sessionId: id, command: ['pi', '--session', await create(), '--session-dir', directory] })
   } else if (harness === 'opencode') {
-    sessionId = 'ses_' + randomUUID().replaceAll('-', '')
+    const sessionId = 'ses_' + id.replaceAll('-', '')
     env.HOME = home
     env.XDG_DATA_HOME = configDir
     for (const [key, fallback] of Object.entries({ XDG_CONFIG_HOME: '.config', XDG_STATE_HOME: '.local/state', XDG_CACHE_HOME: '.cache' })) {
       env[key] = options.on.home === undefined && process.env[key] ? resolve(process.env[key]!) : join(home, fallback)
     }
     if (options.on.home === undefined && process.env.OPENCODE_RUNTIME_ID) env.OPENCODE_RUNTIME_ID = process.env.OPENCODE_RUNTIME_ID
-    const admit = prepare(sessionId)
-    await writeOpenCodeHistory(env, workspace, sessionId, history, model!)
-    transfer = admit()
-    command = ['opencode', '--session', sessionId]
+    if (options.on.home === undefined && process.env.OPENCODE_DB) env.OPENCODE_DB = process.env.OPENCODE_DB
+    if (env.OPENCODE_DB === ':memory:') blockers.push('OpenCode needs a persistent destination database')
+    planStore = admissionStore = JSON.stringify([configDir, env.OPENCODE_DB ?? null, env.OPENCODE_RUNTIME_ID ?? null])
+    const create = planOpenCodeHistory(env, workspace, sessionId, history, model!)
+    write = async () => {
+      await create()
+      return { sessionId, command: ['opencode', '--session', sessionId] }
+    }
   } else {
-    const written = await writeCodexHistory(home, configDir, workspace, history, model, prepare)
-    sessionId = written.sessionId
-    transfer = written.transfer
-    command = ['codex', 'resume', sessionId]
+    const create = planCodexHistory(configDir, workspace, history, model)
+    write = async () => {
+      const sessionId = await create()
+      return { sessionId, command: ['codex', 'resume', sessionId] }
+    }
   }
+
+  const receipt = prepareReceipt(session, messages[end].id, history, decisions, counts,
+    { harness, cwd: workspace, planStore, admissionStore, model }, !!options.fork, sourcePartial, acceptedBy)
+  if (options.dryRun) return { harness, sessionId: null, resume: [], receipt: {
+    status: 'dry-run', ...importDetails, acceptedBy, requiresAcceptance, sourcePartial, operation: options.fork ? 'fork' : 'continue',
+    destination: { harness, model, cwd: workspace, home }, sourceSessionId: session.nativeSessionId,
+    from: messages[end].id, planned: counts, blockers, planDigest: receipt.planDigest, contextDigest: receipt.contextDigest,
+  } }
+  if (blockers.length) throw new Error(blockers.join('. ') + '. Review --dry-run before continuing')
+  if (requiresAcceptance && !acceptedBy) {
+    const losses = Object.entries(counts).filter(([, row]) => row.changed || row.leftOut)
+      .map(([kind, row]) => kind + ': ' + row.changed + ' changed, ' + row.leftOut + ' left out')
+    if (sourcePartial) losses.push('source history is partial')
+    throw new Error('Acceptance required (' + losses.join(', ') + '). Review --dry-run and repeat with --accept-loss to approve')
+  }
+  const { sessionId, command, historyFile } = await write()
+  const transfer = receipt.admit(sessionId)
   if (model) command.push('--model', model)
   const resume = ['sh', '-c', 'cd "$1" && shift && exec "$@"', 'continue', workspace, 'env',
+    ...(options.on.home && harness === 'opencode' && process.env.OPENCODE_DB ? ['-u', 'OPENCODE_DB'] : []),
     ...(options.on.home && harness === 'opencode' && process.env.OPENCODE_RUNTIME_ID ? ['-u', 'OPENCODE_RUNTIME_ID'] : []),
     ...(options.on.home && home === homedir() && process.env[envKey] ? ['-u', envKey] : []),
     ...Object.entries(env).map(([key, value]) => key + '=' + value), ...command]

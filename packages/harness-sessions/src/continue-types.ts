@@ -1,4 +1,4 @@
-import type { ContextTransferReceipt, PortableContextMessagePlan } from '@tangle-network/agent-interface'
+import type { ContextTransferReceipt } from '@tangle-network/agent-interface'
 import type { HarnessSession } from './schema.js'
 
 export const continueTargets = ['claude-code', 'codex', 'opencode', 'pi', 'kimi-code', 'grok'] as const
@@ -43,7 +43,9 @@ export interface ContinuePreview {
     sourceSessionId: string
     from: string
     operation: 'continue' | 'fork'
-    messages: PortableContextMessagePlan[]
+    contextDigest: ContextTransferReceipt['contextDigest']
+    planDigest: ContextTransferReceipt['planDigest']
+    blockers: string[]
     planned: ContinueCounts
   }
 }
@@ -56,7 +58,10 @@ export interface ContinuedSession {
     method?: 'interactive-first-message'
     importScope?: 'one-session-isolated-home'
     historyFile?: string
-    transfer: ContextTransferReceipt
+    transfer: Omit<ContextTransferReceipt, 'transferredMessageIds' | 'omittedMessageIds'> & {
+      transferredMessageCount: number
+      omittedMessageCount: number
+    }
     counts: ContinueCounts
     acceptedBy: 'user' | 'policy' | null
   }

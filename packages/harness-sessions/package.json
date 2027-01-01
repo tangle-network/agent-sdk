@@ -56,6 +56,7 @@
     "check-types": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
     "clean": "rm -rf dist",
     "test": "vitest run",
+    "test:continue-native": "REQUIRE_CODEX_INTEGRATION=1 REQUIRE_OPENCODE_INTEGRATION=1 vitest run test/continue-codex.integration.test.ts test/continue-opencode.integration.test.ts",
     "prepublishOnly": "pnpm run build"
   },
   "dependencies": {
