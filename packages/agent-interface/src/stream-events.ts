@@ -131,13 +131,32 @@ export type CompactionEvent = {
  * One observed update of work the harness runs in the background of the
  * session, such as a background shell or a detached task. Every update of
  * one piece of work repeats the same `id`. `kind` and `status` are the
- * harness's own words.
+ * harness's own words. `child` classifies the work when the provider can;
+ * every field the provider did not report is absent.
  */
 export type BackgroundEvent = {
   type: "background";
   id: string;
   kind: string;
   status: string;
+  /** The tool call that started the work. */
+  toolCallId?: string;
+  child?: {
+    kind: "subagent" | "workflow" | "shell";
+    /** What started it: the session itself or another child. */
+    parent?: { kind: "session" | "child"; id: string };
+    name?: string;
+    model?: string;
+    /** The session that owns `id`, when it is not the reporting session. */
+    inSession?: string;
+    turnId?: string;
+    /** The observer lost contact: `status` is the last confirmed one. The next report omits this. */
+    unobserved?: true;
+    /** The provider's identifier for this exact update. */
+    sourceEventId?: string;
+    /** Epoch milliseconds reported by the provider. */
+    time?: { started?: number; updated?: number; ended?: number };
+  };
 };
 
 export type StreamEvent =

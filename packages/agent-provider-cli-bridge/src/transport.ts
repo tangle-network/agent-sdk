@@ -1,3 +1,4 @@
+import { EnvironmentProviderError } from "@tangle-network/agent-interface/environment-provider";
 import { Agent, fetch as undiciFetch } from "undici";
 import type { CliBridgeProviderOptions } from "./provider-options.js";
 
@@ -27,13 +28,30 @@ export interface CliBridgeResponse {
   text(): Promise<string>;
 }
 
+/** Settle a request sent with `redirect: "error"`, naming a refused redirect instead of fetch's bare "fetch failed". */
+export async function refusingRedirects<T>(request: Promise<T>): Promise<T> {
+  try {
+    return await request;
+  } catch (error) {
+    // The cause undici and Node's fetch give a redirect they were told to refuse.
+    if (error instanceof TypeError && error.cause instanceof Error && error.cause.message === "unexpected redirect") {
+      throw new EnvironmentProviderError(
+        "invalid_input",
+        "the Bridge's address answered with a redirect, such as a sign-in page or a move to https; requests to a Bridge or a box do not follow redirects",
+        { path: "baseUrl", cause: error },
+      );
+    }
+    throw error;
+  }
+}
+
 export function createCliBridgeTransport(
   options: CliBridgeProviderOptions,
 ): CliBridgeTransport {
   if (options.fetch) {
     const fetch = options.fetch;
     return {
-      fetch: (input, init) => fetch(input, init),
+      fetch: (input, init) => refusingRedirects(fetch(input, { ...init, redirect: "error" })),
       close: async () => {},
     };
   }
@@ -43,10 +61,11 @@ export function createCliBridgeTransport(
   });
   return {
     fetch: (input, init) =>
-      undiciFetch(input, {
+      refusingRedirects(undiciFetch(input, {
         ...init,
+        redirect: "error",
         dispatcher,
-      }),
+      })),
     close: async () => {
       await dispatcher.close();
     },

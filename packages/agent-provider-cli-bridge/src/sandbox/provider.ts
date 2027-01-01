@@ -24,6 +24,7 @@ import {
 import { shellQuote } from "@tangle-network/agent-core/node";
 import { harnessModelSupportFor } from "@tangle-network/cli-agent-registry";
 import { createCliBridgeProvider, defaultCliBridgeCapabilities } from "../index.js";
+import { refusingRedirects } from "../transport.js";
 import {
   BOX_WORKSPACE_DIR,
   BRIDGE_PORT,
@@ -237,14 +238,15 @@ function egressFor(input: CreateAgentEnvironmentInput, routerBaseUrl: string) {
   return { mode: policy.mode, allowDomains: policy.mode === "strict" ? [...new Set([...allowed, routerHost])] : allowed };
 }
 
-/** Requests to the Bridge carry the vendor gateway's headers and no timeouts, because a turn streams for minutes. */
+/** Requests to the Bridge carry the vendor gateway's headers, follow no redirect, and have no timeouts, because a turn streams for minutes. */
 function vendorFetch(headers: Record<string, string>, dispatcher: Agent): typeof fetch {
   return ((input: string | URL | Request, init?: RequestInit) =>
-    undiciFetch(input as string, {
+    refusingRedirects(undiciFetch(input as string, {
       ...(init as object),
       headers: { ...headers, ...(init?.headers as Record<string, string> | undefined) },
+      redirect: "error",
       dispatcher,
-    })) as unknown as typeof fetch;
+    }))) as unknown as typeof fetch;
 }
 
 async function waitForBridge(
@@ -283,7 +285,9 @@ async function waitForBridge(
         }
       }
     } catch (error) {
-      if (error instanceof EnvironmentProviderError || signal?.aborted) throw error;
+      // A gateway can redirect while the box starts, so a redirect only means not ready yet.
+      const redirected = error instanceof EnvironmentProviderError && error.path === "baseUrl";
+      if ((error instanceof EnvironmentProviderError && !redirected) || signal?.aborted) throw error;
       last = error instanceof Error ? error.message : String(error);
     }
     await new Promise((resolve) => setTimeout(resolve, 500));
