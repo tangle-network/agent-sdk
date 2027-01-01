@@ -2,56 +2,13 @@ import { AgentEnvironmentObservationSchema } from "@tangle-network/agent-interfa
 import type {
   AgentEnvironmentCapabilities,
   AgentEnvironmentObservation,
+  ExecutionUsageLog,
   Observation,
   ObservationProvenance,
   ProviderIdentity,
   SafeEndpoint,
-  TokenUsage,
 } from "@tangle-network/agent-interface";
 import type { CliBridgeProviderOptions } from "./provider-options.js";
-
-/** One execution's accumulated token usage and cost. */
-interface ExecutionUsageRecord {
-  executionId: string;
-  usage: TokenUsage;
-  observedAt: string;
-}
-
-/**
- * The newest per-execution usage this environment handle measured.
- *
- * cli-bridge reports usage on the events of one run, so the totals are summed
- * per execution and the newest execution answers the environment-scoped
- * observation. The record lives with the handle: an environment rebuilt by id
- * starts with none, and the observation then reports the usage surface as
- * unavailable rather than as a measured zero.
- */
-export interface ExecutionUsageLog {
-  record(executionId: string | undefined, usage: TokenUsage | undefined): void;
-  latest(): ExecutionUsageRecord | undefined;
-}
-
-export function createExecutionUsageLog(): ExecutionUsageLog {
-  let latest: ExecutionUsageRecord | undefined;
-  return {
-    record(executionId, usage) {
-      // Usage without the execution it belongs to cannot be attributed, and an
-      // execution without usage measured nothing. Neither is recorded.
-      if (executionId === undefined || executionId.length === 0) return;
-      if (usage === undefined) return;
-      latest = {
-        executionId,
-        usage,
-        observedAt: new Date().toISOString(),
-      };
-    },
-    latest() {
-      return latest === undefined
-        ? undefined
-        : { ...latest, usage: { ...latest.usage } };
-    },
-  };
-}
 
 /**
  * Read the credential-free network location of the cli-bridge endpoint.
@@ -129,7 +86,6 @@ export function observeCliBridgeEnvironment(
     environmentId: sources.environmentId,
   };
   const endpoint = safeEndpointFromBaseUrl(sources.options.baseUrl);
-  const latest = sources.usageLog.latest();
   const absent = (reason: string): Observation<never> => ({
     state: "unavailable",
     reason,
@@ -162,21 +118,7 @@ export function observeCliBridgeEnvironment(
     },
     resources: { effective: absent(noCompute) },
     resourceUse: { current: absent(noCompute), peak: absent(noCompute) },
-    modelUsage:
-      latest === undefined
-        ? absent("no execution measured token usage through this environment handle")
-        : {
-            state: "known",
-            value: latest.usage,
-            // The provenance source names the execution the usage belongs to,
-            // because cli-bridge measures usage per run and never for the
-            // environment.
-            provenance: {
-              origin: "reported",
-              observedAt: latest.observedAt,
-              source: latest.executionId,
-            },
-          },
+    modelUsage: sources.usageLog.observation(),
     computeBilling: absent(noCompute),
     accountUsage: {
       plan: absent(noAccount),

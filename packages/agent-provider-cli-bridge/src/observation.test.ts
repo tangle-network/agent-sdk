@@ -4,10 +4,21 @@ import {
   AgentEnvironmentObservationSchema,
   observationContainsCredential,
 } from "@tangle-network/agent-interface";
-import type { AgentEnvironment } from "@tangle-network/agent-interface/environment-provider";
+import type { AgentEnvironment, AgentEnvironmentEvent } from "@tangle-network/agent-interface/environment-provider";
 import { createCliBridgeProvider, defaultCliBridgeCapabilities } from "./index.js";
 
-function usageStreamProvider(baseUrl: string, bearerToken?: string) {
+const MEASURED_RECEIPTS = {
+  deltas: [
+    { prompt_tokens: 10, completion_tokens: 4, total_tokens: 14, cost: 0.01 },
+    { prompt_tokens: 5, completion_tokens: 2, total_tokens: 7, cost: 0.02 },
+  ],
+  total: { prompt_tokens: 15, completion_tokens: 6, total_tokens: 21, cost: 0.03 },
+};
+
+function usageStreamProvider(baseUrl: string, bearerToken?: string, receipts: {
+  readonly deltas: readonly Record<string, unknown>[];
+  readonly total: Record<string, unknown>;
+} = MEASURED_RECEIPTS) {
   return createCliBridgeProvider({
     baseUrl,
     ...(bearerToken === undefined ? {} : { bearerToken }),
@@ -28,18 +39,18 @@ function usageStreamProvider(baseUrl: string, bearerToken?: string) {
             message: { role: "assistant", content: "partial done" },
             finish_reason: "stop",
           }],
-          usage: {
-            prompt_tokens: 15,
-            completion_tokens: 6,
-            total_tokens: 21,
-            cost: 0.03,
-          },
+          usage: receipts.total,
         }, { headers });
       }
       return new Response(
         [
-          'data: {"choices":[{"delta":{"content":"partial"}}],"usage":{"prompt_tokens":10,"completion_tokens":4,"total_tokens":14,"cost":0.01}}\n\n',
-          'data: {"choices":[{"delta":{"content":" done"},"finish_reason":"stop"}],"usage":{"prompt_tokens":5,"completion_tokens":2,"total_tokens":7,"cost":0.02}}\n\n',
+          ...receipts.deltas.map((usage, index) => `data: ${JSON.stringify({
+            choices: [{
+              delta: { content: index === 0 ? "partial" : " done" },
+              ...(index === receipts.deltas.length - 1 ? { finish_reason: "stop" } : {}),
+            }],
+            usage,
+          })}\n\n`),
           "data: [DONE]\n\n",
         ].join(""),
         { status: 200, headers: { ...headers, "content-type": "text/event-stream" } },
@@ -143,6 +154,44 @@ describe("cli-bridge environment observation", () => {
     });
     expect(observationContainsCredential(observation)).toBe(false);
     expect(JSON.stringify(observation)).not.toContain("bridge-bearer");
+  });
+
+  it.each([
+    {
+      name: "an estimate",
+      second: { prompt_tokens: 5, completion_tokens: 2, estimated: true },
+      total: { prompt_tokens: 15, completion_tokens: 6, estimated: true },
+      result: { inputTokens: 15, outputTokens: 6, tokensKnown: false },
+    },
+    {
+      name: "a receipt without its input count",
+      second: { completion_tokens: 2, estimated: false },
+      total: { completion_tokens: 6, estimated: false },
+      result: undefined,
+    },
+  ])("withdraws a measured total when the same execution adds $name", async ({ second, total, result }) => {
+    const provider = usageStreamProvider("https://bridge.example/v1", undefined, {
+      deltas: [{ prompt_tokens: 10, completion_tokens: 4, estimated: false }, second],
+      total,
+    });
+    const environment = await provider.create({ profile: { name: "worker" } });
+    const states: string[] = [];
+    const receipts: AgentEnvironmentEvent[] = [];
+    for await (const event of environment.stream({
+      prompt: "run",
+      model: "glm-5.2",
+      sessionId: "session-1",
+      turnId: "turn-1",
+      executionId: "execution-1",
+    })) {
+      if (event.usageMode === undefined) continue;
+      receipts.push(event);
+      states.push((await environment.observe!()).modelUsage!.state);
+    }
+    expect(states).toEqual(["known", "unavailable", "unavailable"]);
+    expect(receipts.map((event) => event.data.tokensKnown)).toEqual([undefined, false, false]);
+    expect(receipts[2]?.usage).toEqual(result);
+    expect(receipts[2]?.providerEvent).toEqual({ usage: total });
   });
 
   it("reports a stopped lifecycle after the environment is destroyed", async () => {

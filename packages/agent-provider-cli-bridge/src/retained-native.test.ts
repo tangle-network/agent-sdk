@@ -1192,6 +1192,142 @@ describe("cli-bridge native retained sessions", () => {
     expect(requests.filter((request) => request.url.endsWith("/events")).at(-1)?.since).toBe("3");
   });
 
+  // The Bridge reports one receipt for each model call, with its own counters beside the portable
+  // ones. A call that reported only part of its tokens carries no portable usage at all.
+  it.each([
+    { scenario: "complete", measured: true },
+    { scenario: "one call without an input count", measured: false },
+    { scenario: "one call that measured zero", measured: true },
+  ])("reports the same usage live, in the result and after a restart: $scenario", async ({ scenario, measured }) => {
+    const receipt = (usage: Record<string, unknown>, portable?: Record<string, unknown>) => ({
+      type: "raw",
+      backend: "pi",
+      event: {
+        type: "usage",
+        data: { modelRequests: 1, usage, estimatedCostUsd: 0.25 },
+        ...(portable === undefined ? {} : { usage: portable }),
+        usageMode: "delta",
+        providerEvent: { usage },
+      },
+    });
+    const base = { model_requests: 1, estimated: false, cost_known: false };
+    const whole = receipt(
+      { ...base, prompt_tokens: 3, completion_tokens: 2 }, { inputTokens: 3, outputTokens: 2 });
+    const middle = scenario === "one call without an input count"
+      ? receipt({ ...base, completion_tokens: 40 })
+      : scenario === "one call that measured zero"
+        ? receipt({ ...base, prompt_tokens: 0, completion_tokens: 0 }, { inputTokens: 0, outputTokens: 0 })
+        : whole;
+    const options = {
+      baseUrl,
+      defaultModel: model,
+      capabilities: defaultCliBridgeCapabilities("pi"),
+      fetch: createNativeFetch([], [
+        ...[whole, middle, whole].map((event, index) => nativeEnvelope(index + 1, event)),
+        nativeEnvelope(4, { type: "status", status: "completed" }),
+      ]),
+    };
+    const environment = await createCliBridgeProvider(options).create({
+      idempotencyKey: environmentId,
+      profile: { name: "native-pi", harness: "pi" },
+    });
+    const live: string[] = [];
+    const marks: unknown[] = [];
+    for await (const event of environment.stream({
+      prompt: "run three model calls",
+      sessionId,
+      turnId: "native-turn",
+      executionId: nativeRunId,
+    })) {
+      if (event.usageMode === undefined) continue;
+      live.push((await environment.observe!()).modelUsage!.state);
+      marks.push(event.data.tokensKnown);
+    }
+    const session = environment.session!(sessionId);
+    const controlRef = session.controlRef;
+    if (!controlRef) throw new Error("the native stream left no exact run reference");
+    const result = await session.result();
+    const rebuilt = (await createCliBridgeProvider(options).get!(environment.id))!;
+    const replay = await rebuilt.session!(sessionId, { controlRef }).result();
+
+    const tokens = scenario === "complete"
+      ? { inputTokens: 9, outputTokens: 6 } : { inputTokens: 6, outputTokens: 4 };
+    const total = { ...tokens, estimatedCost: 0.75, costStatus: "estimated" };
+    expect(live).toEqual(measured
+      ? ["known", "known", "known"] : ["known", "unavailable", "unavailable"]);
+    expect(marks).toEqual(measured ? [undefined, undefined, undefined] : [undefined, false, undefined]);
+    expect(result.usage).toEqual(measured ? total : undefined);
+    expect(result.metadata).toMatchObject({
+      modelRequests: 3,
+      provider_usage: { model_requests: 3, completion_tokens: measured ? tokens.outputTokens : 44, estimated: false },
+    });
+    expect(result.metadata?.provider_usage).toHaveProperty("estimated_cost", 0.75);
+    expect(replay.usage).toEqual(result.usage);
+    expect(replay.metadata).toEqual(result.metadata);
+    for (const handle of [environment, rebuilt]) {
+      expect((await handle.observe!()).modelUsage).toMatchObject(measured
+        ? { state: "known", value: total, provenance: { source: controlRef.executionId } }
+        : { state: "unavailable" });
+    }
+  });
+
+  // Cursor "1" resumes after the first receipt; cursor "0" reads the run again from its start.
+  it.each([
+    { scenario: "resumes with a whole receipt", lastEventId: "1", partial: false, resumed: ["unavailable"] },
+    { scenario: "resumes with a partial receipt", lastEventId: "1", partial: true, resumed: ["unavailable"] },
+    { scenario: "starts over", lastEventId: "0", partial: false, resumed: ["known", "known"] },
+  ])("does not keep a stale total when a cut stream $scenario", async ({ lastEventId, partial, resumed }) => {
+    const first = { inputTokens: 10, outputTokens: 4 };
+    const second = { inputTokens: 5, outputTokens: 40 };
+    const receipt = (wire: Record<string, unknown>, usage?: Record<string, unknown>) => ({
+      type: "raw",
+      backend: "pi",
+      event: {
+        type: "usage",
+        data: { modelRequests: 1 },
+        ...(usage === undefined ? {} : { usage }),
+        usageMode: "delta",
+        providerEvent: { usage: { ...wire, model_requests: 1, estimated: false } },
+      },
+    });
+    const events = [nativeEnvelope(1, receipt({ prompt_tokens: 10, completion_tokens: 4 }, first))];
+    const environment = await createCliBridgeProvider({
+      baseUrl,
+      defaultModel: model,
+      capabilities: defaultCliBridgeCapabilities("pi"),
+      fetch: createNativeFetch([], events),
+    }).create({
+      idempotencyKey: environmentId,
+      profile: { name: "native-pi", harness: "pi" },
+    });
+    const turn = {
+      prompt: "run two model calls", sessionId, turnId: "native-turn", executionId: nativeRunId,
+    };
+    const modelUsage = async () => (await environment.observe!()).modelUsage!;
+    await expect((async () => {
+      for await (const _event of environment.stream(turn)) { /* read until the connection drops */ }
+    })()).rejects.toThrow("ended without terminal status");
+    expect(await modelUsage()).toMatchObject({ state: "known", value: first });
+    events.push(
+      nativeEnvelope(2, partial
+        ? receipt({ completion_tokens: 40 })
+        : receipt({ prompt_tokens: 5, completion_tokens: 40 }, second)),
+      nativeEnvelope(3, { type: "status", status: "completed" }),
+    );
+
+    const states: string[] = [];
+    for await (const event of environment.stream({ ...turn, lastEventId })) {
+      if (event.usageMode !== undefined) states.push((await modelUsage()).state);
+    }
+    expect(states).toEqual(resumed);
+
+    const result = await environment.session!(sessionId).result();
+    const whole = { inputTokens: 15, outputTokens: 44 };
+    expect(result.usage).toEqual(partial ? undefined : whole);
+    expect(await modelUsage()).toMatchObject(partial
+      ? { state: "unavailable" } : { state: "known", value: whole });
+  });
+
   it("rejects a native replay response without the accepted run identity", async () => {
     const requests: Array<{
       url: string;
