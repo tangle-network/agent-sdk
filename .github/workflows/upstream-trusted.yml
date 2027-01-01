@@ -117,7 +117,7 @@ jobs:
         shell: bash
         env:
           EXPECTED_REPOSITORY: drewstone/cli-bridge
-          EXPECTED_COMMIT: e94e87ba55dcc5a57f07b0f3ca2540fa382350f3
+          EXPECTED_COMMIT: ccd48a90a4b339bfe1e58140cd2cff055c6cfd92
         run: |
           repository="$(jq -er '.cliBridge.repository' scripts/upstream-sources.json)"
           commit="$(jq -er '.cliBridge.commit' scripts/upstream-sources.json)"
@@ -166,8 +166,6 @@ jobs:
           fi
           bwrap --unshare-user --ro-bind / / -- true
       - run: pnpm install --frozen-lockfile
-        working-directory: cli-bridge
-      - run: pnpm rebuild better-sqlite3
         working-directory: cli-bridge
       - run: pnpm build
         working-directory: cli-bridge
