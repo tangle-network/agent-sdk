@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { streamSSEFrames } from "@tangle-network/agent-core/sse";
+import { type SSEFrame, SSEFrameParser } from "@tangle-network/agent-core/sse";
 import type {
   AgentProfile,
   AgentProfileRef,
@@ -315,11 +315,21 @@ export interface CliBridgeSseFrame {
   readonly event?: string;
 }
 
-/** The Bridge's frames that carry data. An absent event name or id stays absent. */
 export async function* parseSse(
-  body: ReadableStream<Uint8Array>,
+  body: AsyncIterable<Uint8Array>,
 ): AsyncIterable<CliBridgeSseFrame> {
-  for await (const { data, event, id } of streamSSEFrames(body)) {
+  const decoder = new TextDecoder();
+  const parser = new SSEFrameParser();
+  for await (const chunk of body) {
+    yield* bridgeFrames(parser.push(decoder.decode(chunk, { stream: true })));
+  }
+  yield* bridgeFrames(parser.push(decoder.decode()));
+  yield* bridgeFrames(parser.flush());
+}
+
+/** The frames that carry data. An absent event name or id stays absent. */
+function* bridgeFrames(frames: readonly SSEFrame[]): Iterable<CliBridgeSseFrame> {
+  for (const { data, event, id } of frames) {
     if (data) yield { data, ...(id ? { id } : {}), ...(event ? { event } : {}) };
   }
 }
