@@ -1,5 +1,17 @@
 # @tangle-network/agent-provider-tangle
 
+## 5.0.50
+
+### Patch Changes
+
+- 4023ed8: A sleeping sandbox whose start failed is no longer reported as gone. `get` returned `null` for it, as for a deleted one, so a caller could give up files that were still there. It now returns an environment that reports `failed` and takes no turn. Its `wake` asks for the start again, and its `destroy` deletes it. For a sandbox that failed without having been stopped, `get` still returns `null`.
+- b7bda98: `AgentEnvironment.wake` now says that the environment has to be read again with the provider's `get` before its next turn. One that was read while it slept may lack `dispatch`, `session` and others for good.
+  
+  The Tangle provider's `get` now returns a sleeping sandbox that runs on a subscription credential. It threw before, so a process that restarted could not wake the sandbox.
+- b2fa352: Restore deployment-backed operations on a recovered sandbox handle after waking it.
+- Updated dependencies [b7bda98]
+  - @tangle-network/agent-interface@5.10.69
+
 ## 5.0.49
 
 ### Patch Changes
