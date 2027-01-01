@@ -10,6 +10,8 @@ export interface ContinueSessionOptions {
   from?: string
   fork?: true
   dryRun?: boolean
+  /** Who authorized sending the selected history to the destination. */
+  acceptedBy?: 'user' | 'policy'
   goal?: string
 }
 

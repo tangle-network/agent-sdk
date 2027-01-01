@@ -229,3 +229,10 @@ The source may also be an already read `HarnessSession`. Omit it when
 `--fork` marks the operation as a fork. A dry run has a null session ID and an
 empty resume command. The receipt lists planned decisions and excludes
 transcript text, tool arguments and profile values.
+
+A local write to Claude Code creates its project JSONL. A write to Codex
+starts its app-server, creates a thread, and injects history. Paired tool
+calls with object arguments and textual results are written in each target's
+tool format. The command prints the resume command after the receipt.
+Programmatic callers can launch the returned argv directly. The caller owns
+the source session and can end it once the new session has answered.

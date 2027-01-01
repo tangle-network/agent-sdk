@@ -1,3 +1,4 @@
+import { shellQuote } from '@tangle-network/agent-core/node'
 import { parseArgs } from 'node:util'
 import { continueSession } from './continue.js'
 import { continueTargets } from './continue-types.js'
@@ -19,12 +20,12 @@ export async function continueCommand(args: string[]) {
   const result = await continueSession({ source: positionals[0], on, from: values.from,
     fork: values.fork || undefined, dryRun: values['dry-run'] })
   if (values.json) { process.stdout.write(JSON.stringify(result) + '\n'); return }
-  if ('planned' in result.receipt) {
-    process.stdout.write('Dry run for ' + harness + '\nKind\tWhole\tChanged\tLeft out\tReason\n')
-    for (const [kind, row] of Object.entries(result.receipt.planned)) {
-      process.stdout.write([kind, row.whole, row.changed, row.leftOut, row.reason].join('\t') + '\n')
-    }
-  } else {
-    process.stdout.write(JSON.stringify(result.resume) + '\n')
+  const receipt = result.receipt
+  const counts = 'planned' in receipt ? receipt.planned : receipt.counts
+  process.stdout.write(('planned' in receipt ? 'Dry run for ' : 'Created session for ') + harness + '\n')
+  process.stdout.write('Kind\tWhole\tChanged\tLeft out\tReason\n')
+  for (const [kind, row] of Object.entries(counts)) {
+    process.stdout.write([kind, row.whole, row.changed, row.leftOut, row.reason].join('\t') + '\n')
   }
+  if (result.sessionId !== null) process.stdout.write(result.resume.map(shellQuote).join(' ') + '\n')
 }
