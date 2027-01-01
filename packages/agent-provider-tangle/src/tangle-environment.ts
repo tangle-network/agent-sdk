@@ -9,7 +9,7 @@ import {
   sandboxOutputSchema,
   validateModelSendBudgetRequest,
 } from "./tangle-create-options.js";
-import { AgentTurnInputSchema, deepFreeze } from "@tangle-network/agent-interface";
+import { AgentTurnInputSchema, createExecutionUsageLog, deepFreeze, type ExecutionUsageLog } from "@tangle-network/agent-interface";
 import { AgentEnvironmentCapabilitiesSchema } from "@tangle-network/agent-interface/environment-provider";
 import type {
   AgentExactRunControlRef,
@@ -80,7 +80,6 @@ import { dispatchEnvironmentRun } from "./tangle-environment-dispatch.js";
 import { sandboxSessionAsAgentSession } from "./tangle-environment-session.js";
 import { tangleInteractionResponder } from "./tangle-interaction-response.js";
 import { DEFAULT_TANGLE_READY_TIMEOUT_MS, failedAsleep } from "./tangle-readiness.js";
-import { createExecutionUsageLog } from "./tangle-usage-log.js";
 import { createStepUsageFold } from "./tangle-step-usage.js";
 import { observeTangleEnvironment } from "./tangle-observation.js";
 import { createTangleTerminalRegistry } from "./tangle-terminal.js";
@@ -771,7 +770,7 @@ function environmentTurnStream(
   prepareTurn: (input: AgentTurnInput) => Promise<AgentTurnInput>,
   prepareOptions: (options: PromptOptions) => Promise<PromptOptions>,
   onSession: (sessionId: string, executionId?: string) => void,
-  usageLog: ReturnType<typeof createExecutionUsageLog>,
+  usageLog: ExecutionUsageLog,
 ): AgentEnvironment["stream"] {
   return async function* (input) {
     AgentTurnInputSchema.parse(input);

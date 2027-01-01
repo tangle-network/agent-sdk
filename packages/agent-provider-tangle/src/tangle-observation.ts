@@ -7,6 +7,7 @@ import type {
   AgentEnvironmentObservation,
   ComputeBilling,
   EnvironmentLifecycle,
+  ExecutionUsageLog,
   Observation,
   ObservationProvenance,
   PlacementDescriptor,
@@ -24,7 +25,6 @@ import type {
 import { placementInfoFromLoopPlacement, statusFromUnknown } from "./tangle-environment-values.js";
 import { awaitWithSignal } from "./tangle-contract-safety.js";
 import { transportFailureReason } from "./tangle-failure-reason.js";
-import type { ExecutionUsageLog } from "./tangle-usage-log.js";
 
 /** Everything one observation reads, resolved when the environment is composed. */
 export interface TangleObservationSources {
@@ -243,7 +243,7 @@ export async function observeTangleEnvironment(
     },
     modelUsage: heldToContract(
       observationShape.modelUsage,
-      modelUsageObservation(sources.usageLog),
+      sources.usageLog.observation(),
       "token usage",
     ),
     computeBilling: heldToContract(
@@ -502,29 +502,6 @@ function peakResourceUse(sample: ResourceSample): Observation<ResourceUseSample>
       origin: "measured",
       observedAt: sample.observedAt,
       source: "sandbox-cgroup",
-    },
-  };
-}
-
-function modelUsageObservation(
-  usageLog: ExecutionUsageLog,
-): NonNullable<AgentEnvironmentObservation["modelUsage"]> {
-  const latest = usageLog.latest();
-  if (latest === undefined) {
-    return {
-      state: "unavailable",
-      reason: "no execution measured token usage through this environment handle",
-    };
-  }
-  // The provenance source names the execution the usage belongs to, because
-  // Sandbox measures usage per execution and never for the environment.
-  return {
-    state: "known",
-    value: latest.usage,
-    provenance: {
-      origin: "reported",
-      observedAt: latest.observedAt,
-      source: latest.executionId,
     },
   };
 }

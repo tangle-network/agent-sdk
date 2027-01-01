@@ -17,10 +17,11 @@ import type {
   AgentRunControlRef,
   AgentRunSteerAcknowledgement,
   AgentRunSteerRequest,
-  TokenUsage,
   ContextTransferRequest,
   ContextTransferReceipt,
+  ExecutionUsageLog,
 } from "@tangle-network/agent-interface";
+import { createExecutionUsageLog } from "@tangle-network/agent-interface";
 import type {
   AgentNativeContextContinuationOptions,
   AgentNativeContextContinuationResult,
@@ -35,17 +36,13 @@ import {
   getCliBridgeRun,
 } from "./retained-control.js";
 import {
-  addTokenUsage,
   collectCliBridgeTurnResult,
   dispatchCliBridgeTurn,
   streamCliBridgeSessionEvents,
   streamTrackedCliBridgeTurn,
 } from "./retained-execution.js";
-import {
-  createExecutionUsageLog,
-  observeCliBridgeEnvironment,
-  type ExecutionUsageLog,
-} from "./observation.js";
+import { observeCliBridgeEnvironment } from "./observation.js";
+import { createCliBridgeUsageTotal } from "./usage-total.js";
 import type { CliBridgeProviderOptions } from "./provider-options.js";
 import { cliBridgeInteractionResponder } from "./interaction-response.js";
 import {
@@ -188,8 +185,10 @@ export function createCliBridgeEnvironment(
       useNativeRetainedTransport,
       args.acceptedContextTransfer,
     );
-    // Delta receipts add; cumulative receipts replace this execution's measurement.
-    let streamedUsage: TokenUsage | undefined;
+    const total = createCliBridgeUsageTotal();
+    // A stream resumed after a cursor missed the earlier receipts. A later receipt then only proves
+    // the recorded total out of date, until the Bridge states its own total. Cursor 0 misses none.
+    let covered = turn.lastEventId === undefined || turn.lastEventId === "0";
     for await (const event of streamTrackedCliBridgeTurn(
       options,
       environmentInput,
@@ -202,8 +201,10 @@ export function createCliBridgeEnvironment(
       nativeSessions,
       useNativeRetainedTransport,
     )) {
-      streamedUsage = addTokenUsage(streamedUsage, event.usage, event.usageMode);
-      usageLog.record(prepared.run.executionId, streamedUsage);
+      if (total.add(event)) {
+        covered ||= event.usageMode === "cumulative";
+        usageLog.record(prepared.run.executionId, (covered ? total.usage : undefined) ?? "incomplete");
+      }
       yield event;
     }
   };
@@ -518,7 +519,7 @@ function createCliBridgeSession(args: CreateCliBridgeSessionArgs): AgentSession 
         args.transport,
         resultOptions?.signal,
       );
-      args.usageLog.record(run.executionId, result.usage);
+      args.usageLog.record(run.executionId, result.usage ?? "incomplete");
       return result;
     },
     async prompt(input: AgentTurnInput): Promise<AgentTurnResult> {
@@ -570,7 +571,7 @@ function createCliBridgeSession(args: CreateCliBridgeSessionArgs): AgentSession 
         args.transport,
         input.signal,
       );
-      args.usageLog.record(prepared.run.executionId, result.usage);
+      args.usageLog.record(prepared.run.executionId, result.usage ?? "incomplete");
       return { ...result, sessionId: args.id };
     },
     async cancel(cancelOptions): Promise<void> {
@@ -617,8 +618,8 @@ function createCliBridgeSession(args: CreateCliBridgeSessionArgs): AgentSession 
               args.runs,
               supportsCliBridgeNativeAdmissionControl(args.capabilities),
             );
-            if ("result" in result && result.result.usage !== undefined) {
-              args.usageLog.record(result.controlRef.executionId, result.result.usage);
+            if ("result" in result) {
+              args.usageLog.record(result.controlRef.executionId, result.result.usage ?? "incomplete");
             }
             return result;
           },

@@ -26,6 +26,7 @@ import type {
   AgentRunCancellationAcknowledgement,
   AgentRunCancellationRequest,
   AgentRunControlRef,
+  ExecutionUsageLog,
 } from "@tangle-network/agent-interface";
 import {
   NativeContextContinuationRequestSchema,
@@ -39,7 +40,6 @@ import type {
 } from "@tangle-network/agent-interface";
 import type { SandboxEvent, PromptOptions } from "@tangle-network/sandbox";
 import type { SandboxSessionLike } from "./tangle-types.js";
-import type { ExecutionUsageLog } from "./tangle-usage-log.js";
 import { createStepUsageFold } from "./tangle-step-usage.js";
 import {
   carriedSessionIds,

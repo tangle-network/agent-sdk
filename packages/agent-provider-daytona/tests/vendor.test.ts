@@ -97,12 +97,28 @@ describe("Daytona v2 vendor", () => {
     expect(get).toHaveBeenCalledWith("img_1", { wait: "ready", timeoutSeconds: 600 });
   });
 
-  it.each([
-    [{ status: "failed", error: "disk full" }, "daytona snapshot: image ckpt is failed: disk full"],
-    [{ status: "building" }, "daytona snapshot: image ckpt is building"],
-  ])("refuses a checkpoint whose image is not ready: %o", async (image, message) => {
-    seen.v2 = { get: vi.fn().mockResolvedValue(sandbox()), images: { get: vi.fn().mockResolvedValue(image) } };
-    await expect(vendor().snapshots!.create("sbx_1", { name: "ckpt" })).rejects.toMatchObject({ code: "provision_failed", message });
+  it("refuses a checkpoint whose image failed", async () => {
+    const images = { get: vi.fn().mockResolvedValue({ status: "failed", error: "disk full" }) };
+    seen.v2 = { get: vi.fn().mockResolvedValue(sandbox()), images };
+    await expect(vendor().snapshots!.create("sbx_1", { name: "ckpt" })).rejects.toMatchObject({
+      code: "provision_failed",
+      message: "daytona snapshot: image ckpt is failed: disk full",
+    });
+  });
+
+  it("names the state of an image that is still unfinished when the wait runs out", async () => {
+    // The SDK's wait throws when its budget runs out; only a read without a wait returns an unfinished image.
+    const timedOut = Object.assign(new Error("timed out"), { name: "RequestTimeoutError", statusCode: 408, code: "REQUEST_TIMEOUT" });
+    const get = vi.fn(async (_id: string, options?: { wait?: string }) => {
+      if (options?.wait !== undefined) throw timedOut;
+      return { status: "building" };
+    });
+    seen.v2 = { get: vi.fn().mockResolvedValue(sandbox()), images: { get } };
+    await expect(vendor().snapshots!.create("sbx_1", { name: "ckpt" })).rejects.toMatchObject({
+      code: "provision_failed",
+      message: "daytona snapshot: image ckpt is building",
+    });
+    expect(get).toHaveBeenCalledTimes(2);
   });
 
   it("lists only its own sandboxes that match the query", async () => {

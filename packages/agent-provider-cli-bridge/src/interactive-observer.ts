@@ -3,7 +3,6 @@ import {
   AgentInteractiveSessionStatusSchema,
   type AgentExactRunControlRef,
   type AgentRunControlRef,
-  type TokenUsage,
 } from "@tangle-network/agent-interface";
 import {
   AgentTurnResultSchema,
@@ -16,7 +15,7 @@ import { CliBridgeInteractiveError, interactiveEnvelopeData } from "./interactiv
 import type { CliBridgeProviderOptions } from "./provider-options.js";
 import { retainedCanonicalEvent } from "./retained-canonical-event.js";
 import { cliBridgeCancellationSignal, waitForOperation } from "./retained-control.js";
-import { addTokenUsage, MAX_CLI_BRIDGE_RESULT_EVENTS } from "./retained-execution.js";
+import { MAX_CLI_BRIDGE_RESULT_EVENTS } from "./retained-execution.js";
 import type { CliBridgeTransport } from "./transport.js";
 import {
   MAX_CLI_BRIDGE_CONTROL_RESPONSE_BYTES,
@@ -24,6 +23,7 @@ import {
   requestHeaders,
   trimSlash,
 } from "./transport.js";
+import { createCliBridgeUsageTotal } from "./usage-total.js";
 import { parseSse } from "./wire.js";
 
 const TERMINAL_RUN_PREFIX = "interactive-run-";
@@ -185,7 +185,7 @@ export function createCliBridgeTerminalObserver(
       const kept: AgentEnvironmentEvent[] = [];
       let count = 0;
       let firstEventId: string | undefined;
-      let usage: TokenUsage | undefined;
+      const total = createCliBridgeUsageTotal();
       let modelRequests = 0;
       let lastMessage: string | undefined;
       const parts = new Map<string, string>();
@@ -196,10 +196,7 @@ export function createCliBridgeTerminalObserver(
         if (count < MAX_CLI_BRIDGE_RESULT_EVENTS) kept.push(event);
         else kept[count % MAX_CLI_BRIDGE_RESULT_EVENTS] = event;
         count += 1;
-        if (event.usage !== undefined) {
-          usage = addTokenUsage(usage, event.usage, event.usageMode);
-          modelRequests += 1;
-        }
+        if (total.add(event)) modelRequests += 1;
         const normalized = event.normalized;
         if (normalized?.type === "message.part.updated" && normalized.part.type === "text") {
           if (normalized.part.messageID !== lastMessage) {
@@ -225,6 +222,7 @@ export function createCliBridgeTerminalObserver(
         );
       }
       const success = ending?.status === "completed";
+      const usage = total.usage;
       return AgentTurnResultSchema.parse({
         // What the runner said last: the text parts of its final message.
         text: [...parts.values()].join(""),

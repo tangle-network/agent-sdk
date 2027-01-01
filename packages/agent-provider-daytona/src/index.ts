@@ -61,7 +61,12 @@ function daytonaVendor(config: Pick<DaytonaProviderOptions, "apiKey" | "target" 
           const source = await daytona().get(sandboxId);
           const captured = await source.captureImage({ name });
           // Without a budget this wait ends after one hold, whatever state the image reached.
-          const image = await daytona().images.get(captured.id, { wait: "ready", timeoutSeconds: READY_TIMEOUT_SECONDS });
+          // When the budget runs out it throws without the image, so read the state once more.
+          const image = await daytona().images.get(captured.id, { wait: "ready", timeoutSeconds: READY_TIMEOUT_SECONDS })
+            .catch((error: unknown) => {
+              if (!(error instanceof Error) || error.name !== "RequestTimeoutError") throw error;
+              return daytona().images.get(captured.id);
+            });
           if (image.status !== "ready") {
             throw new EnvironmentProviderError("provision_failed", `daytona snapshot: image ${name} is ${image.status}${image.error === undefined ? "" : `: ${image.error}`}`, { provider: "daytona" });
           }

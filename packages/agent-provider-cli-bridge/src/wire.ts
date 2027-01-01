@@ -145,6 +145,12 @@ export function resolveBridgeModel(
   return `${harness}/${model}`;
 }
 
+/**
+ * The create request of a native session, which the Bridge keeps as the session's identity.
+ *
+ * It leaves out the environment's metadata: that labels one environment, and a session outlives
+ * it. A graph node that resumes its session does so from a new environment with new labels.
+ */
 export function toRetainedSessionBody(
   options: CliBridgeProviderOptions,
   environmentInput: CreateAgentEnvironmentInput,
@@ -165,9 +171,6 @@ export function toRetainedSessionBody(
     ...(execution !== undefined ? { execution } : {}),
     ...(profile ? { agent_profile: profile } : {}),
     ...(environmentInput.env === undefined ? {} : { env }),
-    ...(environmentInput.metadata !== undefined
-      ? { metadata: environmentInput.metadata }
-      : {}),
     ...(environmentInput.providerOptions !== undefined
       ? { provider_options: environmentInput.providerOptions }
       : {}),
@@ -418,6 +421,8 @@ export function usageFromOpenAi(value: unknown): TokenUsage | undefined {
   const outputTokens = nonNegativeSafeInteger(record.completion_tokens) ?? nonNegativeSafeInteger(record.output_tokens);
   if (inputTokens === undefined || outputTokens === undefined) return undefined;
   const usage: TokenUsage = { inputTokens, outputTokens };
+  // The Bridge estimates counters for a runner that reported none. They are no measurement.
+  if (record.estimated === true) usage.tokensKnown = false;
   for (const [key, wireKey] of [
     ["totalTokens", "total_tokens"], ["cacheReadInputTokens", "cache_read_input_tokens"],
     ["cacheCreationInputTokens", "cache_write_input_tokens"], ["reasoningTokens", "reasoning_tokens"],
@@ -488,7 +493,7 @@ function nonNegativeSafeInteger(value: unknown): number | undefined {
     : undefined;
 }
 
-function finiteNonNegativeNumber(value: unknown): number | undefined {
+export function finiteNonNegativeNumber(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) && value >= 0
     ? value
     : undefined;

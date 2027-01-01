@@ -3,7 +3,7 @@ import {
   boundedIdentifierSchema,
   boundedStringSchema,
 } from "./contract-limits.js";
-import type { TokenUsage } from "./execution-types.js";
+import { TokenUsageSchema } from "./execution-types.js";
 
 /** How a known or stale value was obtained, and when. */
 export interface ObservationProvenance {
@@ -174,21 +174,10 @@ export const PlacementDescriptorSchema = z.strictObject({
 export type PlacementDescriptor = z.infer<typeof PlacementDescriptorSchema>;
 
 /**
- * Token usage and cost for one execution. Bound to the shared {@link TokenUsage}
- * type so a change to the canonical shape is caught here.
+ * Token usage and cost for one execution: the same schema a turn result uses,
+ * so an observation or a child task can also say `tokensKnown: false`.
  */
-export const ModelUsageSchema = z.strictObject({
-  inputTokens: z.number().int().nonnegative(),
-  outputTokens: z.number().int().nonnegative(),
-  totalTokens: z.number().int().nonnegative().optional(),
-  cacheReadInputTokens: z.number().int().nonnegative().optional(),
-  cacheCreationInputTokens: z.number().int().nonnegative().optional(),
-  reasoningTokens: z.number().int().nonnegative().optional(),
-  cost: z.number().finite().nonnegative().optional(),
-  // An observed usage says what its amount is, as a turn's usage does: an estimate stays an estimate.
-  costStatus: z.enum(["known", "estimated", "unknown"]).optional(),
-  estimatedCost: z.number().finite().nonnegative().optional(),
-}) satisfies z.ZodType<TokenUsage>;
+export const ModelUsageSchema = TokenUsageSchema;
 
 /** Provider compute cost charged for one environment. */
 export const ComputeBillingSchema = z.strictObject({
