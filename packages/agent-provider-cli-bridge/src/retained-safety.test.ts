@@ -577,49 +577,75 @@ describe("retained cli-bridge safety", () => {
       expect(cancels).toEqual([run.runId]);
     });
 
-    it("names a streamed run that ended without proof", async () => {
+    /** A stand-in Bridge that answers a cancel with `effect` and then says how the run ended. */
+    function bridgeWithRun(
+      effect: "cancel_requested" | "not_live" | "unknown",
+      end: "cancelled" | "done" | "unknown" | "no record",
+      frames?: string,
+    ) {
       let sent: Record<string, unknown> = {};
-      const provider = createCliBridgeProvider({
+      return createCliBridgeProvider({
         baseUrl: "http://bridge.local",
         defaultModel: "opencode/model",
         fetch: async (url, init) => {
           const { pathname } = new URL(String(url));
           if (pathname.endsWith("/chat/completions")) {
             sent = JSON.parse(String(init?.body)) as Record<string, unknown>;
-            return new Response(
-              'data: {"error":{"type":"run_lifetime_exceeded","message":"the run took too long"}}\n\n',
-              { headers: { "content-type": "text/event-stream", ...exactHeaders(init) } },
-            );
-          }
-          if (!pathname.endsWith("/cancel")) {
-            return Response.json({
-              id: sent.run_id,
-              provider: sent.provider,
-              environmentId: sent.environment_id,
-              sessionId: sent.session_id,
-              executionId: sent.execution_id,
-              requestDigest: testDigest(String(sent.run_id)),
-              status: "unknown",
-              terminal: true,
+            return frames === undefined ? dispatchResponse(sent) : new Response(frames, {
+              headers: { "content-type": "text/event-stream", ...exactHeaders(init) },
             });
           }
-          return withoutProof(AgentRunCancellationRequestSchema.parse(JSON.parse(String(init?.body))));
+          if (pathname.endsWith("/cancel")) {
+            const request = AgentRunCancellationRequestSchema.parse(JSON.parse(String(init?.body)));
+            if (effect === "unknown") return withoutProof(request);
+            const { operationId, requestDigest, run } = request;
+            return Response.json({ operationId, requestDigest, run, status: "accepted", effect });
+          }
+          if (end === "no record") return new Response("run not found", { status: 404 });
+          return Response.json({
+            id: sent.run_id,
+            provider: sent.provider,
+            environmentId: sent.environment_id,
+            sessionId: sent.session_id,
+            executionId: sent.execution_id,
+            requestDigest: testDigest(String(sent.run_id)),
+            status: end,
+            terminal: true,
+          });
         },
-      });
-      const environment = await provider.create({ profile: { name: "worker" }, idempotencyKey: "environment-1" });
-      const read = async () => {
-        for await (const _event of environment.stream!({
-          prompt: "work",
-          sessionId: "session-1",
-          turnId: "turn-1",
-          executionId: "run-1",
-        })) {
-          // The stream fails below.
-        }
-      };
+      }).create({ profile: { name: "worker" }, idempotencyKey: "environment-1" });
+    }
+    const turn = { prompt: "work", sessionId: "session-1", turnId: "turn-1", executionId: "run-1" };
+    const unproven = { agentMayStillBeRunning: [expect.objectContaining({ runId: "run-1" })] };
 
-      await expect(read()).rejects.toThrow("the run took too long");
-      expect(await environment.destroy!()).toMatchObject({ agentMayStillBeRunning: [{ runId: "run-1" }] });
+    it.each([
+      ["cancel_requested", "cancelled", undefined],
+      ["cancel_requested", "unknown", unproven],
+      ["cancel_requested", "no record", unproven],
+      ["not_live", "done", undefined],
+      ["not_live", "unknown", unproven],
+      ["not_live", "no record", unproven],
+    ] as const)("reads how the run ended after the answer %s: %s", async (effect, end, answer) => {
+      const environment = await bridgeWithRun(effect, end);
+      await environment.dispatch!(turn);
+      expect(await environment.destroy!()).toEqual(answer);
+    });
+
+    it.each([
+      ["failed", '{"error":{"type":"run_lifetime_exceeded","message":"the run took too long"}}', "cli-bridge: the run took too long"],
+      ["was cancelled", '{"error":{"type":"run_cancelled","message":"cancelled"}}', undefined],
+    ])("names a run whose stream %s and that ended without proof", async (_name, frame, failure) => {
+      const environment = await bridgeWithRun("unknown", "unknown", `data: ${frame}\n\ndata: [DONE]\n\n`);
+      let thrown: unknown;
+      try {
+        for await (const _event of environment.stream(turn)) {
+          // Only the end of the stream matters here.
+        }
+      } catch (error) {
+        thrown = error;
+      }
+      expect((thrown as Error | undefined)?.message).toBe(failure);
+      expect(await environment.destroy!()).toEqual(unproven);
     });
 
     it("still fails a cancel of that run alone", async () => {

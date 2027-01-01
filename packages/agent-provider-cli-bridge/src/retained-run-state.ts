@@ -31,6 +31,8 @@ export interface CliBridgeRun {
   requestDigest?: Sha256Digest;
   controlRef?: AgentExactRunControlRef;
   cancellation?: Promise<CliBridgeRunSnapshot>;
+  /** Whether the run ended without proof that its agent stopped. Absent until something says. */
+  endUnproven?: boolean;
   contextTransferReceipt?: ContextTransferReceipt;
 }
 
@@ -221,6 +223,11 @@ export function bindCliBridgeRun(
   const previous = runs.get(prepared.id);
   runs.set(prepared.id, prepared);
   return previous;
+}
+
+/** Forget a run that ended. Closing the environment still has to ask for one whose end is unproven. */
+export function forgetEndedCliBridgeRun(run: CliBridgeRun, runs: Map<string, CliBridgeRun>): void {
+  if (run.endUnproven !== true && runs.get(run.id) === run) runs.delete(run.id);
 }
 
 export function restoreCliBridgeRun(

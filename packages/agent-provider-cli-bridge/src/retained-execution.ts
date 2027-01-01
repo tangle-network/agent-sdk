@@ -23,6 +23,7 @@ import {
   bindCliBridgeRun,
   bindCliBridgeSession,
   exactControlRefForRun,
+  forgetEndedCliBridgeRun,
   restoreCliBridgeRun,
   restoreCliBridgeSession,
   type CliBridgeRun,
@@ -135,11 +136,12 @@ export async function* streamTrackedCliBridgeTurn(
         },
         () => getCliBridgeRun(options, transport, run, 30_000, signal),
       )) {
+        noteUnprovenEnd(run, event);
         yield event;
       }
     }
     drained = true;
-    if (runs.get(run.id) === run) runs.delete(run.id);
+    forgetEndedCliBridgeRun(run, runs);
   } catch (error) {
     threw = true;
     if (error instanceof CliBridgeRequestRejectedError && !admitted) {
@@ -160,8 +162,7 @@ export async function* streamTrackedCliBridgeTurn(
       snapshot = undefined;
     }
     if (snapshot?.terminal) {
-      // An unknown end does not prove that the agent stopped: closing the environment still asks for it.
-      if (snapshot.status !== "unknown" && runs.get(run.id) === run) runs.delete(run.id);
+      forgetEndedCliBridgeRun(run, runs);
     } else if (
       (admitted && !admissionValidated) ||
       originalTurn.signal?.aborted ||
@@ -338,7 +339,7 @@ export async function* streamCliBridgeSessionEvents(
   readers.add(controller);
   let drained = false;
   try {
-    yield* streamCliBridgeTurn(
+    for await (const event of streamCliBridgeTurn(
       options,
       {
         ...(run.sessionId ? { sessionId: run.sessionId } : {}),
@@ -353,9 +354,12 @@ export async function* streamCliBridgeSessionEvents(
       (response) => captureCliBridgeRunIdentity(response, run, false),
       () => getCliBridgeRun(options, transport, run, 30_000, signal),
       (event) => assertCanonicalEventBinding(event.normalized, run, providerName),
-    );
+    )) {
+      noteUnprovenEnd(run, event);
+      yield event;
+    }
     drained = true;
-    if (runs.get(run.id) === run) runs.delete(run.id);
+    forgetEndedCliBridgeRun(run, runs);
   } finally {
     if (!drained) {
       controller.abort(
@@ -365,6 +369,11 @@ export async function* streamCliBridgeSessionEvents(
     run.readers.delete(controller);
     readers.delete(controller);
   }
+}
+
+/** A stream can say "cancelled" before the Bridge knows whether the agent stopped. Only the run's status tells. */
+function noteUnprovenEnd(run: CliBridgeRun, event: AgentEnvironmentEvent): void {
+  if (event.normalized?.type === "status" && event.normalized.status === "cancelled") run.endUnproven ??= true;
 }
 
 function assertCanonicalEventBinding(
