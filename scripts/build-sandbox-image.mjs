@@ -127,20 +127,15 @@ const targets = {
     async build({ dockerfile, name, apiKey }) {
       const { Daytona } = await loadSdk("agent-provider-daytona", "@daytona/sdk");
       const { ImageBuilder } = await loadSdk("agent-provider-daytona", "@daytona/sdk/v2");
-      const directory = mkdtempSync(join(tmpdir(), "tangle-cli-bridge-box-"));
-      try {
-        writeFileSync(join(directory, "Dockerfile"), dockerfile);
-        // DAYTONA_V2_API_URL selects another API endpoint; DAYTONA_TARGET names the build region.
-        const { images } = new Daytona({ apiKey }).v2;
-        const region = process.env.DAYTONA_TARGET;
-        const image = await images.build(ImageBuilder.fromDockerfile(join(directory, "Dockerfile")), { name, ...(region ? { region } : {}) });
-        await images.followBuildLogs(image.id, { onLogs: (chunk) => log(chunk.trimEnd()) });
-        const built = await images.get(image.id, { wait: "ready" });
-        log(`Daytona image ${name} is ${built.state}`);
-        return name;
-      } finally {
-        rmSync(directory, { recursive: true, force: true });
-      }
+      // DAYTONA_V2_API_URL selects another API endpoint; DAYTONA_TARGET names the build region.
+      const { images } = new Daytona({ apiKey }).v2;
+      const region = process.env.DAYTONA_TARGET;
+      // v2 takes the Dockerfile's contents, not its path.
+      const image = await images.build(ImageBuilder.fromDockerfile(dockerfile), { name, ...(region ? { region } : {}) });
+      await images.followBuildLogs(image.id, { onLogs: (chunk) => log(chunk.trimEnd()) });
+      const built = await images.get(image.id, { wait: "ready" });
+      log(`Daytona image ${name} is ${built.state}`);
+      return name;
     },
   },
 };
