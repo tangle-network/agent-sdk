@@ -209,7 +209,7 @@ reads continue at the last complete newline.
 
 `harness-sessions continue <session-id-or-file> --on codex --dry-run` shows
 which messages and parts the destination could represent. Use `--json` for
-the receipt. The preview supports Claude Code, Codex, OpenCode, Pi and Kimi Code destinations.
+the receipt. The preview supports Claude Code, Codex, OpenCode, Pi, Kimi Code and Grok destinations.
 It reads local history without opening a target program or contacting a model.
 
 ```ts
@@ -296,6 +296,18 @@ as `historyFile` and its method as `interactive-first-message`.
 Headless callers can preview this target. Writing requires terminal input
 and output for Kimi's importer. Opening and answering from this session in
 the real program still awaits qualification. [Kimi session management](https://github.com/MoonshotAI/kimi-code/blob/56145f849caa305d42acd09b67fb65d11146f887/docs/en/guides/sessions.md).
+
+### Grok
+
+Use `--on grok` with a Grok Build version that implements the ACP session
+import extension. The SDK passes selected message chunks, tool calls and
+results to `grok agent stdio`. Grok rebuilds model history from the stored
+updates on load. A failed tool result also carries an error prefix in model
+history. The SDK compares every stored update with the submitted updates
+before returning `grok --resume <id>`. An unsupported import method or a
+readback mismatch fails the operation. Real-program qualification is pending.
+[Grok import handler](https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-shell/src/extensions/session_state.rs) and
+[model-history reconstruction](https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-shell/src/session/storage/mod.rs).
 
 ### Compare with plain resume
 

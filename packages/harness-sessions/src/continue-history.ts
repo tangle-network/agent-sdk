@@ -67,6 +67,7 @@ export function selectHistory(messages: SessionMessage[], calls: SessionToolCall
     message.role === 'tool' && part.type === 'tool-result' ? [part.toolCallId] : [])))
   const pairs = new Map(calls.filter(c => resultIds.has(c.id)).map(c => [c.id, nativePair(c)]))
   if (harness === 'opencode') counts.messages.reason += ' Result messages are folded into their native tool part.'
+  if (harness === 'grok') counts.toolResults.reason += ' Failed results carry an error prefix in model history.'
   const active = new Set<string>()
   const history: HistoryMessage[] = []
   const decisions: PortableContextMessagePlan[] = []
@@ -87,7 +88,7 @@ export function selectHistory(messages: SessionMessage[], calls: SessionToolCall
         const pair = pairs.get(part.toolCallId)
         const isCall = part.type === 'tool-call'
         const kind = isCall ? counts.toolCalls : counts.toolResults
-        const resultChanged = pair?.changed || (pair?.result.type === 'result' && pair.result.isError && harness === 'codex')
+        const resultChanged = pair?.changed || (pair?.result.type === 'result' && pair.result.isError && (harness === 'codex' || harness === 'grok'))
         if (isCall && message.role === 'assistant' && pair && !active.has(part.toolCallId)) {
           active.add(part.toolCallId)
           selected = pair.call

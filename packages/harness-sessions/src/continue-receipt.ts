@@ -43,13 +43,23 @@ export function prepareReceipt(
       timestamp: message.at ?? session.startedAt ?? acceptedAt }
     const parts = value?.parts.map(portablePart) ?? []
     const firstMessage = destination.harness === 'kimi-code'
-    const outputs = firstMessage && value ? value.parts.map((part): InputPart =>
-      ({ type: 'file', filename: 'history.txt', mediaType: 'text/plain', content: kimiHistoryText(part) })) : parts
+    const outputs = value?.parts.map((part, i): InputPart => {
+      if (firstMessage) return { type: 'file', filename: 'history.txt', mediaType: 'text/plain', content: kimiHistoryText(part) }
+      if (destination.harness === 'grok' && part.type === 'result' && part.isError) {
+        return portablePart({ ...part, text: 'Error: ' + part.text })
+      }
+      return parts[i]
+    }) ?? []
     if (value) selected.push({ ...metadata, parts: outputs })
     let included = 0
     const decision = decisions[index]
-    planMessages.push(firstMessage ? { ...decision, parts: decision.parts.map(part => part.action !== 'include' ? part :
-      { ...part, action: 'transform', output: outputs[included++], reason: 'History in the Kimi first-message attachment.' }) } : decision)
+    planMessages.push({ ...decision, parts: decision.parts.map(part => {
+      if (part.action !== 'include') return part
+      const i = included++
+      if (parts[i] === outputs[i]) return part
+      return { ...part, action: 'transform', output: outputs[i], reason: firstMessage ?
+        'History in the Kimi first-message attachment.' : 'Grok keeps the failure visible in result text.' }
+    }) })
     let next = 0
     return { ...metadata, parts: decisions[index].parts.map(part => part.action === 'include' ? parts[next++] :
       { type: message.parts[part.partIndex].type, withheld: true }) }

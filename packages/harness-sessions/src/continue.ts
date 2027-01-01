@@ -11,8 +11,10 @@ import { openCodeModel, writeOpenCodeHistory } from './continue-opencode.js'
 import { writeCodexHistory } from './continue-codex.js'
 import { writePiHistory } from './continue-pi.js'
 import { writeKimiHistory } from './continue-kimi.js'
+import { writeGrokHistory } from './continue-grok.js'
 
 const stores = {
+  grok: ['GROK_HOME', '.grok'],
   'kimi-code': ['KIMI_CODE_HOME', '.kimi-code'],
   'claude-code': ['CLAUDE_CONFIG_DIR', '.claude'],
   codex: ['CODEX_HOME', '.codex'],
@@ -35,7 +37,6 @@ export function continueSession(options: ContinueSessionOptions): Promise<Contin
 export async function continueSession(options: ContinueSessionOptions): Promise<ContinuePreview | ContinuedSession> {
   const { harness } = options.on
   if (!continueTargets.includes(harness)) throw new Error('Choose one of ' + continueTargets.join(', '))
-  if (harness === 'grok') throw new Error('This target has no import plan yet. Run harness-sessions continue <session> --on codex --dry-run')
   const session = await continueSource(options.source)
   const end = options.from === undefined ? session.messages.length - 1 : session.messages.findIndex(message => message.id === options.from)
   if (end < 0) throw new Error(options.from === undefined ? 'Source has no messages' : 'Selected source message was not found')
@@ -105,6 +106,12 @@ export async function continueSession(options: ContinueSessionOptions): Promise<
     await writeClaudeHistory(configDir, workspace, sessionId, history, model)
     transfer = admit()
     command = ['claude', '--resume', sessionId]
+  } else if (harness === 'grok') {
+    sessionId = randomUUID()
+    const admit = prepare(sessionId)
+    await writeGrokHistory(home, configDir, workspace, sessionId, history, model)
+    transfer = admit()
+    command = ['grok', '--resume', sessionId]
   } else if (harness === 'kimi-code') {
     const sourceId = randomUUID()
     sessionId = 'ses_' + sourceId
