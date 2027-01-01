@@ -317,7 +317,7 @@ Routing is set at creation: the Sandbox SDK refuses `backend.routing` on a turn.
 A workspace fork sends no backend, so a forked environment's routing is whatever the platform copies from its parent.
 The Sandbox platform accepts it only for Router-backed OpenCode.
 
-Unknown routing fields are refused too; the accepted set is pinned to the SDK's `RouterRoutingOptions` at compile time.
+Unknown routing fields are refused; the accepted set is pinned to the SDK's `RouterRoutingOptions` at compile time.
 A custom `mapCreateInput` must carry exactly the requested routing, on `backend.routing` or `backend.model.routing`, and none when none was requested; otherwise creation is refused before any request.
 
 ## Runtime at creation

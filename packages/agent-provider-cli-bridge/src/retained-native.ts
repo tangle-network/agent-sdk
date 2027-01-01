@@ -66,7 +66,7 @@ const MAX_REMEMBERED_SESSIONS = 1_000;
 type CreateFields = ReadonlyMap<string, Sha256Digest>;
 
 /**
- * The digest of each field a provider created its sessions with. The Bridge answers with one
+ * The digest of each field a provider's sessions were created with. The Bridge answers with one
  * digest over all of them, so only this can name the field that a refused resume changed.
  */
 const sessionCreateFields = new WeakMap<CliBridgeProviderOptions, Map<string, CreateFields>>();
@@ -594,7 +594,7 @@ async function createCliBridgeNativeSession(
       ),
     );
   }
-  const session = parseNativeSessionView(
+  return parseNativeSessionView(
     options,
     await readBoundedCliBridgeResponse(
       response,
@@ -604,8 +604,6 @@ async function createCliBridgeNativeSession(
     request,
     response.status === 201,
   );
-  rememberSessionFields(options, request);
-  return session;
 }
 
 /** What one environment asks of a session, whether it creates the session or finds it there. */
@@ -729,6 +727,8 @@ function parseNativeSessionView(
   if (!request.digests.includes(parsedDigest.data)) {
     throw new Error(differentCreateRequest(options, request));
   }
+  // A matching digest proves these fields, whether this process created the session or found it.
+  rememberSessionFields(options, request);
   return {
     id,
     model,

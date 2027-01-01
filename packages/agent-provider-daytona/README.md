@@ -11,7 +11,7 @@ const provider = createDaytonaProvider({ router: { key: process.env.TANGLE_API_K
 const client = providerAsSandboxClient(provider, { defaults: { profile } })
 ```
 
-This package uses Daytona v2 (`@daytona/sdk` 2.x, Node 22.15 or later). `apiKey` defaults to `DAYTONA_API_KEY`; `DAYTONA_V2_API_URL` selects another API endpoint; `target` names the region of new sandboxes.
+This package uses Daytona v2 (`@daytona/sdk` 2.x, Node 22.19 or later). `apiKey` defaults to `DAYTONA_API_KEY`; `DAYTONA_V2_API_URL` selects another API endpoint; `target` names the region of new sandboxes.
 
 ## Moving from 0.8
 

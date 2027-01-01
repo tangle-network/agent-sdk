@@ -926,9 +926,12 @@ describe("cli-bridge native retained sessions", () => {
       await expect(visit(provider, "revise", changed)).rejects.toThrow(
         `cli-bridge retained session ${JSON.stringify(sessionId)} was created with another request: cwd, env changed.`,
       );
-      // Another process did not see the session's create request, so it can only say what is compared.
-      await expect(visit(connect(bridge), "revise", changed)).rejects.toThrow(/another request: cwd, execution, .* differs/u);
-      expect(bridge.turns).toHaveLength(1);
+      // Another process knows only what is compared, until the session has matched one of its requests.
+      const restarted = connect(bridge);
+      await expect(visit(restarted, "revise", changed)).rejects.toThrow(/another request: cwd, execution, .* differs/u);
+      await visit(restarted, "continue");
+      await expect(visit(restarted, "revise", changed)).rejects.toThrow("another request: cwd, env changed.");
+      expect(bridge.turns).toHaveLength(2);
     });
   });
 
