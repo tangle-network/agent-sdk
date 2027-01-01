@@ -243,6 +243,36 @@ when a caller is acting under an owner's rule. A write requiring acceptance
 stops before creating the target session unless the caller supplies it.
 A receipt records `acceptedBy: null` when nobody supplied an answer.
 
+### What continues between harnesses
+
+**All 36 pairs await real-program verification.** Rows identify the source reader.
+Columns identify the destination writer. The cells describe ordinary conversation
+text and completed tool calls with object arguments and textual results, with a
+terminal available. Same-harness cells use the SDK to create a new session.
+
+| From ↓ / On → | [Claude Code](src/continue-claude.ts) | [Codex](src/continue-codex.ts) | [OpenCode](src/continue-opencode.ts) | [Pi](src/continue-pi.ts) | [Kimi Code](src/continue-kimi.ts) | [Grok](src/continue-grok.ts) |
+| --- | --- | --- | --- | --- | --- | --- |
+| [Claude Code](src/formats/claude-code.ts) | whole | whole | whole | whole | calls as text | whole |
+| [Codex](src/formats/codex.ts) | whole | whole | whole | whole | calls as text | whole |
+| [OpenCode](src/formats/opencode.ts) | whole | whole | whole | whole | calls as text | whole |
+| [Pi](src/formats/pi.ts) | whole | whole | whole | whole | calls as text | whole |
+| [Kimi Code](src/formats/kimi.ts) | whole | whole | whole | whole | calls as text | whole |
+| [Grok](src/formats/grok.ts) | whole | whole | whole | whole | calls as text | whole |
+
+**whole** means the writer has native records for the selected text, calls and
+results. **calls as text** means the destination gets a readable record of the
+calls and results. **words only** means only conversation text can travel.
+**not possible** means the destination cannot create a continued session in
+the caller's environment. Without a terminal, every Kimi Code destination
+cell is **not possible**. Its dry run is still available.
+
+Use `continuePairSupport(source, target, { terminal })` for the cell's
+`fidelity` and separate `qualification`. Show source-only pairs as unverified.
+Use the dry-run receipt for the actual selection, including changes to message
+boundaries or errors, unsupported images, open calls and omissions. A later
+transfer can only read what the source stored as native records. [Pair lookup](src/continue-support.ts)
+and [selection rules](src/continue-history.ts).
+
 ### OpenCode with Claude Code or Codex
 
 Use an OpenCode session ID or a JSON file saved by `opencode export` as
@@ -286,12 +316,19 @@ Its converter represents tool records as text and archives its inputs.
 
 After reviewing the preview, repeat the command with `--accept-loss` in a
 terminal. Select the import in Kimi and close its import screen when it
-finishes. The SDK gives Kimi one temporary source containing a pointer and
-a readable `history.txt` with the selected conversation and tool outcomes.
+finishes. The SDK starts Kimi in a fresh, private home with an empty Codex
+store, a new Kimi store and one staged Claude Code session. Both explicit
+scan paths and Kimi's default paths resolve inside that home. The staged
+session contains a pointer and a readable `history.txt` with the selected conversation and tool outcomes.
 The receipt counts these as changed. Before returning `kimi --session <id>`,
 the SDK checks the session index, the pointer in the saved user message and
 the contents of Kimi's copy of the file. The JSON receipt includes its path
-as `historyFile` and its method as `interactive-first-message`.
+as `historyFile` and its method as `interactive-first-message`. Both preview
+and write receipts identify the scan as `importScope: "one-session-isolated-home"`.
+The resume command reuses that private home and the selected workspace.
+The home persists under `continue-homes/<uuid>` in the chosen Kimi store.
+Its Kimi configuration starts empty. The importer removes the staged source
+after verifying the imported copy. [Kimi source discovery](https://github.com/MoonshotAI/kimi-code/blob/56145f849caa305d42acd09b67fb65d11146f887/apps/kimi-code/src/session-import/run-import.ts).
 
 Headless callers can preview this target. Writing requires terminal input
 and output for Kimi's importer. Opening and answering from this session in

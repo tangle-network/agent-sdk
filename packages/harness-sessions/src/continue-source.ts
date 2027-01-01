@@ -7,6 +7,7 @@ import { continueTargets } from './continue-types.js'
 import { readerFor } from './registry.js'
 import type { HarnessSession, SessionRef } from './schema.js'
 import { refsForFile } from './session-file.js'
+import { kimiContinueHome } from './continue-kimi.js'
 import { isMissing } from './source.js'
 
 export async function continueSource(source?: string | HarnessSession): Promise<HarnessSession> {
@@ -39,6 +40,14 @@ export async function continueSource(source?: string | HarnessSession): Promise<
         throw error
       })
       if (selected.length === 1) return readerFor('opencode').read(selected[0])
+    }
+    const isolatedId = /^ses_([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/u.exec(source)
+    if (isolatedId) {
+      const home = kimiContinueHome(resolve(process.env.KIMI_CODE_HOME ?? join(homedir(), '.kimi-code')), isolatedId[1])
+      const reader = readerFor('kimi-code')
+      const refs = await reader.locate(home, { nativeSessionId: source })
+      const selected = refs.find(ref => ref.nativeSessionId === source)
+      if (selected) return reader.read(selected)
     }
     const matches = await Promise.all(continueTargets.map(harness =>
       readerFor(harness).locate(homedir(), { nativeSessionId: source })))

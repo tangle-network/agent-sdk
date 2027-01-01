@@ -35,6 +35,7 @@ export interface ContinuePreview {
   receipt: {
     status: 'dry-run'
     method?: 'interactive-first-message'
+    importScope?: 'one-session-isolated-home'
     acceptedBy: 'user' | 'policy' | null
     requiresAcceptance: boolean
     sourcePartial: boolean
@@ -51,5 +52,12 @@ export interface ContinuedSession {
   harness: ContinueHarness
   sessionId: string
   resume: string[]
-  receipt: { method?: 'interactive-first-message'; historyFile?: string; transfer: ContextTransferReceipt; counts: ContinueCounts; acceptedBy: 'user' | 'policy' | null }
+  receipt: {
+    method?: 'interactive-first-message'
+    importScope?: 'one-session-isolated-home'
+    historyFile?: string
+    transfer: ContextTransferReceipt
+    counts: ContinueCounts
+    acceptedBy: 'user' | 'policy' | null
+  }
 }

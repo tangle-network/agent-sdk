@@ -10,7 +10,7 @@ import { writeClaudeHistory } from './continue-claude.js'
 import { openCodeModel, writeOpenCodeHistory } from './continue-opencode.js'
 import { writeCodexHistory } from './continue-codex.js'
 import { writePiHistory } from './continue-pi.js'
-import { writeKimiHistory } from './continue-kimi.js'
+import { kimiContinueHome, kimiHomeEnvironment, writeKimiHistory } from './continue-kimi.js'
 import { writeGrokHistory } from './continue-grok.js'
 
 const stores = {
@@ -48,6 +48,7 @@ export async function continueSession(options: ContinueSessionOptions): Promise<
   counts.profileParts.leftOut = await profilePartCount(options.on.profile)
   const { history, decisions } = selectHistory(messages, session.toolCalls, counts, harness)
   const method = harness === 'kimi-code' ? 'interactive-first-message' as const : undefined
+  const importDetails = method ? { method, importScope: 'one-session-isolated-home' as const } : {}
   if (method) {
     for (const kind of ['messages', 'toolCalls', 'toolResults'] as const) {
       const row = counts[kind]
@@ -70,7 +71,7 @@ export async function continueSession(options: ContinueSessionOptions): Promise<
   const sourcePartial = session.integrity.truncated || session.integrity.unparsedRecords > 0 || session.integrity.gaps.length > 0
   const requiresAcceptance = sourcePartial || Object.values(counts).some(row => row.changed || row.leftOut)
   const preview: ContinuePreview = { harness, sessionId: null, resume: [], receipt: {
-    status: 'dry-run', ...(method && { method }), acceptedBy, requiresAcceptance, sourcePartial, operation: options.fork ? 'fork' : 'continue',
+    status: 'dry-run', ...importDetails, acceptedBy, requiresAcceptance, sourcePartial, operation: options.fork ? 'fork' : 'continue',
     destination: { harness, model, cwd, home }, sourceSessionId: session.nativeSessionId,
     from: messages[end].id, planned: counts,
     messages: method ? decisions.map(decision => ({ ...decision, parts: decision.parts.map(part =>
@@ -91,7 +92,7 @@ export async function continueSession(options: ContinueSessionOptions): Promise<
   const defaultDir = join(home, suffix)
   const configDir = resolve(options.on.home === undefined ? process.env[envKey] ?? defaultDir : defaultDir)
   const acceptedAt = new Date().toISOString()
-  const prepare = (sessionId: string) => prepareReceipt(session, messages, history, decisions, { harness, cwd: workspace, configDir, sessionId, model },
+  const prepare = (sessionId: string, store = configDir) => prepareReceipt(session, messages, history, decisions, { harness, cwd: workspace, configDir: store, sessionId, model },
       acceptedAt, !!options.fork, acceptedBy ?? 'system')
   let historyFile: string | undefined
   let transfer: ContinuedSession['receipt']['transfer']
@@ -115,8 +116,11 @@ export async function continueSession(options: ContinueSessionOptions): Promise<
   } else if (harness === 'kimi-code') {
     const sourceId = randomUUID()
     sessionId = 'ses_' + sourceId
-    const admit = prepare(sessionId)
-    historyFile = await writeKimiHistory(home, configDir, workspace, sourceId, history)
+    const privateHome = kimiContinueHome(configDir, sourceId)
+    const privateEnv = kimiHomeEnvironment(privateHome)
+    const admit = prepare(sessionId, privateEnv.KIMI_CODE_HOME)
+    historyFile = await writeKimiHistory(privateHome, workspace, sourceId, history)
+    Object.assign(env, privateEnv)
     transfer = admit()
     command = ['kimi', '--session', sessionId]
   } else if (harness === 'pi') {
@@ -151,5 +155,5 @@ export async function continueSession(options: ContinueSessionOptions): Promise<
     ...(options.on.home && harness === 'opencode' && process.env.OPENCODE_RUNTIME_ID ? ['-u', 'OPENCODE_RUNTIME_ID'] : []),
     ...(options.on.home && home === homedir() && process.env[envKey] ? ['-u', envKey] : []),
     ...Object.entries(env).map(([key, value]) => key + '=' + value), ...command]
-  return { harness, sessionId, resume, receipt: { transfer, counts, acceptedBy, ...(method && { method, historyFile }) } }
+  return { harness, sessionId, resume, receipt: { transfer, counts, acceptedBy, ...importDetails, ...(historyFile && { historyFile }) } }
 }

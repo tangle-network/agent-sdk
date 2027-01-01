@@ -1,11 +1,19 @@
 import { spawn } from 'node:child_process'
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { writeClaudeHistory } from './continue-claude.js'
 import type { HistoryMessage, HistoryPart } from './continue-history.js'
 import { headRecord } from './formats/head.js'
 import { kimiReader, kimiRefForFile } from './formats/kimi.js'
+
+export function kimiContinueHome(store: string, sourceId: string) {
+  return join(store, 'continue-homes', sourceId)
+}
+
+export function kimiHomeEnvironment(home: string) {
+  return { HOME: home, KIMI_CODE_HOME: join(home, '.kimi-code'),
+    CLAUDE_CONFIG_DIR: join(home, '.claude'), CODEX_HOME: join(home, '.codex') }
+}
 
 export function kimiHistoryText(part: HistoryPart): string {
   if (part.type === 'text') return part.text
@@ -21,14 +29,18 @@ async function importInTerminal(cwd: string, env: NodeJS.ProcessEnv) {
   })
 }
 
-export async function writeKimiHistory(home: string, configDir: string, cwd: string, sourceId: string, history: HistoryMessage[]) {
+export async function writeKimiHistory(home: string, cwd: string, sourceId: string, history: HistoryMessage[]) {
   if (!process.stdin.isTTY || !process.stderr.isTTY) {
     throw new Error('Kimi import-sessions requires a terminal. Repeat the continue command in a terminal')
   }
   const sessionId = 'ses_' + sourceId
-  const staging = await mkdtemp(join(tmpdir(), 'kimi-continue-'))
+  const env = kimiHomeEnvironment(home)
+  await mkdir(dirname(home), { recursive: true, mode: 0o700 })
+  // Exclusive creation keeps an existing store or a concurrent import out of this scan.
+  await mkdir(home, { mode: 0o700 })
   try {
-    const claude = join(staging, 'claude')
+    await mkdir(env.CODEX_HOME, { mode: 0o700 })
+    const claude = env.CLAUDE_CONFIG_DIR
     const relativeFile = sourceId + '/history.txt'
     const prompt = 'Read ' + relativeFile + ' in the Source copy directory for the conversation and recorded tool outcomes.'
     const file = await writeClaudeHistory(claude, cwd, sourceId, [
@@ -40,9 +52,10 @@ export async function writeKimiHistory(home: string, configDir: string, cwd: str
       ...message.parts.map(kimiHistoryText)].join('\n')).join('\n\n') + '\n'
     await writeFile(join(folder, 'history.txt'), text, { mode: 0o600, flag: 'wx' })
 
-    // Kimi scans both homes. Give it just this one prompt and its selected attachment.
-    await importInTerminal(cwd, { PATH: process.env.PATH, TERM: process.env.TERM, HOME: home,
-      KIMI_CODE_HOME: configDir, CLAUDE_CONFIG_DIR: claude, CODEX_HOME: join(staging, 'codex') })
+    // Kimi 2.7.2 sourceHomes() checks CLAUDE_CONFIG_DIR and CODEX_HOME,
+    // falling back to HOME/.claude and HOME/.codex. Both routes stay here.
+    await importInTerminal(home, { PATH: process.env.PATH, TERM: process.env.TERM, ...env })
+    const configDir = env.KIMI_CODE_HOME
 
     const entry = await headRecord(join(configDir, 'session_index.jsonl'),
       row => row.sessionId === sessionId && row.workDir === cwd, Infinity)
@@ -62,8 +75,10 @@ export async function writeKimiHistory(home: string, configDir: string, cwd: str
     if (!hasPointer || await realpath(historyFile) !== historyFile || await readFile(historyFile, 'utf8') !== text) {
       throw new Error('Kimi did not retain the first message and complete history attachment for ' + sessionId)
     }
+    await rm(claude, { recursive: true })
     return historyFile
-  } finally {
-    await rm(staging, { recursive: true, force: true })
+  } catch (error) {
+    await rm(home, { recursive: true, force: true })
+    throw error
   }
 }

@@ -74,3 +74,4 @@ export { liveSessions, type AttentionItem, type LiveOptions, type LiveStore } fr
 export { continueSession } from './continue.js'
 export { continueTargets, type ContinueHarness, type ContinueSessionOptions, type ContinuePreview,
   type ContinuedSession, type ContinueCount, type ContinueCounts, type ContinueKind } from './continue-types.js'
+export { continuePairSupport, type ContinueFidelity } from './continue-support.js'
