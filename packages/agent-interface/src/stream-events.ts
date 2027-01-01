@@ -143,7 +143,7 @@ export type BackgroundEvent = {
   toolCallId?: string;
   child?: {
     kind: "subagent" | "workflow" | "shell";
-    /** What started it: the session itself or another child. */
+    /** What started it: the session itself or another child, never this one. */
     parent?: { kind: "session" | "child"; id: string };
     name?: string;
     model?: string;
@@ -154,7 +154,7 @@ export type BackgroundEvent = {
     unobserved?: true;
     /** The provider's identifier for this exact update. */
     sourceEventId?: string;
-    /** Epoch milliseconds reported by the provider. */
+    /** Epoch milliseconds reported by the provider. No other time is earlier than `started`. */
     time?: { started?: number; updated?: number; ended?: number };
   };
 };
