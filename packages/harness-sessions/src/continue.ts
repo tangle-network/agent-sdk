@@ -42,11 +42,22 @@ export async function continueSession(options: ContinueSessionOptions): Promise<
   const cwd = resolve(options.on.cwd ?? session.cwd ?? process.cwd())
   const model = options.on.model
   if (model !== undefined && (!model.trim() || model.startsWith('-') || model.includes('\0'))) throw new Error('Invalid destination model')
-  if (options.dryRun) return { harness, sessionId: null, resume: [], receipt: {
-    status: 'dry-run', operation: options.fork ? 'fork' : 'continue',
+  const acceptedBy = options.acceptedBy ?? null
+  if (acceptedBy !== null && acceptedBy !== 'user' && acceptedBy !== 'policy') throw new Error('Unknown acceptance source')
+  const sourcePartial = session.integrity.truncated || session.integrity.unparsedRecords > 0 || session.integrity.gaps.length > 0
+  const requiresAcceptance = sourcePartial || Object.values(counts).some(row => row.changed || row.leftOut)
+  const preview: ContinuePreview = { harness, sessionId: null, resume: [], receipt: {
+    status: 'dry-run', acceptedBy, requiresAcceptance, sourcePartial, operation: options.fork ? 'fork' : 'continue',
     destination: { harness, model, cwd, home }, sourceSessionId: session.nativeSessionId,
     from: messages[end].id, messages: decisions, planned: counts,
   } }
+  if (options.dryRun) return preview
+  if (requiresAcceptance && !acceptedBy) {
+    const losses = Object.entries(counts).filter(([, row]) => row.changed || row.leftOut)
+      .map(([kind, row]) => kind + ': ' + row.changed + ' changed, ' + row.leftOut + ' left out')
+    if (sourcePartial) losses.push('source history is partial')
+    throw new Error('Acceptance required (' + losses.join(', ') + '). Review --dry-run and repeat with --accept-loss to approve')
+  }
   if (options.on.profile || options.goal) throw new Error('Native goal and profile materialization is unavailable. Review the dry run first')
   const workspace = await realpath(cwd)
   if (!(await stat(workspace)).isDirectory()) throw new Error('Destination workspace must be an existing directory')
@@ -55,23 +66,28 @@ export async function continueSession(options: ContinueSessionOptions): Promise<
   const configDir = resolve(options.on.home === undefined ? process.env[envKey] ?? defaultDir : defaultDir)
   const acceptedAt = new Date().toISOString()
   const prepare = (sessionId: string) => prepareReceipt(session, messages, history, decisions, { harness, cwd: workspace, configDir, sessionId, model },
-      acceptedAt, !!options.fork, options.acceptedBy ?? 'user')
-  let admit: ReturnType<typeof prepareReceipt>
+      acceptedAt, !!options.fork, acceptedBy ?? 'system')
+  let transfer: ContinuedSession['receipt']['transfer']
   let sessionId: string
   let command: string[]
   if (harness === 'claude-code') {
     sessionId = randomUUID()
-    admit = prepare(sessionId)
+    const admit = prepare(sessionId)
     await writeClaudeHistory(configDir, workspace, sessionId, history, model)
+    transfer = admit()
     command = ['claude', '--resume', sessionId]
   } else {
-    const written = await writeCodexHistory(configDir, workspace, history, model, prepare)
+    const written = await writeCodexHistory(home, configDir, workspace, history, model, prepare)
     sessionId = written.sessionId
-    admit = written.prepared
+    transfer = written.transfer
     command = ['codex', 'resume', sessionId]
   }
   if (model) command.push('--model', model)
+  const env: string[] = []
+  if (home !== homedir()) env.push('HOME=' + home)
+  if (configDir !== defaultDir || home !== homedir()) env.push(envKey + '=' + configDir)
   const resume = ['sh', '-c', 'cd "$1" && shift && exec "$@"', 'continue', workspace, 'env',
-    envKey + '=' + configDir, ...command]
-  return { harness, sessionId, resume, receipt: { transfer: admit(), counts } }
+    ...(options.on.home && home === homedir() && process.env[envKey] ? ['-u', envKey] : []),
+    ...env, ...command]
+  return { harness, sessionId, resume, receipt: { transfer, counts, acceptedBy } }
 }

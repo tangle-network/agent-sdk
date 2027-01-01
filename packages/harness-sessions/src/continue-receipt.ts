@@ -23,7 +23,7 @@ function portablePart(part: HistoryPart): InputPart {
 export function prepareReceipt(
   session: HarnessSession, boundary: SessionMessage[], history: HistoryMessage[], decisions: PortableContextMessagePlan[],
   destination: { harness: ContinueHarness; cwd: string; configDir: string; sessionId: string; model?: string },
-  acceptedAt: string, fork: boolean, acceptedBy: 'user' | 'policy',
+  acceptedAt: string, fork: boolean, acceptedBy: 'user' | 'policy' | 'system',
 ): () => ContextTransferReceipt {
   const last = boundary[boundary.length - 1]
   const source = {

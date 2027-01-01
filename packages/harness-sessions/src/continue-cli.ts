@@ -3,14 +3,14 @@ import { parseArgs } from 'node:util'
 import { continueSession } from './continue.js'
 import { continueTargets } from './continue-types.js'
 
-const usage = 'harness-sessions continue [session] --on <harness> [--model m] [--profile file] [--home dir] [--cwd dir] [--from message] [--fork] [--dry-run] [--json]'
+const usage = 'harness-sessions continue [session] --on <harness> [--model m] [--profile file] [--home dir] [--cwd dir] [--from message] [--fork] [--dry-run] [--accept-loss] [--json]'
 
 export async function continueCommand(args: string[]) {
   const { values, positionals } = parseArgs({ args, allowPositionals: true, options: {
     on: { type: 'string' }, model: { type: 'string' }, profile: { type: 'string' },
     home: { type: 'string' }, cwd: { type: 'string' }, from: { type: 'string' },
     fork: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, json: { type: 'boolean' },
-    help: { type: 'boolean' },
+    help: { type: 'boolean' }, 'accept-loss': { type: 'boolean' },
   } })
   if (values.help) { process.stdout.write(usage + '\n'); return }
   const harness = continueTargets.find(target => target === values.on)
@@ -18,11 +18,13 @@ export async function continueCommand(args: string[]) {
   const on = { harness, model: values.model, profile: values.profile,
     home: values.home, cwd: values.cwd }
   const result = await continueSession({ source: positionals[0], on, from: values.from,
-    fork: values.fork || undefined, dryRun: values['dry-run'] })
+    acceptedBy: values['accept-loss'] ? 'user' : undefined, fork: values.fork || undefined, dryRun: values['dry-run'] })
   if (values.json) { process.stdout.write(JSON.stringify(result) + '\n'); return }
   const receipt = result.receipt
   const counts = 'planned' in receipt ? receipt.planned : receipt.counts
   process.stdout.write(('planned' in receipt ? 'Dry run for ' : 'Created session for ') + harness + '\n')
+  process.stdout.write('Loss acceptance: ' + (receipt.acceptedBy ?? 'none') + '\n')
+  if ('sourcePartial' in receipt && receipt.sourcePartial) process.stdout.write('Source history is partial.\n')
   process.stdout.write('Kind\tWhole\tChanged\tLeft out\tReason\n')
   for (const [kind, row] of Object.entries(counts)) {
     process.stdout.write([kind, row.whole, row.changed, row.leftOut, row.reason].join('\t') + '\n')

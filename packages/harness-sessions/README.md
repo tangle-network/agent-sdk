@@ -236,3 +236,9 @@ calls with object arguments and textual results are written in each target's
 tool format. The command prints the resume command after the receipt.
 Programmatic callers can launch the returned argv directly. The caller owns
 the source session and can end it once the new session has answered.
+
+If a preview reports `requiresAcceptance`, inspect its counts before writing.
+Use `--accept-loss` to accept the displayed losses, or pass `acceptedBy: 'policy'`
+when a caller is acting under an owner's rule. A write requiring acceptance
+stops before creating the target session unless the caller supplies it.
+A receipt records `acceptedBy: null` when nobody supplied an answer.

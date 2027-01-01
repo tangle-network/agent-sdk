@@ -34,6 +34,9 @@ export interface ContinuePreview {
   resume: []
   receipt: {
     status: 'dry-run'
+    acceptedBy: 'user' | 'policy' | null
+    requiresAcceptance: boolean
+    sourcePartial: boolean
     destination: { harness: ContinueHarness; model?: string; cwd: string; home: string }
     sourceSessionId: string
     from: string
@@ -47,5 +50,5 @@ export interface ContinuedSession {
   harness: ContinueHarness
   sessionId: string
   resume: string[]
-  receipt: { transfer: ContextTransferReceipt; counts: ContinueCounts }
+  receipt: { transfer: ContextTransferReceipt; counts: ContinueCounts; acceptedBy: 'user' | 'policy' | null }
 }
