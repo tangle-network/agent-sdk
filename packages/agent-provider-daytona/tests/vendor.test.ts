@@ -65,6 +65,15 @@ describe("Daytona v2 vendor", () => {
     expect(box.delete).toHaveBeenCalled();
   });
 
+  it("deletes the sandbox a rejected create names", async () => {
+    const left = sandbox();
+    const get = vi.fn().mockResolvedValue(left);
+    seen.v2 = { create: vi.fn().mockRejectedValue(Object.assign(new Error("queue timeout"), { sandboxId: "sbx_left" })), get };
+    await expect(vendor().create(request)).rejects.toMatchObject({ code: "provision_failed" });
+    expect(get).toHaveBeenCalledWith("sbx_left");
+    expect(left.delete).toHaveBeenCalled();
+  });
+
   it("keeps the exit code and both streams of a command", async () => {
     seen.v2 = { get: vi.fn().mockResolvedValue(sandbox()) };
     const box = (await vendor().connect("sbx_1"))!;
