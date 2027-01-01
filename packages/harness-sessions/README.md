@@ -339,3 +339,19 @@ the correct read and the confirmation in both tool output and answer. Only
 observations of the same identified source session get a percentage of the
 plain-resume ceiling. An older recorder's aggregate `count` is labeled
 `reported`. Missing evidence appears as `?` and failed turns stay visible.
+
+The table covers every ordered pair of the six harnesses for each session
+kind: `short`, `long`, `many-tool-calls`, `with-image` and
+`interrupted-tool-call`. Pass the kind as the optional last argument to
+`fixture` when creating its answer key. The recorder must still obtain the
+corresponding session from the source program. A kind label on a key does
+not establish that a run occurred.
+
+For one comparison across kinds, supply a JSON array of the fixture keys and
+a JSONL file for one run. Each observation identifies its fixture. Include
+`checkpointId` when a source session has multiple checkpoints. The scorer
+compares matching recorded run, fixture, source session and checkpoint IDs.
+It prints reported counts from older recorders separately from scored answers.
+Include the SDK's `receipt.counts` on an observation for per-kind changed
+and omitted counts. A missing or incomplete receipt produces `?` in the
+corresponding column. An unobserved pair stays in the table as `missing`.
