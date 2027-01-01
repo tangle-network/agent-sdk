@@ -5,6 +5,7 @@ import {
 import * as sandboxSdk from "@tangle-network/sandbox";
 import {
   parseBackendType,
+  SANDBOX_RUNTIMES,
   type BackendType,
   type CreateSandboxOptions,
   type RouterRoutingOptions,
@@ -100,6 +101,7 @@ export function captureModelCredentials(
   return deepFreeze({ apiKeyEnv, baseUrl, ...(value.proxySecrets === undefined ? {} : { proxySecrets: captureProxySecrets(value.proxySecrets) }) });
 }
 
+const CREATE_PROVIDER_OPTIONS: readonly string[] = ["routing", "outputSchema", "modelSendBudget", "runtime"];
 const ROUTING_FIELD_LIST = ["only", "allowFallbacks", "requireModel", "caching"] as const;
 
 // Pinned to the SDK's RouterRoutingOptions in both directions, so a routing
@@ -129,8 +131,8 @@ export function createRoutingFromProviderOptions(
     throw new Error("Tangle create providerOptions must be a JSON object");
   }
   assertBoundedJson(providerOptions, "Tangle create providerOptions");
-  if (Object.keys(providerOptions).some((key) => key !== "routing" && key !== "outputSchema" && key !== "modelSendBudget")) {
-    throw new Error("Tangle create providerOptions accept only routing, outputSchema and modelSendBudget");
+  if (Object.keys(providerOptions).some((key) => !CREATE_PROVIDER_OPTIONS.includes(key))) {
+    throw new Error(`Tangle create providerOptions accept only ${CREATE_PROVIDER_OPTIONS.join(", ")}`);
   }
   const routing = providerOptions.routing;
   if (routing === undefined) return undefined;
@@ -162,6 +164,17 @@ export function createRoutingFromProviderOptions(
     ...(requireModel === undefined ? {} : { requireModel: requireModel as boolean }),
     ...(caching === undefined ? {} : { caching: "auto" as const }),
   };
+}
+
+/** Read create `providerOptions.runtime`: whether the sandbox is a container or a microVM. */
+function createRuntimeFromInput(input: CreateAgentEnvironmentInput): CreateSandboxOptions["runtime"] {
+  const requested = input.providerOptions?.runtime;
+  if (requested === undefined) return undefined;
+  const runtime = SANDBOX_RUNTIMES.find((name) => name === requested);
+  if (runtime === undefined) {
+    throw new Error(`Tangle create providerOptions.runtime must be one of ${SANDBOX_RUNTIMES.join(", ")}`);
+  }
+  return runtime;
 }
 
 /** Runtime lowers its authored policy into create options; direct callers can use the profile. */
@@ -236,6 +249,7 @@ export function sandboxOptionsFromCreateInput(
     }),
   };
   const routing = createRoutingFromProviderOptions(input.providerOptions);
+  const runtime = createRuntimeFromInput(input);
   if (input.metadata) assertBoundedRecord(input.metadata, "Tangle metadata");
   if (input.name !== undefined) {
     boundedString(input.name, "Tangle environment name");
@@ -285,6 +299,7 @@ export function sandboxOptionsFromCreateInput(
         }
       : {}),
     ...(resources ? { resources } : {}),
+    ...(runtime === undefined ? {} : { runtime }),
     ...(restore ?? {}),
     ...(input.env ? { env: input.env } : {}),
     ...(maxLifetimeSeconds === undefined ? {} : { maxLifetimeSeconds }),
@@ -461,6 +476,10 @@ export function assertMappedCreateOptions(options: TangleCreateSandboxOptions, i
   assertBoundedJson(options, "Tangle mapped create options", PROFILE_AT_BACKEND_PROFILE);
   if (input?.deleteAfterStoppedMs !== undefined && options.deleteAfterStoppedSeconds !== wholeSecondsOf(input.deleteAfterStoppedMs, "deleteAfterStoppedMs"))
     throw new Error("Tangle mapped create options must preserve requested deleteAfterStoppedMs");
+  const runtime = input === undefined ? undefined : createRuntimeFromInput(input);
+  if (runtime !== undefined && options.runtime !== runtime) {
+    throw new Error("Tangle mapped create options must preserve the requested providerOptions.runtime");
+  }
   if (input?.retain !== undefined && canonicalCandidateDigest(options.retain ?? null) !== canonicalCandidateDigest(input.retain))
     throw new Error("Tangle mapped create options must preserve requested retain");
   if (options.backend?.model?.cliAuth !== undefined) {

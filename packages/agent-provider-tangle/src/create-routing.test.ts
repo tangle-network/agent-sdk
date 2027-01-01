@@ -56,7 +56,7 @@ async function createRequest(
   return requests.find((r) => r.method === "POST" && r.path === "/v1/sandboxes");
 }
 
-describe("Tangle create routing", () => {
+describe("Tangle create provider options", () => {
   it("sends providerOptions.routing as the Sandbox create backend routing", async () => {
     const create = await createRequest({ routing });
     expect(create, "the SDK sent a create request").toBeDefined();
@@ -68,6 +68,7 @@ describe("Tangle create routing", () => {
     [{ routing: { only: [] } }, /non-empty list/],
     [{ routing: { allowFallbacks: "no" } }, /must be a boolean/],
     [{ routing: { region: "us" } }, /accepts only only, allowFallbacks, requireModel, caching/],
+    [{ runtime: "microvm" }, /runtime must be one of docker, firecracker/],
   ])("refuses %j before any request", async (providerOptions, message) => {
     const create = vi.fn();
     const provider = createTangleProvider({ client: { create } });
@@ -125,6 +126,27 @@ describe("Tangle create routing", () => {
     expect(body.backend?.model).toMatchObject({ apiKeyEnv: "DISCO_ROUTER_FIXTURE", baseUrl: "https://router.tangle.tools/v1" });
     expect(body.proxySecrets).toEqual([binding]);
     expect(JSON.stringify(body)).not.toMatch(/sk-tan-/);
+  });
+
+  it.each(["firecracker", "docker"])("sends providerOptions.runtime %s as the Sandbox create runtime", async (runtime) => {
+    const create = await createRequest({ runtime });
+    expect((create?.body as { runtime?: unknown }).runtime).toBe(runtime);
+  });
+
+  it("leaves the runtime to the platform when none is requested", async () => {
+    const create = await createRequest({ routing });
+    expect(create?.body).not.toHaveProperty("runtime");
+  });
+
+  it("refuses a mapper that drops the requested runtime", async () => {
+    const create = vi.fn();
+    const provider = createTangleProvider({
+      client: { create },
+      mapCreateInput: () => ({ backend: { type: "opencode", profile } }),
+    });
+    await expect(provider.create({ profile, providerOptions: { runtime: "firecracker" } }))
+      .rejects.toThrow(/preserve the requested providerOptions.runtime/);
+    expect(create).not.toHaveBeenCalled();
   });
 
   it("leaves per-turn routing to the SDK, which refuses it", () => {
