@@ -1,33 +1,35 @@
-#!/usr/bin/env sh
-# Pre-push typechecks the packages whose files are being pushed.
-set -eu
+#!/usr/bin/env bash
+# Pre-push checks the commits named on stdin, not whatever HEAD happens to be.
+set -euo pipefail
 
 if [ ! -d ./node_modules ]; then
   printf 'pre-push: install dependencies first (pnpm install --frozen-lockfile)\n' >&2
   exit 1
 fi
 
-remote_sha=""
-while read -r local_ref local_sha remote_ref remote_sha_in; do
-  remote_sha=$remote_sha_in
+zero=0000000000000000000000000000000000000000
+head=$(git rev-parse HEAD)
+changed=""
+while read -r local_ref local_sha remote_ref remote_sha; do
+  [ "$local_sha" = "$zero" ] && continue
+  if [ "$local_sha" != "$head" ]; then
+    printf 'pre-push: check out %s before pushing it\n' "$local_ref" >&2
+    exit 1
+  fi
+  if [ "$remote_sha" = "$zero" ]; then
+    base=$(git merge-base "$local_sha" origin/main 2>/dev/null || git rev-parse "$local_sha")
+  else
+    base=$remote_sha
+  fi
+  changed="$changed
+$(git diff --name-only "$base" "$local_sha")"
 done
 
-if [ -z "${remote_sha:-}" ] || [ "$remote_sha" = "0000000000000000000000000000000000000000" ]; then
-  base=$(git merge-base HEAD origin/main 2>/dev/null || git rev-parse HEAD)
-else
-  base=$remote_sha
-fi
-
-changed=$(git diff --name-only "$base" HEAD || true)
-packages=$(printf '%s\n' "$changed" | awk -F/ '$1=="packages" && $2!="" {print $2}' | sort -u)
-
-if [ -z "$packages" ]; then
-  if printf '%s\n' "$changed" | grep -Eq '^(package.json|pnpm-lock.yaml|pnpm-workspace.yaml|tsconfig)'; then
-    pnpm -r check-types
-  fi
+if printf '%s\n' "$changed" | grep -Eq '^(package.json|pnpm-lock.yaml|pnpm-workspace.yaml|tsconfig)'; then
+  pnpm -r check-types
   exit 0
 fi
-
+packages=$(printf '%s\n' "$changed" | awk -F/ '$1=="packages" && $2!="" {print $2}' | sort -u)
 for pkg in $packages; do
   if [ -f "packages/$pkg/package.json" ]; then
     pnpm --filter "./packages/$pkg" check-types
