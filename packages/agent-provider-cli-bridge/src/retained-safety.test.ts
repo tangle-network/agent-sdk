@@ -385,6 +385,35 @@ describe("retained cli-bridge safety", () => {
     });
   });
 
+  it("replays usage, todo, compaction and background events as the Bridge recorded them", async () => {
+    const controlRef = exactControlRef();
+    const recorded: StreamEvent[] = [
+      { type: "usage", inputTokens: 12, outputTokens: 3, scope: "turn", estimated: false },
+      { type: "todo", items: [{ id: "todo-1", text: "Run the tests", status: "in_progress" }] },
+      { type: "compaction", phase: "completed", summary: "The tests pass." },
+      {
+        type: "background",
+        id: "job-1",
+        kind: "shell",
+        status: "running",
+        toolCallId: "call-1",
+        child: { kind: "shell", parent: { kind: "session", id: "session-1" }, time: { started: 100 } },
+      },
+      { type: "status", status: "completed" },
+    ];
+    const provider = createCliBridgeProvider({
+      baseUrl: "http://bridge.local",
+      fetch: async (url) => String(url).endsWith("/events")
+        ? canonicalEventsResponse(controlRef, recorded)
+        : retainedRunResponse(controlRef.runId, "done", true),
+    });
+    const environment = (await provider.get!(controlRef.environmentId))!;
+    const session = environment.session!(controlRef.sessionId, { controlRef });
+    const replayed: AgentEnvironmentEvent[] = [];
+    for await (const event of session.events({ since: "0" })) replayed.push(event);
+    expect(replayed.map((event) => event.normalized)).toEqual(recorded);
+  });
+
   it("does not expose a canonical terminal event before matching retained status", async () => {
     const controlRef = exactControlRef();
     const observed: AgentEnvironmentEvent[] = [];
