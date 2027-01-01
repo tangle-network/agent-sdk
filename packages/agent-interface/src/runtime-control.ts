@@ -390,6 +390,35 @@ const partSchema = z.discriminatedUnion("type", [
 const TERMINAL_CHILD_TASK_STATUSES = new Set(["completed", "failed", "cancelled"]);
 const epochMillisecondsSchema = z.number().finite().nonnegative();
 
+/** What holds for every child a provider reports. `paths` says where the event keeps each fact. */
+function checkChild(
+  child: {
+    id: string;
+    parentId: string | undefined;
+    time: { started?: number; updated?: number; ended?: number } | undefined;
+  },
+  paths: { parent: string[]; time: string[] },
+  refinement: z.RefinementCtx,
+): void {
+  const { started, updated, ended } = child.time ?? {};
+  for (const [field, name, at] of [["updated", "update", updated], ["ended", "end", ended]] as const) {
+    if (started !== undefined && at !== undefined && at < started) {
+      refinement.addIssue({
+        code: "custom",
+        path: [...paths.time, field],
+        message: `a child task ${name} time cannot precede its start time`,
+      });
+    }
+  }
+  if (child.parentId === child.id) {
+    refinement.addIssue({
+      code: "custom",
+      path: paths.parent,
+      message: "a child task cannot be its own parent",
+    });
+  }
+}
+
 /**
  * Provider-native child task lifecycle. Identity comes only from `childId`,
  * `parentChildId`, and `sourceEventId`; `raw` is opaque and bounded. A provider
@@ -430,27 +459,11 @@ const ChildTaskEventSchema = z
         message: "only a terminal child task status may carry a terminal reason",
       });
     }
-    if (event.time.updated < event.time.started) {
-      refinement.addIssue({
-        code: "custom",
-        path: ["time", "updated"],
-        message: "a child task update time cannot precede its start time",
-      });
-    }
-    if (event.time.ended !== undefined && event.time.ended < event.time.started) {
-      refinement.addIssue({
-        code: "custom",
-        path: ["time", "ended"],
-        message: "a child task end time cannot precede its start time",
-      });
-    }
-    if (event.parentChildId === event.childId) {
-      refinement.addIssue({
-        code: "custom",
-        path: ["parentChildId"],
-        message: "a child task cannot be its own parent",
-      });
-    }
+    checkChild(
+      { id: event.childId, parentId: event.parentChildId, time: event.time },
+      { parent: ["parentChildId"], time: ["time"] },
+      refinement,
+    );
   });
 
 const tokenCountSchema = ModelUsageSchema.shape.inputTokens;
@@ -574,7 +587,11 @@ const CanonicalStreamEventUnionSchema = z.discriminatedUnion("type", [
           ended: epochMillisecondsSchema.optional(),
         }).optional(),
       }).optional(),
-    }),
+    }).superRefine(({ id, child }, refinement) => checkChild(
+      { id, parentId: child?.parent?.kind === "child" ? child.parent.id : undefined, time: child?.time },
+      { parent: ["child", "parent", "id"], time: ["child", "time"] },
+      refinement,
+    )),
 ]);
 
 export const CanonicalStreamEventSchema: z.ZodType<StreamEvent> =

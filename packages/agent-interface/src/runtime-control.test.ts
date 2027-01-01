@@ -250,6 +250,31 @@ describe("runtime event envelope", () => {
     }
   });
 
+  it("refuses a background child that ended before it started", () => {
+    const event = { type: "background", id: "job-1", kind: "shell", status: "exited" };
+    const parse = (ended: number) => CanonicalStreamEventSchema.safeParse({
+      ...event,
+      child: { kind: "shell", time: { started: 1_000, ended } },
+    });
+    expect(parse(1_000).success).toBe(true);
+    expect(parse(999).error?.issues).toMatchObject([
+      { path: ["child", "time", "ended"], message: "a child task end time cannot precede its start time" },
+    ]);
+  });
+
+  it("refuses a background child that is its own parent", () => {
+    const event = { type: "background", id: "job-1", kind: "shell", status: "running" };
+    const parse = (kind: "session" | "child") => CanonicalStreamEventSchema.safeParse({
+      ...event,
+      child: { kind: "shell", parent: { kind, id: "job-1" } },
+    });
+    // A session is another kind of thing, so its id may be the same word.
+    expect(parse("session").success).toBe(true);
+    expect(parse("child").error?.issues).toMatchObject([
+      { path: ["child", "parent", "id"], message: "a child task cannot be its own parent" },
+    ]);
+  });
+
   it("preserves caller cancellation as a canonical terminal status", () => {
     const event = {
       type: "status",
