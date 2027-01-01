@@ -37,7 +37,9 @@ export async function writeClaudeHistory(
   const temporary = join(directory, '.' + randomUUID() + '.tmp')
   try {
     await writeFile(temporary, rows.map(row => JSON.stringify(row)).join('\n') + '\n', { flag: 'wx', mode: 0o600 })
-    await link(temporary, join(directory, sessionId + '.jsonl'))
+    const file = join(directory, sessionId + '.jsonl')
+    await link(temporary, file)
+    return file
   } finally {
     await unlink(temporary).catch(error => { if (error.code !== 'ENOENT') throw error })
   }

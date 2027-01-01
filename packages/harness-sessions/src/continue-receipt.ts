@@ -7,6 +7,7 @@ import {
 import type { HistoryMessage, HistoryPart } from './continue-history.js'
 import type { HarnessSession, SessionMessage } from './schema.js'
 import type { ContinueHarness } from './continue-types.js'
+import { kimiHistoryText } from './continue-kimi.js'
 
 function context(source: PortableConversationContext['source'], messages: BackendMessage[], partial: boolean): PortableConversationContext {
   const material = { source, messages, attachments: [], completeness: partial ? 'partial' as const : 'complete' as const }
@@ -35,18 +36,26 @@ export function prepareReceipt(
   }
   const byId = new Map(history.map(message => [message.id, message]))
   const selected: BackendMessage[] = []
+  const planMessages: PortableContextMessagePlan[] = []
   const originals = boundary.map((message, index): BackendMessage => {
     const value = byId.get(message.id)
     const metadata = { id: message.id, role: message.role === 'tool' ? 'user' as const : message.role,
       timestamp: message.at ?? session.startedAt ?? acceptedAt }
     const parts = value?.parts.map(portablePart) ?? []
-    if (value) selected.push({ ...metadata, parts })
+    const firstMessage = destination.harness === 'kimi-code'
+    const outputs = firstMessage && value ? value.parts.map((part): InputPart =>
+      ({ type: 'file', filename: 'history.txt', mediaType: 'text/plain', content: kimiHistoryText(part) })) : parts
+    if (value) selected.push({ ...metadata, parts: outputs })
+    let included = 0
+    const decision = decisions[index]
+    planMessages.push(firstMessage ? { ...decision, parts: decision.parts.map(part => part.action !== 'include' ? part :
+      { ...part, action: 'transform', output: outputs[included++], reason: 'History in the Kimi first-message attachment.' }) } : decision)
     let next = 0
     return { ...metadata, parts: decisions[index].parts.map(part => part.action === 'include' ? parts[next++] :
       { type: message.parts[part.partIndex].type, withheld: true }) }
   })
   const partial = session.integrity.truncated || session.integrity.unparsedRecords > 0 || session.integrity.gaps.length > 0
-  const changed = partial || decisions.some(message => message.parts.some(part => part.action !== 'include') || message.action === 'omit')
+  const changed = partial || planMessages.some(message => message.parts.some(part => part.action !== 'include') || message.action === 'omit')
   const operationId = randomUUID()
   const target = {
     runner: destination.harness, provider: destination.harness, sessionId: destination.sessionId,
@@ -55,7 +64,7 @@ export function prepareReceipt(
     ...(destination.model && { model: destination.model }),
   }
   const plan = { planId: operationId, source: context(source, originals, partial), destination: target,
-    messages: decisions, context: context(source, selected, changed), requiresAcceptance: changed }
+    messages: planMessages, context: context(source, selected, changed), requiresAcceptance: changed }
   const digest = portableContextPlanDigest(plan)
   const request = createContextTransferRequest({ operationId, plan: { ...plan, digest },
     acceptance: { planDigest: digest, acceptedBy, acceptedAt } })

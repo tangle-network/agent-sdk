@@ -23,6 +23,10 @@ export async function continueCommand(args: string[]) {
   const receipt = result.receipt
   const counts = 'planned' in receipt ? receipt.planned : receipt.counts
   process.stdout.write(('planned' in receipt ? 'Dry run for ' : 'Created session for ') + harness + '\n')
+  if (receipt.method === 'interactive-first-message') {
+    process.stdout.write('Kimi imports a first message in a terminal. The selected history is a readable attachment.\n')
+    if ('historyFile' in receipt) process.stdout.write('History file: ' + receipt.historyFile + '\n')
+  }
   process.stdout.write('Loss acceptance: ' + (receipt.acceptedBy ?? 'none') + '\n')
   if ('sourcePartial' in receipt && receipt.sourcePartial) process.stdout.write('Source history is partial.\n')
   process.stdout.write('Kind\tWhole\tChanged\tLeft out\tReason\n')

@@ -1,0 +1,69 @@
+import { spawn } from 'node:child_process'
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { basename, dirname, join } from 'node:path'
+import { writeClaudeHistory } from './continue-claude.js'
+import type { HistoryMessage, HistoryPart } from './continue-history.js'
+import { headRecord } from './formats/head.js'
+import { kimiReader, kimiRefForFile } from './formats/kimi.js'
+
+export function kimiHistoryText(part: HistoryPart): string {
+  if (part.type === 'text') return part.text
+  if (part.type === 'call') return 'Tool call ' + part.name + ' (' + part.id + ')\n' + JSON.stringify(part.input)
+  return 'Tool result (' + part.id + ', ' + (part.isError ? 'error' : 'success') + ')\n' + part.text
+}
+
+async function importInTerminal(cwd: string, env: NodeJS.ProcessEnv) {
+  await new Promise<void>((resolve, reject) => {
+    const child = spawn('kimi', ['import-sessions'], { cwd, env, stdio: [0, 2, 2] })
+    child.once('error', () => reject(new Error('Cannot start kimi import-sessions. Check that kimi is on PATH')))
+    child.once('close', code => code === 0 ? resolve() : reject(new Error('Kimi import did not complete')))
+  })
+}
+
+export async function writeKimiHistory(home: string, configDir: string, cwd: string, sourceId: string, history: HistoryMessage[]) {
+  if (!process.stdin.isTTY || !process.stderr.isTTY) {
+    throw new Error('Kimi import-sessions requires a terminal. Repeat the continue command in a terminal')
+  }
+  const sessionId = 'ses_' + sourceId
+  const staging = await mkdtemp(join(tmpdir(), 'kimi-continue-'))
+  try {
+    const claude = join(staging, 'claude')
+    const relativeFile = sourceId + '/history.txt'
+    const prompt = 'Read ' + relativeFile + ' in the Source copy directory for the conversation and recorded tool outcomes.'
+    const file = await writeClaudeHistory(claude, cwd, sourceId, [
+      { id: sourceId, at: null, role: 'user', parts: [{ type: 'text', text: prompt }] },
+    ])
+    const folder = join(dirname(file), sourceId)
+    await mkdir(folder, { mode: 0o700 })
+    const text = history.map(message => [message.parts[0]?.type === 'result' ? 'Tool' : message.role,
+      ...message.parts.map(kimiHistoryText)].join('\n')).join('\n\n') + '\n'
+    await writeFile(join(folder, 'history.txt'), text, { mode: 0o600, flag: 'wx' })
+
+    // Kimi scans both homes. Give it just this one prompt and its selected attachment.
+    await importInTerminal(cwd, { PATH: process.env.PATH, TERM: process.env.TERM, HOME: home,
+      KIMI_CODE_HOME: configDir, CLAUDE_CONFIG_DIR: claude, CODEX_HOME: join(staging, 'codex') })
+
+    const entry = await headRecord(join(configDir, 'session_index.jsonl'),
+      row => row.sessionId === sessionId && row.workDir === cwd, Infinity)
+    if (typeof entry?.sessionDir !== 'string') throw new Error('Kimi did not register the selected session. Repeat the command and finish the import')
+    const registeredDir = entry.sessionDir
+    const directory = await realpath(registeredDir)
+    if (dirname(dirname(directory)) !== await realpath(join(configDir, 'sessions')) || basename(directory) !== sessionId) {
+      throw new Error('Kimi registered the session outside the selected store')
+    }
+    const sourceCopy = join(directory, 'attachments', 'source')
+    const historyFile = join(sourceCopy, relativeFile)
+    const wire = join(directory, 'agents', 'main', 'wire.jsonl')
+    const imported = await kimiReader.read(kimiRefForFile(wire))
+    const directoryLine = 'Source copy: ' + join(registeredDir, 'attachments', 'source')
+    const hasPointer = imported.messages.some(message => message.role === 'user' && message.parts.some(part =>
+      part.type === 'text' && part.text.includes(prompt) && part.text.includes(directoryLine)))
+    if (!hasPointer || await realpath(historyFile) !== historyFile || await readFile(historyFile, 'utf8') !== text) {
+      throw new Error('Kimi did not retain the first message and complete history attachment for ' + sessionId)
+    }
+    return historyFile
+  } finally {
+    await rm(staging, { recursive: true, force: true })
+  }
+}

@@ -209,7 +209,7 @@ reads continue at the last complete newline.
 
 `harness-sessions continue <session-id-or-file> --on codex --dry-run` shows
 which messages and parts the destination could represent. Use `--json` for
-the receipt. The preview supports Claude Code, Codex, OpenCode and Pi destinations.
+the receipt. The preview supports Claude Code, Codex, OpenCode, Pi and Kimi Code destinations.
 It reads local history without opening a target program or contacting a model.
 
 ```ts
@@ -273,6 +273,29 @@ The SDK uses Pi's per-workspace directory by default. It honors
 home is specified. A returned session file can also be used as a source.
 Real-program qualification is pending. [Pi session format](https://github.com/earendil-works/pi/blob/cd32f7725fdbddbaecdff5b1e68491563394e0ca/packages/coding-agent/docs/session-format.md)
 and [resume command](https://github.com/earendil-works/pi/blob/cd32f7725fdbddbaecdff5b1e68491563394e0ca/packages/coding-agent/docs/sessions.md).
+
+### Kimi Code
+
+`harness-sessions continue <session> --on kimi-code --dry-run` previews an
+interactive first-message import. Kimi Code 2.7.2's `kimi import-sessions`
+scans recent Claude Code and Codex sessions in a terminal and creates a
+session with one user message. Its command accepts no single-file argument.
+Its converter represents tool records as text and archives its inputs.
+[Import command](https://github.com/MoonshotAI/kimi-code/blob/56145f849caa305d42acd09b67fb65d11146f887/apps/kimi-code/src/session-import/command.ts) and
+[conversion format](https://github.com/MoonshotAI/kimi-code/blob/56145f849caa305d42acd09b67fb65d11146f887/packages/session-import/README.md).
+
+After reviewing the preview, repeat the command with `--accept-loss` in a
+terminal. Select the import in Kimi and close its import screen when it
+finishes. The SDK gives Kimi one temporary source containing a pointer and
+a readable `history.txt` with the selected conversation and tool outcomes.
+The receipt counts these as changed. Before returning `kimi --session <id>`,
+the SDK checks the session index, the pointer in the saved user message and
+the contents of Kimi's copy of the file. The JSON receipt includes its path
+as `historyFile` and its method as `interactive-first-message`.
+
+Headless callers can preview this target. Writing requires terminal input
+and output for Kimi's importer. Opening and answering from this session in
+the real program still awaits qualification. [Kimi session management](https://github.com/MoonshotAI/kimi-code/blob/56145f849caa305d42acd09b67fb65d11146f887/docs/en/guides/sessions.md).
 
 ### Compare with plain resume
 

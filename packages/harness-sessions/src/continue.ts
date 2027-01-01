@@ -10,8 +10,10 @@ import { writeClaudeHistory } from './continue-claude.js'
 import { openCodeModel, writeOpenCodeHistory } from './continue-opencode.js'
 import { writeCodexHistory } from './continue-codex.js'
 import { writePiHistory } from './continue-pi.js'
+import { writeKimiHistory } from './continue-kimi.js'
 
 const stores = {
+  'kimi-code': ['KIMI_CODE_HOME', '.kimi-code'],
   'claude-code': ['CLAUDE_CONFIG_DIR', '.claude'],
   codex: ['CODEX_HOME', '.codex'],
   opencode: ['XDG_DATA_HOME', '.local/share'],
@@ -33,7 +35,7 @@ export function continueSession(options: ContinueSessionOptions): Promise<Contin
 export async function continueSession(options: ContinueSessionOptions): Promise<ContinuePreview | ContinuedSession> {
   const { harness } = options.on
   if (!continueTargets.includes(harness)) throw new Error('Choose one of ' + continueTargets.join(', '))
-  if (harness !== 'codex' && harness !== 'claude-code' && harness !== 'opencode' && harness !== 'pi') throw new Error('This target has no import plan yet. Run harness-sessions continue <session> --on codex --dry-run')
+  if (harness === 'grok') throw new Error('This target has no import plan yet. Run harness-sessions continue <session> --on codex --dry-run')
   const session = await continueSource(options.source)
   const end = options.from === undefined ? session.messages.length - 1 : session.messages.findIndex(message => message.id === options.from)
   if (end < 0) throw new Error(options.from === undefined ? 'Source has no messages' : 'Selected source message was not found')
@@ -44,6 +46,16 @@ export async function continueSession(options: ContinueSessionOptions): Promise<
   counts.goal.leftOut = options.goal ? 1 : 0
   counts.profileParts.leftOut = await profilePartCount(options.on.profile)
   const { history, decisions } = selectHistory(messages, session.toolCalls, counts, harness)
+  const method = harness === 'kimi-code' ? 'interactive-first-message' as const : undefined
+  if (method) {
+    for (const kind of ['messages', 'toolCalls', 'toolResults'] as const) {
+      const row = counts[kind]
+      row.changed += row.whole
+      row.whole = 0
+      row.reason = 'Selected history is text in a local attachment named in the Kimi first message.' +
+        (row.leftOut ? ' Unselected parts stay in the source.' : '')
+    }
+  }
   const callIds = new Set(history.flatMap(message => message.parts.flatMap(part => part.type === 'call' ? [part.id] : [])))
   counts.subagents.leftOut = options.from === undefined ? session.children.length :
     session.children.filter(child => child.toolCallId && callIds.has(child.toolCallId)).length
@@ -57,9 +69,12 @@ export async function continueSession(options: ContinueSessionOptions): Promise<
   const sourcePartial = session.integrity.truncated || session.integrity.unparsedRecords > 0 || session.integrity.gaps.length > 0
   const requiresAcceptance = sourcePartial || Object.values(counts).some(row => row.changed || row.leftOut)
   const preview: ContinuePreview = { harness, sessionId: null, resume: [], receipt: {
-    status: 'dry-run', acceptedBy, requiresAcceptance, sourcePartial, operation: options.fork ? 'fork' : 'continue',
+    status: 'dry-run', ...(method && { method }), acceptedBy, requiresAcceptance, sourcePartial, operation: options.fork ? 'fork' : 'continue',
     destination: { harness, model, cwd, home }, sourceSessionId: session.nativeSessionId,
-    from: messages[end].id, messages: decisions, planned: counts,
+    from: messages[end].id, planned: counts,
+    messages: method ? decisions.map(decision => ({ ...decision, parts: decision.parts.map(part =>
+      part.action === 'include' ? { ...part, action: 'transform', reason: 'Text in the first-message attachment.',
+        output: { type: 'file', filename: 'history.txt', mediaType: 'text/plain' } } : part) })) : decisions,
   } }
   if (options.dryRun) return preview
   if (requiresAcceptance && !acceptedBy) {
@@ -77,6 +92,7 @@ export async function continueSession(options: ContinueSessionOptions): Promise<
   const acceptedAt = new Date().toISOString()
   const prepare = (sessionId: string) => prepareReceipt(session, messages, history, decisions, { harness, cwd: workspace, configDir, sessionId, model },
       acceptedAt, !!options.fork, acceptedBy ?? 'system')
+  let historyFile: string | undefined
   let transfer: ContinuedSession['receipt']['transfer']
   let sessionId: string
   let command: string[]
@@ -89,6 +105,13 @@ export async function continueSession(options: ContinueSessionOptions): Promise<
     await writeClaudeHistory(configDir, workspace, sessionId, history, model)
     transfer = admit()
     command = ['claude', '--resume', sessionId]
+  } else if (harness === 'kimi-code') {
+    const sourceId = randomUUID()
+    sessionId = 'ses_' + sourceId
+    const admit = prepare(sessionId)
+    historyFile = await writeKimiHistory(home, configDir, workspace, sourceId, history)
+    transfer = admit()
+    command = ['kimi', '--session', sessionId]
   } else if (harness === 'pi') {
     sessionId = randomUUID()
     const safePath = '--' + workspace.replace(/^[/\\]/u, '').replace(/[/\\:]/gu, '-') + '--'
@@ -121,5 +144,5 @@ export async function continueSession(options: ContinueSessionOptions): Promise<
     ...(options.on.home && harness === 'opencode' && process.env.OPENCODE_RUNTIME_ID ? ['-u', 'OPENCODE_RUNTIME_ID'] : []),
     ...(options.on.home && home === homedir() && process.env[envKey] ? ['-u', envKey] : []),
     ...Object.entries(env).map(([key, value]) => key + '=' + value), ...command]
-  return { harness, sessionId, resume, receipt: { transfer, counts, acceptedBy } }
+  return { harness, sessionId, resume, receipt: { transfer, counts, acceptedBy, ...(method && { method, historyFile }) } }
 }
