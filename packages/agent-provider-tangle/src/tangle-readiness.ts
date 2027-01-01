@@ -84,9 +84,9 @@ export async function resumeSandbox(
   // A running lifecycle status can precede the filesystem incarnation and
   // selected backend becoming readable after a container restart. The SDK's
   // waitFor("running") also waits for that incarnation to be ready.
-  if (box.status === "stopped") {
+  if (box.status === "stopped" || failedAsleep(box)) {
     if (!box.resume) {
-      throw new Error(`Tangle sandbox ${box.id} is stopped and the linked client cannot resume it`);
+      throw new Error(`Tangle sandbox ${box.id} is ${box.status} and the linked client cannot resume it`);
     }
     try {
       await awaitWithSignal(box.resume({ timeoutMs, ...(signal ? { signal } : {}) }), signal);
@@ -159,7 +159,19 @@ export async function notLiveState(
   return box.status === "failed" || box.status === "deleted" ? box.status : undefined;
 }
 
-/** Reconnect lookup: null for a box the Sandbox API answers 404, failed or deleted. */
+/**
+ * Whether the sandbox failed while it was stopped, as when its host could not start it. Its files may
+ * still be there, and a later resume can succeed. One that failed in its create or while it ran has no
+ * stop on record, until the platform's retention sweep may add one.
+ */
+export function failedAsleep(box: SandboxInstanceLike): boolean {
+  return box.status === "failed" && box.suspendedAt !== undefined;
+}
+
+/**
+ * Reconnect lookup: null for a box the Sandbox API answers 404 or deleted, and for a failed one that
+ * was not stopped. Null makes Runtime replace the box and count its files as gone.
+ */
 export async function servedSandbox(
   client: SandboxClientLike,
   id: string,
@@ -171,7 +183,7 @@ export async function servedSandbox(
       id,
       signal || retry ? { ...(signal ? { signal } : {}), ...(retry ? { retry: { attempts: retry.attempts } } : {}) } : undefined,
     );
-    return box && box.status !== "failed" && box.status !== "deleted" ? box : null;
+    return box && box.status !== "deleted" && (box.status !== "failed" || failedAsleep(box)) ? box : null;
   } catch (error) {
     if ((error as { status?: unknown } | null)?.status === 404) return null;
     throw error;

@@ -52,6 +52,7 @@ import { verifyWorkspaceCheckpointDigests } from "./tangle-checkpoint-verify.js"
 import {
   awaitSandboxRunning,
   DEFAULT_TANGLE_READY_TIMEOUT_MS,
+  failedAsleep,
   resumeSandbox,
   servedSandbox,
 } from "./tangle-readiness.js";
@@ -625,8 +626,9 @@ export function createTangleProvider(
             if (!box || boundedIdentifier(box.id, "Tangle environment id") !== id) return null;
             const outputSchemaDigest = retainedOutputSchemaDigest(box.metadata?.[AUTHORED_OUTPUT_METADATA_KEY]);
             // The new live container must prove capture, output support and any retained budget.
-            if (options.requireNativeSessionCapture || outputSchemaDigest !== undefined ||
-                box.metadata?.[MODEL_SEND_BUDGET_METADATA_KEY] !== undefined) {
+            // One whose start failed proves it after its wake: until then it reports `failed`.
+            if (!failedAsleep(box) && (options.requireNativeSessionCapture || outputSchemaDigest !== undefined ||
+                box.metadata?.[MODEL_SEND_BUDGET_METADATA_KEY] !== undefined)) {
               await resumeSandbox(box, options.client, readyTimeoutMs, operation?.signal);
               if (options.requireNativeSessionCapture) requireNativeCaptureProof(box);
             }
@@ -646,13 +648,15 @@ export function createTangleProvider(
                 }
               }
               let captureCapabilities;
-              if (outputSchemaDigest !== undefined && backendType !== "claude-code") {
+              const provable = !failedAsleep(box);
+              if (provable && outputSchemaDigest !== undefined && backendType !== "claude-code") {
                 throw new Error(
                   "Tangle cannot reconnect the retained outputSchema without its native Claude Code backend",
                   backendReadError === undefined ? undefined : { cause: backendReadError },
                 );
               }
-              if (options.requireNativeSessionCapture) {
+              if (provable && options.requireNativeSessionCapture) {
+                if (existing) requireNativeCaptureProof(box);
                 if (backendType === undefined) {
                   // The read's own failure (a 429 or 503 while the platform suspends the box)
                   // stays the cause, so a caller classifies it as the transport fault it is.
@@ -683,7 +687,7 @@ export function createTangleProvider(
                 },
                 existing,
               );
-              if (outputSchemaDigest !== undefined && environment.capabilities?.structuredOutput?.jsonSchema !== true) {
+              if (provable && outputSchemaDigest !== undefined && environment.capabilities?.structuredOutput?.jsonSchema !== true) {
                 throw new Error("Tangle reconnected sandbox does not prove retained Claude Code JSON-schema support");
               }
               return environment;
