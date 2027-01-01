@@ -169,6 +169,7 @@ const CLAUDE_MODEL: Names = { input: ['inputTokens'], output: ['outputTokens'], 
 const CODEX_SNAKE: Names = { input: ['input_tokens'], output: ['output_tokens'], cacheRead: ['cached_input_tokens'], cacheWrite: ['cache_write_input_tokens'], reasoning: ['reasoning_output_tokens'], subsets: true }
 const CODEX_CAMEL: Names = { input: ['inputTokens'], output: ['outputTokens'], cacheRead: ['cachedInputTokens'], cacheWrite: ['cacheWriteInputTokens'], reasoning: ['reasoningOutputTokens'], subsets: true }
 const OPENCODE: Names = { input: ['input'], output: ['output'], cacheRead: ['cache.read'], cacheWrite: ['cache.write'], reasoning: ['reasoning'], reasoningApart: true }
+const PI: Names = { input: ['input'], output: ['output'], cacheRead: ['cacheRead'], cacheWrite: ['cacheWrite'], reasoning: ['reasoning'] }
 // Grok names two of ACP's counters differently.
 const ACP: Names = { input: ['inputTokens'], output: ['outputTokens'], cacheRead: ['cachedReadTokens'], cacheWrite: ['cachedWriteTokens', 'cacheCreationTokens'], reasoning: ['thoughtTokens', 'reasoningTokens'] }
 const DSH: Names = { input: ['uncachedInputTokens'], output: ['outputTokens'], cacheRead: ['cacheReadTokens'], cacheWrite: ['cacheWriteTokens'], reasoning: [] }
@@ -341,6 +342,12 @@ const WIRES: Record<UsageWire, Decoder> = {
       readings.push({ usage: read(attributes, OTEL, plan), id: idAt(span, plan.dedup) })
     }
     return readings.length > 0 ? readings : null
+  },
+  'pi-message': (record, plan) => {
+    if (record.type !== (plan.row.source === 'store' ? 'message' : 'message_end')) return null
+    if (!isRecord(record.message) || record.message.role !== 'assistant') return null
+    const usage = at(record, plan.path)
+    return isRecord(usage) ? one({ usage: read(usage, PI, plan, plan.cost === null ? null : costOf(at(record, plan.cost), plan.row.wire)) }) : null
   },
 }
 
