@@ -79,7 +79,7 @@ import {
 import { dispatchEnvironmentRun } from "./tangle-environment-dispatch.js";
 import { sandboxSessionAsAgentSession } from "./tangle-environment-session.js";
 import { tangleInteractionResponder } from "./tangle-interaction-response.js";
-import { DEFAULT_TANGLE_READY_TIMEOUT_MS } from "./tangle-readiness.js";
+import { DEFAULT_TANGLE_READY_TIMEOUT_MS, failedAsleep } from "./tangle-readiness.js";
 import { createExecutionUsageLog } from "./tangle-usage-log.js";
 import { createStepUsageFold } from "./tangle-step-usage.js";
 import { observeTangleEnvironment } from "./tangle-observation.js";
@@ -93,6 +93,8 @@ import type { TangleConfidentialAttestationVerifier } from "./tangle-types.js";
 import { bindTangleEvidenceEnvironment, clearTangleControlRef, noteTangleSession } from "./tangle-session-control.js";
 import { retainTangleFileOutput } from "./tangle-retained-file.js";
 import { assertNativeCaptureHarness } from "./tangle-native-capture-proof.js";
+
+const UNPROVEN_CLI_AUTH = "Tangle selected sandbox does not prove native credential reference support";
 
 /** Compose measured sandbox operations; metadata records intent, never grant authority. */
 export async function sandboxInstanceAsEnvironment(
@@ -120,6 +122,7 @@ export async function sandboxInstanceAsEnvironment(
     outputSchema?: AgentOutputSchema;
     outputSchemaDigest?: string;
   },
+  existing?: { handle: AgentEnvironment; fields: string[] },
 ): Promise<AgentEnvironment> {
   const environmentId = boundedIdentifier(box.id, "Tangle environment id");
   boundedIdentifier(providerName, "Tangle provider name");
@@ -129,10 +132,11 @@ export async function sandboxInstanceAsEnvironment(
     }
     assertBoundedJson(box.metadata, "Tangle environment metadata");
   }
-  const budget = await environmentModelSendBudget(box, operation?.signal);
+  const asleep = box.status === "stopped" || failedAsleep(box);
+  const budget = failedAsleep(box) ? {} : await environmentModelSendBudget(box, operation?.signal);
   const support = sandboxCapabilitySupport(box, client, request?.resources);
   const deployment = request?.captureCapabilities === undefined
-    ? await readDeploymentCapabilitySupport(box, operation)
+    ? await readDeploymentCapabilitySupport(box, existing ? { ...operation, retryReadOnWake: true } : operation)
     : deploymentCapabilitySupport(request.captureCapabilities);
   const recordedProxySecrets = box.metadata?.[PROXY_SECRETS_METADATA_KEY];
   const persistedProxySecrets = recordedProxySecrets === undefined ? undefined : captureProxySecrets(recordedProxySecrets);
@@ -143,8 +147,10 @@ export async function sandboxInstanceAsEnvironment(
   const recordedCredentials = box.metadata?.modelCredentials;
   const recordedNativeReference = recordedCredentials !== null && typeof recordedCredentials === "object" &&
     Object.hasOwn(recordedCredentials, "cliAuth");
-  if ((request?.requireCliAuthReferences || recordedNativeReference) && !deployment.cliAuthReferences) {
-    throw new Error("Tangle selected sandbox does not prove native credential reference support");
+  // A sleeping sandbox cannot answer, and it has to be read to be woken. No turn starts through such a read.
+  if (!deployment.cliAuthReferences &&
+      (request?.requireCliAuthReferences || (recordedNativeReference && !asleep))) {
+    throw new Error(UNPROVEN_CLI_AUTH);
   }
   const persistedNative = recordedNativeReference
     ? captureModelCredentials(recordedCredentials as { cliAuth: CliAuthReference })
@@ -253,7 +259,7 @@ export async function sandboxInstanceAsEnvironment(
       ...(options.signal ? { signal: options.signal } : {}),
       ...(options.controlRef ? { runControlRef: options.controlRef } : {}),
     });
-  const environment: AgentEnvironment = {
+  const operations: AgentEnvironment = {
     id: environmentId,
     provider: providerName,
     get proxySecretReceipt() { return proxySecretReceiptFromSandbox(box); },
@@ -392,7 +398,16 @@ export async function sandboxInstanceAsEnvironment(
       : environmentSleep(box, client, request?.readyTimeoutMs ?? DEFAULT_TANGLE_READY_TIMEOUT_MS)),
     ...(support.destroy ? { destroy: environmentDestruction(box, request?.ephemeral === true) } : {}),
   };
-  bindTangleEvidenceEnvironment(environment, box);
+  const environment = existing?.handle ?? operations;
+  if (existing) {
+    // Keep the handle (and its evidence bindings) that the caller already owns.
+    for (const key of existing.fields) {
+      if (!Object.hasOwn(operations, key)) Reflect.deleteProperty(environment, key);
+    }
+    Object.defineProperties(environment, Object.getOwnPropertyDescriptors(operations));
+  } else {
+    bindTangleEvidenceEnvironment(environment, box);
+  }
   return environment;
 }
 
@@ -480,8 +495,8 @@ function environmentTurnPreparation(
     if (backend?.model?.cliAuth !== undefined && boundCredentialSource !== "subscription") {
       throw new Error("Tangle router environment cannot inherit native subscription credentials");
     }
-    if (backend?.model?.cliAuth !== undefined && !deployment.cliAuthReferences) {
-      throw new Error("Tangle selected sandbox does not prove native credential reference support");
+    if ((nativeReference ?? backend?.model?.cliAuth) !== undefined && !deployment.cliAuthReferences) {
+      throw new Error(UNPROVEN_CLI_AUTH);
     }
     if (!request?.requireNativeSessionCapture) return;
     if (!request.captureCapabilities) throw new Error("Tangle native capture has no measured container capability document");

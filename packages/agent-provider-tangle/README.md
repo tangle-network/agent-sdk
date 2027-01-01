@@ -743,6 +743,10 @@ End the turn before `sleep`. A sleeping environment reports the status `stopped`
 - `same`: the sandbox has the files it was stopped with.
 - `restored`: the platform rebuilt the sandbox from its backup, for example because it had been stopped for hours or its host was lost. Files under the home directory came back as the backup has them; others, such as installed system packages, may be missing. `wake` does not say how old the backup is: after the loss of a host it can be older than the stop. Go on with the returned `filesystemId`.
 
+When the host cannot start the sandbox, its status can become `failed` with the files still there. `provider.get(id)` then returns an environment that reports `failed` and takes no turn: call `wake` to try again, or `destroy` to give the files up. For a sandbox that failed without having been stopped, `get` returns `null`, as for a deleted one.
+
+What a sandbox can do is measured when it is read, and a sleeping one cannot answer: an environment read then has no `dispatch` and no `session`. Its `wake` measures again and adds them. Code for any provider reads the environment again with `provider.get(id)` after a `wake`.
+
 With any other files, or when the platform does not name them, `wake` rejects with an `EnvironmentProviderError` of code `conflict`. It is not retryable, and the sandbox may run, so `sleep` or `destroy` it.
 
 The files are not kept for ever: by default at least 30 days, or as long as the sandbox's `deleteAfterStoppedMs` says.

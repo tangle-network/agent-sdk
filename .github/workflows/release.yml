@@ -32,6 +32,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
+          cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: Read the Changesets release plan and registry
         id: plan
@@ -81,6 +82,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
+          cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm changeset:version
       - name: Hand over the changed files as a patch

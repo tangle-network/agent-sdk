@@ -1,5 +1,5 @@
 // Builds the CLI Bridge box from renderBoxDockerfile() as a Docker image, an E2B template or a
-// Daytona image (v0 snapshots are v2 images). Logs go to stderr; the last stdout line is `<TARGET>=<name-or-id>`.
+// Daytona image. Logs go to stderr; the last stdout line is `<TARGET>=<name-or-id>`.
 // Usage: node scripts/build-sandbox-image.mjs --target <e2b|daytona|docker> [--name <name>]
 //          [--harnesses claude-code,...] [--print [--skip-pin-check]]
 import { spawnSync } from "node:child_process";
@@ -126,30 +126,18 @@ const targets = {
     defaultName: (box) => box.BOX_TEMPLATE_NAME,
     async build({ dockerfile, name, apiKey }) {
       const { Daytona } = await loadSdk("agent-provider-daytona", "@daytona/sdk");
-      const directory = mkdtempSync(join(tmpdir(), "tangle-cli-bridge-box-"));
-      const daytona = new Daytona({ apiKey });
-      try {
-        writeFileSync(join(directory, "Dockerfile"), dockerfile);
-        // SDK 2.x talks to Daytona v2. DAYTONA_V2_API_URL selects a non-default endpoint;
-        // DAYTONA_API_URL is ignored. Region comes from the project default unless set on create.
-        const submitted = await daytona.v2.images.buildFromContext(directory, { name, dockerfile: "Dockerfile" });
-        const logs = daytona.v2.images.followBuildLogs(submitted.id, {
-          onLogs: (chunk) => log(chunk.trimEnd()),
-          timeoutSeconds: 1_800,
-        }).catch((error) => {
-          log(`Daytona image build logs ended: ${error instanceof Error ? error.message : String(error)}`);
-        });
-        const image = await daytona.v2.images.get(submitted.id, { wait: "ready", timeoutSeconds: 1_800 });
-        await logs;
-        if (image.status !== "ready") {
-          throw new Failure(`Daytona image ${image.name ?? image.id} is ${image.status}${image.error === undefined ? "" : `: ${image.error}`}`);
-        }
-        log(`Daytona image ${image.name ?? name} is ${image.status}`);
-        return image.name ?? name;
-      } finally {
-        await daytona.close().catch(() => undefined);
-        rmSync(directory, { recursive: true, force: true });
-      }
+      const { ImageBuilder } = await loadSdk("agent-provider-daytona", "@daytona/sdk/v2");
+      // DAYTONA_V2_API_URL selects another API endpoint; DAYTONA_TARGET names the build region.
+      const { images } = new Daytona({ apiKey }).v2;
+      const region = process.env.DAYTONA_TARGET;
+      // v2 takes the Dockerfile's contents, not its path.
+      const image = await images.build(ImageBuilder.fromDockerfile(dockerfile), { name, ...(region ? { region } : {}) });
+      await images.followBuildLogs(image.id, { onLogs: (chunk) => log(chunk.trimEnd()) });
+      // Without a budget this wait ends after one hold, whatever state the image reached.
+      const built = await images.get(image.id, { wait: "ready", timeoutSeconds: 1_800 });
+      if (built.status !== "ready") throw new Failure(`Daytona image ${name} is ${built.status}${built.error ? `: ${built.error}` : ""}`);
+      log(`Daytona image ${name} is ready`);
+      return name;
     },
   },
 };
