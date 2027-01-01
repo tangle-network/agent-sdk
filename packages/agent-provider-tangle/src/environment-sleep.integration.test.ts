@@ -14,7 +14,7 @@ const CAME_FROM: Record<string, string> = { [FILES]: "fresh", [EMPTY_DISK]: "unk
 async function sandboxApi() {
   const state = {
     status: "running", payerHasMoney: true, stops: true, readsUntilStopped: 0, changes: [] as string[],
-    capabilityReadUnavailable: false,
+    unavailableRoute: undefined as "backend" | "capabilities" | undefined,
     files: FILES as string | undefined,
     /** What the sandbox has after its next resume. */
     afterResume: FILES as string | undefined,
@@ -60,11 +60,11 @@ async function sandboxApi() {
       state.changes.push(state.status);
       return answer(200, sandbox());
     }
-    if (path.endsWith("/backend") && state.status === "running") return answer(200, { type: "codex" });
-    if (path.endsWith("/capabilities") && state.status === "running") {
-      if (state.capabilityReadUnavailable) return answer(503, { error: { code: "UNAVAILABLE", message: "Discovery is unavailable" } });
-      return answer(200, RETAINED_DEPLOYMENT_DOCUMENT);
+    if (state.unavailableRoute && path.endsWith(`/${state.unavailableRoute}`)) {
+      return answer(503, { error: { code: "UNAVAILABLE", message: "Discovery is unavailable" } });
     }
+    if (path.endsWith("/backend") && state.status === "running") return answer(200, { type: "codex" });
+    if (path.endsWith("/capabilities") && state.status === "running") return answer(200, RETAINED_DEPLOYMENT_DOCUMENT);
     if (path.endsWith("/messages/turns") && request.method === "GET") {
       response.writeHead(204);
       return response.end();
@@ -105,11 +105,13 @@ it("stops a sandbox and resumes it under the same id, also from another process"
 
   // Resume succeeds, but live discovery fails. The same handle can retry without another resume.
   state.payerHasMoney = true;
-  state.capabilityReadUnavailable = true;
-  await expect(found!.wake!(kept)).rejects.toMatchObject({ status: 503 });
-  expect(state.status).toBe("running");
-  expect(found!.dispatch).toBeUndefined();
-  state.capabilityReadUnavailable = false;
+  for (const route of ["backend", "capabilities"] as const) {
+    state.unavailableRoute = route;
+    await expect(found!.wake!(kept)).rejects.toMatchObject({ status: 503 });
+    expect(state.status).toBe("running");
+    expect(found!.dispatch).toBeUndefined();
+  }
+  state.unavailableRoute = undefined;
   expect(await found!.wake!(kept)).toEqual({ files: "same", ...kept });
   expect(found!.capabilities?.streaming.detach).toBe(true);
   expect(found!.capabilities?.profile.systemPrompt).toEqual({ replace: true, append: false });

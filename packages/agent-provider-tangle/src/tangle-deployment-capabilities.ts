@@ -135,7 +135,7 @@ export function deploymentCapabilitySupport(
 
 /**
  * Establish the deployment facts for one sandbox through capability
- * discovery. Every outcome but the caller's own abort resolves to a fact set.
+ * discovery. A cold provision returns a fact set unless the caller aborts.
  *
  * Three inputs answer without a request: a Sandbox SDK older than 0.22.0,
  * which carries no `capabilities` method; a sandbox that is not running, whose
@@ -143,7 +143,7 @@ export function deploymentCapabilitySupport(
  * which is a deployment predating capability discovery or one serving a schema
  * this SDK cannot read.
  *
- * A failed request resolves the same way. Discovery runs against a sandbox
+ * On a cold provision a failed request resolves the same way. Discovery runs against a sandbox
  * that a cold provision has just paid for, and a transport failure or a
  * defective document is not evidence about the run operations: failing here
  * would trade an unknown for the certain loss of that sandbox. The failure

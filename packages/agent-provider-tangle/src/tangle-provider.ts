@@ -640,6 +640,8 @@ export function createTangleProvider(
                   backendType = boundedIdentifier(status.type, "Tangle current backend");
                 } catch (error) {
                   signal?.throwIfAborted();
+                  // Older servers may have no backend route. Other failures on wake can be retried.
+                  if (existing && (error as { status?: unknown } | null)?.status !== 404) throw error;
                   backendReadError = error;
                 }
               }
