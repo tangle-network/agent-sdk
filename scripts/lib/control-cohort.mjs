@@ -120,6 +120,7 @@ export function prepareControlCohort() {
     "interaction-envelope": "@tangle-network/agent-interface",
     "portable-context": "@tangle-network/agent-interface",
     "runtime-control": "@tangle-network/agent-interface",
+    "stream-events": "@tangle-network/agent-interface",
     "workspace-branching": "@tangle-network/agent-interface",
   };
   for (const [shim, source] of Object.entries(shimSources)) {
