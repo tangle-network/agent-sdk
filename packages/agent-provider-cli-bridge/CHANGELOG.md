@@ -1,5 +1,20 @@
 # @tangle-network/agent-provider-cli-bridge
 
+## 2.0.46
+
+### Patch Changes
+
+- e2c219a: Read CLI Bridge streams with the shared SSE reader in `@tangle-network/agent-core/sse` instead of a second copy of it.
+- b41bbeb: Token usage of a CLI Bridge run now reads the same while it runs, in its result and after a reconnect. When a model call in a retained session reported only part of its tokens, the run showed the sum of the other calls as if it were complete. It now shows the usage as unknown, and `metadata.provider_usage` keeps every counter the Bridge reported. An estimated count carries `tokensKnown: false`. `observe()` withdraws a total that turned out to be incomplete. A retained session's result also names its number of model requests.
+  
+  An environment observation and a child task accept usage marked `tokensKnown: false`, as a turn result already did. `createExecutionUsageLog()` in agent-interface is the one record of an execution's measured usage that both providers use.
+- def7225: A later environment can continue a cli-bridge session. Before, the provider sent the environment's metadata as part of the session's identity. Agent Runtime labels every environment with a key of its own, so a graph step that resumed a session failed each time with "has a different creation request digest". Metadata is no longer sent with a session. Sessions that an earlier release created are still found from the environment that created them.
+  
+  When something a session was created with did change, the error names it, for example "cwd, env changed". After a restart it can only list what is compared.
+- 771f15f: A provider that continued a session after a restart now names the fields a later request changed, for example `cwd, env changed`. Before, only the process that created the session could. The Daytona README names the Node version the package needs, 22.19.
+- Updated dependencies [b41bbeb]
+  - @tangle-network/agent-interface@5.10.70
+
 ## 2.0.45
 
 ### Patch Changes

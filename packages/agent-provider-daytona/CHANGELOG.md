@@ -1,5 +1,18 @@
 # @tangle-network/agent-provider-daytona
 
+## 0.9.2
+
+### Patch Changes
+
+- ac684dc: A Daytona checkpoint whose image is still unfinished after ten minutes fails with `provision_failed` and names the image and its state. In 0.9.1 that case failed with `timeout` and named neither.
+- 771f15f: A provider that continued a session after a restart now names the fields a later request changed, for example `cwd, env changed`. Before, only the process that created the session could. The Daytona README names the Node version the package needs, 22.19.
+- Updated dependencies [e2c219a]
+- Updated dependencies [b41bbeb]
+- Updated dependencies [def7225]
+- Updated dependencies [771f15f]
+  - @tangle-network/agent-provider-cli-bridge@2.0.46
+  - @tangle-network/agent-interface@5.10.70
+
 ## 0.9.1
 
 ### Patch Changes
