@@ -59,12 +59,6 @@ function usageStreamProvider(baseUrl: string, bearerToken?: string, receipts: {
   });
 }
 
-async function drain(events: AsyncIterable<unknown>): Promise<void> {
-  for await (const _event of events) {
-    // Drain the stream to its terminal condition.
-  }
-}
-
 function testDigest(value: string): `sha256:${string}` {
   return `sha256:${createHash("sha256").update(value).digest("hex")}`;
 }
@@ -134,15 +128,19 @@ describe("cli-bridge environment observation", () => {
   it("sums the usage of the execution the handle measured", async () => {
     const provider = usageStreamProvider("https://bridge.example/v1", "bridge-bearer");
     const environment = await provider.create({ profile: { name: "worker" } });
-    await drain(
-      environment.stream({
-        prompt: "run",
-        model: "glm-5.2",
-        sessionId: "session-1",
-        turnId: "turn-1",
-        executionId: "execution-1",
-      }),
-    );
+    const costs: unknown[] = [];
+    for await (const event of environment.stream({
+      prompt: "run",
+      model: "glm-5.2",
+      sessionId: "session-1",
+      turnId: "turn-1",
+      executionId: "execution-1",
+    })) {
+      if (event.usageMode === undefined) continue;
+      costs.push((await environment.observe!()).modelUsage?.value?.cost);
+    }
+    // These receipts carry no `cost_known`, as an earlier Bridge sends them.
+    expect(costs).toEqual([0.01, 0.03, 0.03]);
     const observation = await environment.observe!();
 
     expect(observation.modelUsage).toMatchObject({

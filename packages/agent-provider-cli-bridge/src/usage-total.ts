@@ -116,9 +116,11 @@ function foldWireUsage(
   if (next.cost_scope !== "total") {
     // Billed amounts add up to a billed amount. One estimate among the parts makes the total an
     // estimate, and a part with neither leaves the total unknown.
+    // A cost counts as billed unless the Bridge says otherwise: earlier ones sent no `cost_known`.
     const parts = [current, next];
-    const billed = sumOf(parts.map(part => part.cost_known === true ? part.cost : undefined));
-    const priced = sumOf(parts.map(part => part.estimated_cost ?? (part.cost_known === true ? part.cost : undefined)));
+    const billedCost = (part: WireUsage) => part.cost_known === false ? undefined : part.cost;
+    const billed = sumOf(parts.map(billedCost));
+    const priced = sumOf(parts.map(part => part.estimated_cost ?? billedCost(part)));
     delete folded.cost;
     delete folded.estimated_cost;
     folded.cost_known = billed !== undefined;
