@@ -13,7 +13,7 @@ const CAME_FROM: Record<string, string> = { [FILES]: "fresh", [EMPTY_DISK]: "unk
 /** A Sandbox API that stops and resumes one sandbox, behind the real SDK over HTTP. */
 async function sandboxApi() {
   const state = {
-    status: "running", payerHasMoney: true, changes: [] as string[],
+    status: "running", payerHasMoney: true, stops: true, readsUntilStopped: 0, changes: [] as string[],
     files: FILES as string | undefined,
     /** What the sandbox has after its next resume. */
     afterResume: FILES as string | undefined,
@@ -27,6 +27,8 @@ async function sandboxApi() {
     };
     const sandbox = () => ({
       id: ID, status: state.status, createdAt: new Date(0).toISOString(),
+      // The platform reports an accepted stop as `stopped`, and its phase says whether it is done.
+      ...(state.status !== "stopped" ? {} : { lifecycleState: state.readsUntilStopped > 0 ? "suspending" : "suspended" }),
       // The platform names the files of a stopped sandbox as well.
       ...(state.files === undefined ? {} : {
         filesystemIncarnationId: state.files,
@@ -37,12 +39,17 @@ async function sandboxApi() {
       }),
     });
     if (path === "/v1/backends") return answer(200, { backends: [], timestamp: new Date(0).toISOString() });
-    if (path === `/v1/sandboxes/${ID}`) return answer(200, sandbox());
+    if (path === `/v1/sandboxes/${ID}`) {
+      const read = sandbox();
+      if (state.status === "stopped" && state.readsUntilStopped > 0) state.readsUntilStopped -= 1;
+      return answer(200, read);
+    }
     if (path === `/v1/sandboxes/${ID}/stop` || path === `/v1/sandboxes/${ID}/resume`) {
       const resumes = path.endsWith("/resume");
       if (resumes && !state.payerHasMoney) {
         return answer(402, { error: { code: "INSUFFICIENT_BALANCE", message: "The balance is too low to start this sandbox" } });
       }
+      if (!resumes && !state.stops) return answer(200, sandbox());
       state.status = resumes ? "running" : "stopped";
       if (resumes) state.files = state.afterResume;
       state.changes.push(state.status);
@@ -118,4 +125,28 @@ it("says when a sandbox was rebuilt from its backup, also to a caller that resta
   expect(await found!.wake!(kept)).toEqual(rebuilt);
   expect(await found!.wake!({ filesystemId: BACKUP })).toEqual({ ...rebuilt, files: "same" });
   expect(state.changes).toEqual(["stopped", "running"]);
+}, 30_000);
+
+it("does not call a sandbox stopped that still runs", async () => {
+  const { state, client } = await sandboxApi();
+  const environment = await createTangleProvider({ client: client(), readyTimeoutMs: 1_500 }).get!(ID);
+  const unconfirmed = { name: "EnvironmentProviderError", code: "transport", retryable: true };
+  state.stops = false;
+  await expect(environment!.sleep!()).rejects.toMatchObject(unconfirmed);
+
+  // An accepted stop is no proof: the sandbox is still stopping.
+  state.stops = true;
+  state.readsUntilStopped = Number.POSITIVE_INFINITY;
+  await expect(environment!.sleep!()).rejects.toMatchObject({ ...unconfirmed, message: expect.stringContaining("suspending") });
+
+  state.readsUntilStopped = 1;
+  expect(await environment!.sleep!()).toEqual({ filesystemId: FILES });
+  expect(state.readsUntilStopped).toBe(0);
+}, 30_000);
+
+it("offers neither operation when the platform does not name the sandbox's files", async () => {
+  const { state, client } = await sandboxApi();
+  state.files = undefined;
+  const environment = await createTangleProvider({ client: client() }).get!(ID);
+  expect(environment!.sleep ?? environment!.wake).toBeUndefined();
 }, 30_000);

@@ -17,19 +17,27 @@ import { awaitWithSignal } from "./tangle-contract-safety.js";
 import { assertOptionKeys } from "./tangle-environment-validation.js";
 import { resumeSandbox } from "./tangle-readiness.js";
 
-/** Stop the sandbox with its files kept, and resume it. Neither without both on the linked client. */
+/** How often `sleep` reads a sandbox that is still stopping. */
+const STOP_POLL_MS = 1_000;
+
+/**
+ * Stop the sandbox with its files kept, and resume it. Neither without both on the linked client, or
+ * for a running sandbox whose files the platform does not name: no wake could prove them. A sandbox
+ * that does not run keeps the pair, so that its wake can refuse.
+ */
 export function environmentSleep(
   box: SandboxInstanceLike,
   client: SandboxClientLike,
   readyTimeoutMs: number,
 ): Pick<AgentEnvironment, "sleep" | "wake"> {
   if (!box.stop || !box.resume) return {};
+  if (!box.filesystemIncarnationId && box.status === "running") return {};
   return {
     async sleep(options) {
       assertOptionKeys(options, ["signal"], "Tangle sleep");
       options?.signal?.throwIfAborted();
       await awaitWithSignal(box.stop?.(options?.signal ? { signal: options.signal } : undefined), options?.signal);
-      await awaitWithSignal(box.refresh?.(options?.signal), options?.signal);
+      await awaitStopped(box, readyTimeoutMs, options?.signal);
       return { filesystemId: filesystemOf(box) };
     },
     async wake(options) {
@@ -45,6 +53,29 @@ export function environmentSleep(
       return filesSince(box, kept);
     },
   };
+}
+
+/**
+ * Wait until the computer has stopped. The platform answers a stop once it has accepted it: it then
+ * reports `stopped` with the phase `suspending`, while the computer still runs and is billed. Without
+ * a phase the status alone decides. One that is `moving` starts again on another host.
+ */
+async function awaitStopped(box: SandboxInstanceLike, timeoutMs: number, signal?: AbortSignal): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    await awaitWithSignal(box.refresh?.(signal), signal);
+    const phase = box.lifecycleState;
+    const stopped = box.status === "stopped";
+    if (stopped && (phase === undefined || phase === "suspended")) return;
+    // Not `conflict`: nothing is known against the files, and the caller can ask again.
+    if (!stopped || Date.now() >= deadline) {
+      throw new EnvironmentProviderError(
+        "transport",
+        `Tangle sandbox ${box.id} did not confirm its stop: it is ${String(box.status)}${phase ? ` (${phase})` : ""}`,
+      );
+    }
+    await awaitWithSignal(new Promise<void>((resolve) => { setTimeout(resolve, STOP_POLL_MS); }), signal);
+  }
 }
 
 /** What the sandbox has of the files that `kept` names. */

@@ -736,6 +736,7 @@ A stopped sandbox accrues no compute charge ([rate card](https://sandbox.tangle.
 `wake` returns at once when the sandbox already runs, and rejects with the platform's own refusal when there is no room or no money for it.
 After such a refusal the sandbox sleeps on; after an abort or a timeout it may be starting, so call `wake` or `sleep` again.
 End the turn before `sleep`. A sleeping environment reports the status `stopped`.
+`sleep` resolves once the platform reports that the sandbox has stopped, not when it accepts the stop. It rejects with the retryable code `transport` when that report does not come within the provider's ready timeout.
 `sleep` returns `{ filesystemId }`, the platform's name for the files. Store it and pass it as `wake({ filesystemId })`, also after your process restarted.
 `wake` returns `{ files, filesystemId }`:
 
@@ -745,7 +746,7 @@ End the turn before `sleep`. A sleeping environment reports the status `stopped`
 With any other files, or when the platform does not name them, `wake` rejects with an `EnvironmentProviderError` of code `conflict`. It is not retryable, and the sandbox may run, so `sleep` or `destroy` it.
 
 The files are not kept for ever: by default at least 30 days, or as long as the sandbox's `deleteAfterStoppedMs` says.
-An environment has both operations or neither: they need a linked SDK with `stop` and `resume`, and an `ephemeral` provider has none.
+An environment has both operations or neither: they need a linked SDK with `stop` and `resume` and a platform that names the sandbox's files, and an `ephemeral` provider has none.
 Agent Runtime uses them to let a worker wait for its payer's money.
 
 ## Disposable workspaces
