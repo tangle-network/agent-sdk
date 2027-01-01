@@ -1,29 +1,27 @@
 import { isRecord } from '@tangle-network/agent-core'
 import { basename, join } from 'node:path'
-import { SessionBuilder, count, isoTime, sessionError, str, textOf, usageOrNull, type BuildMode } from '../builder.js'
+import { SessionBuilder, isoTime, sessionError, sessionUsage, str, textOf, type BuildMode } from '../builder.js'
 import type { HarnessSessionReader, LocateOptions, Part, ReadOptions, SessionForkProvenance, SessionMessage, SessionRef, TokenUsage } from '../schema.js'
 import { fileRecords, type RecordSource, type SourceStats } from '../source.js'
 import { foldedReader, runFold, type SessionFold } from './fold.js'
 import { EVIDENCE, STORES, mtimeMs, storeGlob, walkFiles, withinPath } from '../stores.js'
 import { headRecord } from './head.js'
+import { decodeUsage, UsageDecodeError, usageState } from '../usage/decode-usage.js'
+import { USAGE_ROWS } from '../usage/usage-row.js'
 import { isPrimeSessionHeader, primeParentNativeSessionId } from './prime-header.js'
 
 const FORMAT = 'pi.session-jsonl' as const
 const STORE = STORES[FORMAT]
 const HARNESS = 'pi'
 
-function usageOf(value: unknown): { usage: TokenUsage | null; cost: number | null } {
-  if (!isRecord(value)) return { usage: null, cost: null }
-  const cost = isRecord(value.cost) ? count(value.cost.total) : null
-  return {
-    usage: usageOrNull({
-      input: count(value.input),
-      output: count(value.output),
-      reasoning: count(value.reasoning),
-      cacheRead: count(value.cacheRead),
-      cacheWrite: count(value.cacheWrite),
-    }),
-    cost,
+/** An entry's usage and cost. Counters that cannot be read leave both unknown. */
+function usageOf(entry: Record<string, unknown>): { usage: TokenUsage | null; cost: number | null } {
+  try {
+    const { usage } = decodeUsage(USAGE_ROWS['pi-session-jsonl'], entry, usageState())
+    return usage === null ? { usage: null, cost: null } : { usage: sessionUsage(usage), cost: usage.costUsd }
+  } catch (error) {
+    if (!(error instanceof UsageDecodeError)) throw error
+    return { usage: null, cost: null }
   }
 }
 
@@ -131,7 +129,7 @@ export function createFold(ref: SessionRef, mode: BuildMode, stats: SourceStats,
       const stopReason = str(message.stopReason)
       const errorText = str(message.errorMessage)
       const failed = stopReason === 'error'
-      const { usage, cost } = usageOf(message.usage)
+      const { usage, cost } = usageOf(entry)
       builder.modelCall({
         ...provenance,
         id,

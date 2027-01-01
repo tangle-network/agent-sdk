@@ -16,6 +16,7 @@ export type UsageWire =
   | 'acp-usage-update'
   | 'dsh-projection-cache'
   | 'nanocode-otel-span'
+  | 'pi-message'
 
 /**
  * How one record's counters relate to the spend:
@@ -83,6 +84,14 @@ export const USAGE_ROWS = {
   'opencode-http': row({ wire: 'opencode-step-finish', source: 'stream', path: 'properties.part.tokens', inputIncludesCache: false, accounting: 'per-call', dedupKey: 'properties.part.id', costPath: 'properties.part.cost' }),
   /** A `step-finish` part as OpenCode stores it (its database or a session export). */
   'opencode-store': row({ wire: 'opencode-step-finish', source: 'store', path: 'tokens', inputIncludesCache: false, accounting: 'per-call', dedupKey: 'id', costPath: 'cost' }),
+  /**
+   * Pi's events, `pi --mode rpc` and `pi --mode json` alike. Pi restates one response's usage in its `message_start`,
+   * `message_update`, `message_end`, `turn_end` and `agent_end` records, and names no id it always has. Exactly one
+   * `message_end` ends every response, a failed or interrupted one included, so that record alone is counted.
+   */
+  'pi-json': row({ wire: 'pi-message', source: 'stream', path: 'message.usage', inputIncludesCache: false, accounting: 'per-call', costPath: 'message.usage.cost.total' }),
+  /** A `message` entry as Pi, and Prime on Pi's format, store it: one per response. */
+  'pi-session-jsonl': row({ wire: 'pi-message', source: 'store', path: 'message.usage', inputIncludesCache: false, accounting: 'per-call', costPath: 'message.usage.cost.total' }),
   /** ACP `session/prompt` result with `usage` (one prompt's counters). */
   'acp-prompt-result': row({ wire: 'acp-usage', source: 'acp', path: 'usage', inputIncludesCache: true, accounting: 'per-call' }),
   /** ACP `session/prompt` result whose `usage` totals every prompt the process answered. */

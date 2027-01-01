@@ -17,6 +17,7 @@ import type {
 } from './schema.js'
 import { HARNESS_SESSION_SCHEMA } from './schema.js'
 import type { SourceStats } from './source.js'
+import type { HarnessUsage } from './usage/decode-usage.js'
 
 export type BuildMode = 'full' | 'summary'
 
@@ -76,6 +77,12 @@ export function usageOrNull(usage: TokenUsage): TokenUsage | null {
     && usage.cacheRead === null && usage.cacheWrite === null
     ? null
     : usage
+}
+
+/** Decoded usage in a session's terms, where `input` leaves out the cache reads and writes. */
+export function sessionUsage(usage: HarnessUsage): TokenUsage | null {
+  const { input, output, reasoning, cacheRead, cacheWrite } = usage
+  return usageOrNull({ input: input === null ? null : input - (cacheRead ?? 0) - (cacheWrite ?? 0), output, reasoning, cacheRead, cacheWrite })
 }
 
 export function servedModelKey(call: Pick<ModelCall, 'provider' | 'servedModel'>): string | null {

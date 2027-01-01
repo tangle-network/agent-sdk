@@ -1,6 +1,6 @@
 import { isRecord } from '@tangle-network/agent-core'
 import { basename, join } from 'node:path'
-import { SessionBuilder, count, sessionError, str, textOf, usageOrNull, type BuildMode } from '../builder.js'
+import { SessionBuilder, count, sessionError, sessionUsage, str, textOf, usageOrNull, type BuildMode } from '../builder.js'
 import type { HarnessSessionReader, LocateOptions, Part, ReadOptions, SessionRef, SessionToolDefinition, TokenUsage } from '../schema.js'
 import { fileRecords, type RecordSource, type SourceStats } from '../source.js'
 import { foldedReader, runFold, type SessionFold } from './fold.js'
@@ -42,8 +42,8 @@ function streamUsage(builder: SessionBuilder): { observe(record: Record<string, 
     if (value !== null) total[key] = (total[key] ?? 0) + value
   }
   const tally = (usage: HarnessUsage): void => {
-    add('input', usage.input === null ? null : usage.input - (usage.cacheRead ?? 0) - (usage.cacheWrite ?? 0))
-    for (const key of ['output', 'reasoning', 'cacheRead', 'cacheWrite'] as const) add(key, usage[key])
+    const counted = sessionUsage(usage)
+    for (const key of ['input', 'output', 'reasoning', 'cacheRead', 'cacheWrite'] as const) add(key, counted?.[key] ?? null)
   }
   return {
     observe(record) {
