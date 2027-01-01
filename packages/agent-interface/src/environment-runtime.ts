@@ -504,6 +504,11 @@ export interface AgentEnvironment {
    * Rejects with an `EnvironmentProviderError` of code `conflict`, which is not retryable, when the
    * files are any others, or the provider does not say which they are. Send it no turn then. The
    * computer may run: `sleep` or `destroy` it.
+   *
+   * After `wake`, read the environment again with the provider's `get` and use that one for turns. A
+   * provider measures what an environment can do when it is read: one that was read while it slept
+   * may lack `dispatch`, `session` and others for good, and a rebuilt computer may offer others than
+   * before. A provider that offers `wake` therefore offers `get`.
    */
   wake?(options: { filesystemId: string; signal?: AbortSignal }): Promise<{
     files: "same" | "restored";

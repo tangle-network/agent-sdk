@@ -49,7 +49,7 @@
     "@tangle-network/agent-provider-cli-bridge": "^2.0.33"
   },
   "peerDependencies": {
-    "computesdk": "^4.2.9"
+    "computesdk": "^4.1.14"
   },
   "devDependencies": {
     "@computesdk/docker": "1.2.99",

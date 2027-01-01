@@ -519,6 +519,8 @@ export interface SandboxInstanceLike {
   readonly filesystemIncarnationReadiness?: SandboxInstance["filesystemIncarnationReadiness"];
   /** The phase under the status `stopped`: a sandbox that is `suspending` can still run. */
   readonly lifecycleState?: SandboxInstance["lifecycleState"];
+  /** When its current stop began. A resume that succeeds clears it. */
+  readonly suspendedAt?: SandboxInstance["suspendedAt"];
   /** When the platform retires this sandbox, when it set a lifetime. */
   expiresAt?: Date | string;
   /** Stable platform creation time, returned by branch child descriptions. */
