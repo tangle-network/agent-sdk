@@ -630,56 +630,77 @@ export function createTangleProvider(
               await resumeSandbox(box, options.client, readyTimeoutMs, operation?.signal);
               if (options.requireNativeSessionCapture) requireNativeCaptureProof(box);
             }
-            let backendType: string | undefined;
-            let backendReadError: unknown;
-            if (box.status === "running" && box.backend) {
-              try {
-                const status = await awaitWithSignal(box.backend.status(), operation?.signal);
-                backendType = boundedIdentifier(status.type, "Tangle current backend");
-              } catch (error) {
-                operation?.signal?.throwIfAborted();
-                backendReadError = error;
+            const needsLiveMeasurements = box.status !== "running";
+            const attach = async (signal?: AbortSignal, existing?: { handle: AgentEnvironment; fields: string[] }) => {
+              let backendType: string | undefined;
+              let backendReadError: unknown;
+              if (box.status === "running" && box.backend) {
+                try {
+                  const status = await awaitWithSignal(box.backend.status(), signal);
+                  backendType = boundedIdentifier(status.type, "Tangle current backend");
+                } catch (error) {
+                  signal?.throwIfAborted();
+                  backendReadError = error;
+                }
               }
-            }
-            let captureCapabilities;
-            if (outputSchemaDigest !== undefined && backendType !== "claude-code") {
-              throw new Error(
-                "Tangle cannot reconnect the retained outputSchema without its native Claude Code backend",
-                backendReadError === undefined ? undefined : { cause: backendReadError },
-              );
-            }
-            if (options.requireNativeSessionCapture) {
-              if (backendType === undefined) {
-                // The read's own failure (a 429 or 503 while the platform suspends the box)
-                // stays the cause, so a caller classifies it as the transport fault it is.
+              let captureCapabilities;
+              if (outputSchemaDigest !== undefined && backendType !== "claude-code") {
                 throw new Error(
-                  "Tangle native capture requires the current selected backend before reconnect",
+                  "Tangle cannot reconnect the retained outputSchema without its native Claude Code backend",
                   backendReadError === undefined ? undefined : { cause: backendReadError },
                 );
               }
-              captureCapabilities = await awaitWithSignal(requireNativeCaptureCapability(box, backendType), operation?.signal);
-            }
-            const declaredCapabilities = await selectedEnvironmentCapabilities(backendType);
-            const environment = await sandboxInstanceAsEnvironment(
-              box,
-              providerName,
-              options.client,
-              declaredCapabilities,
-              operation?.signal ? { signal: operation.signal } : undefined,
-              {
-                readyTimeoutMs,
-                ...confidentialVerifierOption(options.confidentialAttestationVerifier),
-                ...(options.ephemeral ? { ephemeral: true } : {}),
-                ...(outputSchemaDigest === undefined ? {} : { outputSchemaDigest }),
-                ...(reconnectBindings === undefined ? {} : { proxySecrets: reconnectBindings }),
-                ...(resolveModelCredentials === undefined ? {} : { resolveModelCredentials }),
-                ...(options.requireNativeSessionCapture ? { requireNativeSessionCapture: true } : {}),
-                ...(captureCapabilities === undefined ? {} : { captureCapabilities }),
-                ...(backendType === undefined ? {} : { captureHarness: backendType, credentialHarness: backendType }),
-              },
-            );
-            if (outputSchemaDigest !== undefined && environment.capabilities?.structuredOutput?.jsonSchema !== true) {
-              throw new Error("Tangle reconnected sandbox does not prove retained Claude Code JSON-schema support");
+              if (options.requireNativeSessionCapture) {
+                if (backendType === undefined) {
+                  // The read's own failure (a 429 or 503 while the platform suspends the box)
+                  // stays the cause, so a caller classifies it as the transport fault it is.
+                  throw new Error(
+                    "Tangle native capture requires the current selected backend before reconnect",
+                    backendReadError === undefined ? undefined : { cause: backendReadError },
+                  );
+                }
+                captureCapabilities = await awaitWithSignal(requireNativeCaptureCapability(box, backendType), signal);
+              }
+              const declaredCapabilities = await selectedEnvironmentCapabilities(backendType);
+              const environment = await sandboxInstanceAsEnvironment(
+                box,
+                providerName,
+                options.client,
+                declaredCapabilities,
+                signal ? { signal } : undefined,
+                {
+                  readyTimeoutMs,
+                  ...confidentialVerifierOption(options.confidentialAttestationVerifier),
+                  ...(options.ephemeral ? { ephemeral: true } : {}),
+                  ...(outputSchemaDigest === undefined ? {} : { outputSchemaDigest }),
+                  ...(reconnectBindings === undefined ? {} : { proxySecrets: reconnectBindings }),
+                  ...(resolveModelCredentials === undefined ? {} : { resolveModelCredentials }),
+                  ...(options.requireNativeSessionCapture ? { requireNativeSessionCapture: true } : {}),
+                  ...(captureCapabilities === undefined ? {} : { captureCapabilities }),
+                  ...(backendType === undefined ? {} : { captureHarness: backendType, credentialHarness: backendType }),
+                },
+                existing,
+              );
+              if (outputSchemaDigest !== undefined && environment.capabilities?.structuredOutput?.jsonSchema !== true) {
+                throw new Error("Tangle reconnected sandbox does not prove retained Claude Code JSON-schema support");
+              }
+              return environment;
+            };
+            const environment = await attach(operation?.signal);
+            if (needsLiveMeasurements && environment.wake) {
+              const wake = environment.wake;
+              const fields = Object.keys(environment);
+              let attaching: Promise<AgentEnvironment> | undefined;
+              const wakeAndMeasure: typeof wake = async (options) => {
+                const receipt = await wake(options);
+                if (environment.wake === wakeAndMeasure) {
+                  attaching ??= attach(options.signal, { handle: environment, fields })
+                    .finally(() => { attaching = undefined; });
+                  await awaitWithSignal(attaching, options.signal);
+                }
+                return receipt;
+              };
+              environment.wake = wakeAndMeasure;
             }
             return environment;
           },

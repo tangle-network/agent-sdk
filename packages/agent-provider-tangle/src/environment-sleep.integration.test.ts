@@ -19,7 +19,7 @@ async function sandboxApi() {
     afterResume: FILES as string | undefined,
   };
   let baseUrl = "";
-  const server = createServer((request, response) => {
+  const server = createServer(async (request, response) => {
     const path = new URL(request.url!, "http://fixture").pathname;
     const answer = (status: number, body: unknown) => {
       response.writeHead(status, { "content-type": "application/json" });
@@ -56,6 +56,14 @@ async function sandboxApi() {
       return answer(200, sandbox());
     }
     if (path.endsWith("/capabilities") && state.status === "running") return answer(200, RETAINED_DEPLOYMENT_DOCUMENT);
+    if (path.endsWith("/agents/run/stream") && request.method === "POST" && state.status === "running") {
+      const chunks: Buffer[] = [];
+      for await (const chunk of request) chunks.push(Buffer.from(chunk));
+      const { sessionId, runControlRef } = JSON.parse(Buffer.concat(chunks).toString());
+      response.writeHead(200, { "content-type": "text/event-stream" });
+      const started = { sessionId, executionId: runControlRef.executionId, runControlRef };
+      return response.end(`event: execution.started\ndata: ${JSON.stringify(started)}\n\n`);
+    }
     return answer(404, { error: { code: "NOT_FOUND", message: "unknown route" } });
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -82,7 +90,13 @@ it("stops a sandbox and resumes it under the same id, also from another process"
   // A caller that restarted has a new handle.
   state.payerHasMoney = true;
   const found = await createTangleProvider({ client: client() }).get!(ID);
+  expect(found!.dispatch).toBeUndefined();
   expect(await found!.wake!(kept)).toEqual({ files: "same", ...kept });
+  expect(found!.capabilities?.streaming.detach).toBe(true);
+  const turn = await found!.dispatch!({ prompt: "Continue the work", sessionId: "retained-session", turnId: "after-wake" });
+  expect(turn.id).toBe("retained-session");
+  expect(turn.controlRef).toBeDefined();
+  expect(found!.session!(turn.id, { controlRef: turn.controlRef! }).id).toBe(turn.id);
   expect(found!.id).toBe(environment!.id);
   // The first handle still holds the old status, and the sandbox runs: nothing is resumed twice.
   await environment!.wake!(kept);
