@@ -31,6 +31,10 @@ def retained_session():
     priced = 0.0
 
     def say(identity, text):
+        # With partial messages on, the Bridge reads a retained turn's text from the deltas alone.
+        if "--include-partial-messages" in sys.argv:
+            send({"type": "stream_event", "session_id": session, "parent_tool_use_id": None,
+                  "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": text}}})
         send({"type": "assistant", "uuid": str(uuid.uuid4()),
               "message": {"id": identity, "model": "provider-observed", "content": [{"type": "text", "text": text}]}})
 
@@ -59,8 +63,10 @@ def retained_session():
         if kind == "user":
             content = message["message"]["content"]
             text = "\n".join(block.get("text", "") for block in content if block.get("type") == "text")
-            send({"type": "command_lifecycle", "command_uuid": message["uuid"], "state": "queued"})
-            send({"type": "command_lifecycle", "command_uuid": message["uuid"], "state": "started"})
+            # Only a steer names its message; Claude Code names the others itself.
+            command = message.get("uuid") or str(uuid.uuid4())
+            send({"type": "command_lifecycle", "command_uuid": command, "state": "queued"})
+            send({"type": "command_lifecycle", "command_uuid": command, "state": "started"})
             send({**message, "isReplay": True})
             if turn is None:
                 turns += 1
@@ -70,6 +76,12 @@ def retained_session():
                 if "await-steer" in text:
                     # The turn stays open until the caller steers it.
                     say("retained-working-" + str(turns), "retained-working")
+                elif "submit-plan" in text:
+                    # A finished plan is a tool use the caller decides on.
+                    pending = {"id": "retained-plan-" + str(turns)}
+                    send({"type": "control_request", "request_id": pending["id"],
+                          "request": {"subtype": "can_use_tool", "tool_name": "ExitPlanMode",
+                                      "input": {"plan": "Use the retained interaction path."}}})
                 else:
                     received = [block.get("type") + ":" + block.get("text", "") for block in content]
                     say("retained-received-" + str(turns), "retained-received:" + json.dumps(received))
@@ -98,7 +110,9 @@ def retained_session():
             response = message["response"]
             allowed = response.get("subtype") == "success" and (response.get("response") or {}).get("behavior") == "allow"
             outcome = "retained-refused"
-            if allowed:
+            if allowed and "file" not in pending:
+                outcome = "retained-plan-approved"
+            elif allowed:
                 try:
                     with open(os.path.join(os.getcwd(), pending["file"]), "w", encoding="utf-8") as file:
                         file.write("written")

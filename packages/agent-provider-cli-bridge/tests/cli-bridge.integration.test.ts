@@ -17,7 +17,7 @@ import { createCliBridgeProvider } from "@tangle-network/agent-provider-cli-brid
 const BRIDGE_ROOT = process.env.CLI_BRIDGE_INTEGRATION_ROOT?.trim();
 const describeActualBridge = BRIDGE_ROOT ? describe : describe.skip;
 
-import { startActualBridge } from "./actual-bridge.js";
+import { BRIDGE_START_MS, startActualBridge } from "./actual-bridge.js";
 
 describeActualBridge("actual cli-bridge native interaction contract", () => {
   it("carries a canonical event stream through the real Bridge transport", async () => {
@@ -76,7 +76,6 @@ describeActualBridge("actual cli-bridge native interaction contract", () => {
       expect(ids.every((id) => /^\d+$/u.test(id))).toBe(true);
       const types = new Set(events.map((event) => event.normalized?.type));
       expect(types.has("interaction")).toBe(true);
-      expect(types.has("plan.submitted")).toBe(true);
       expect(types.has("message.part.updated")).toBe(true);
       expect(events.some((event) => event.usage !== undefined)).toBe(true);
       expect(types.has("status")).toBe(true);
@@ -97,7 +96,70 @@ describeActualBridge("actual cli-bridge native interaction contract", () => {
     } finally {
       await bridge.stop();
     }
-  }, 30_000);
+  }, BRIDGE_START_MS + 30_000);
+
+  // Pi submits no plans: its wire has no such event and its route offers permissions only. Claude
+  // Code does, as a plan interaction behind a `plan.submitted` event.
+  it("carries a submitted plan and the caller's decision through the real Bridge transport", async () => {
+    const bridge = await startActualBridge("claude", { BRIDGE_JAIL_MODE: "off" });
+    try {
+      const provider = createCliBridgeProvider({
+        baseUrl: bridge.baseUrl,
+        defaultModel: "claude-code/requested-model",
+      });
+      expect((await provider.capabilities()).interactions?.kinds, bridge.logs()).toContain("plan");
+      const environment = await provider.create({
+        idempotencyKey: "sdk-cli-bridge-plan-environment",
+        profile: { name: "plan", harness: "claude-code" },
+        workspace: { cwd: { base: "host", path: bridge.projectDir } },
+      });
+      const reference = await environment.dispatch!({
+        prompt: "submit-plan",
+        sessionId: "sdk-cli-bridge-plan-session",
+        turnId: "sdk-cli-bridge-plan-turn",
+        executionId: "sdk-cli-bridge-plan-run",
+        interactions: { plan: true },
+      });
+      const controlRef = reference.controlRef as AgentExactRunControlRef | undefined;
+      if (!controlRef) throw new Error("the actual Bridge did not return an exact native control reference");
+      const session = environment.session!(controlRef.sessionId, { controlRef });
+      const events: AgentEnvironmentEvent[] = [];
+      for await (const event of session.events({ since: "0" })) {
+        events.push(event);
+        if (event.normalized?.type !== "interaction") continue;
+        const request = event.normalized.request;
+        expect(request.kind).toBe("plan");
+        const binding = { ...request.binding, requestDigest: request.requestDigest };
+        const response: InteractionResponse = {
+          id: request.id,
+          outcome: "accepted",
+          data: { decision: ["approve"] },
+        };
+        await environment.respondToInteraction!({
+          operationId: "sdk-cli-bridge-plan-response",
+          binding,
+          response,
+          commandDigest: interactionResponseCommandDigest({ binding, response }),
+        });
+      }
+      const types = events.map((event) => event.normalized?.type);
+      expect(types.filter((type) => type === "interaction"), bridge.logs()).toHaveLength(1);
+      expect(types.filter((type) => type === "plan.submitted")).toHaveLength(1);
+      expect(types.indexOf("plan.submitted")).toBeLessThan(types.indexOf("interaction"));
+      expect(events.map((event) => event.normalized)).toContainEqual(
+        expect.objectContaining({
+          type: "plan.submitted",
+          plan: expect.objectContaining({ body: "Use the retained interaction path." }),
+        }),
+      );
+      const result = await session.result();
+      expect(result.success, bridge.logs()).toBe(true);
+      // The runner went on because the decision reached it.
+      expect(result.text).toContain("retained-plan-approved");
+    } finally {
+      await bridge.stop();
+    }
+  }, BRIDGE_START_MS + 30_000);
 
   it("reattaches and replays a resolved interaction after Bridge restart", async () => {
     const bridge = await startActualBridge();
@@ -234,10 +296,6 @@ describeActualBridge("actual cli-bridge native interaction contract", () => {
         "native event stream must preserve completed tools",
       ).toBe(true);
       expect(
-        firstEvents.some((event) => event.normalized?.type === "plan.submitted"),
-        "native event stream must preserve plans",
-      ).toBe(true);
-      expect(
         firstEvents.some((event) => event.usage !== undefined),
         "native event stream must preserve usage",
       ).toBe(true);
@@ -354,7 +412,7 @@ describeActualBridge("actual cli-bridge native interaction contract", () => {
     } finally {
       await bridge.stop();
     }
-  }, 30_000);
+  }, 2 * BRIDGE_START_MS + 30_000);
 
   it("answers a cancelled interaction with the cancelled acknowledgement", async () => {
     const bridge = await startActualBridge();
@@ -418,7 +476,7 @@ describeActualBridge("actual cli-bridge native interaction contract", () => {
     } finally {
       await bridge.stop();
     }
-  }, 30_000);
+  }, BRIDGE_START_MS + 30_000);
 
   it("isolates concurrent run identities through the real Bridge transport", async () => {
     const bridge = await startActualBridge();
@@ -486,7 +544,7 @@ describeActualBridge("actual cli-bridge native interaction contract", () => {
     } finally {
       await bridge.stop();
     }
-  }, 30_000);
+  }, BRIDGE_START_MS + 30_000);
 
   it("names the cause the Bridge recorded in a failed run's result", async () => {
     const bridge = await startActualBridge();
@@ -534,7 +592,7 @@ describeActualBridge("actual cli-bridge native interaction contract", () => {
     } finally {
       await bridge.stop();
     }
-  }, 30_000);
+  }, BRIDGE_START_MS + 30_000);
 
   it("continues one live Pi session after a provider restart and replays the exact request", async () => {
     const bridge = await startActualBridge();
@@ -830,5 +888,5 @@ describeActualBridge("actual cli-bridge native interaction contract", () => {
     } finally {
       await bridge.stop();
     }
-  }, 45_000);
+  }, BRIDGE_START_MS + 45_000);
 });

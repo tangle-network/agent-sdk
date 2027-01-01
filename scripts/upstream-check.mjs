@@ -315,8 +315,9 @@ function runBehavioral(upId) {
 
 const CLI_BRIDGE_PROVIDER_CHECKS = {
   "UP-05": {
-    pattern: "carries a canonical event stream through the real Bridge transport",
-    minTests: 1,
+    pattern:
+      "carries a canonical event stream through the real Bridge transport|carries a submitted plan and the caller's decision through the real Bridge transport",
+    minTests: 2,
     summary:
       "Packed CLI Bridge provider carries canonical reasoning, text, tool, plan, permission, usage, and terminal events through a real Bridge server.",
   },

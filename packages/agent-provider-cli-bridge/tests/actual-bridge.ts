@@ -14,6 +14,12 @@ import { join } from "node:path";
 
 const BRIDGE_ROOT = process.env.CLI_BRIDGE_INTEGRATION_ROOT?.trim();
 
+/**
+ * How long a Bridge process may take to listen. A busy gate host needed more than 15 s. A test's own
+ * limit is this, once for each start it makes, plus the time the test needs.
+ */
+export const BRIDGE_START_MS = 60_000;
+
 /** A real child speaking the Pi JSONL RPC protocol through the actual bridge app. */
 const fakePi = String.raw`#!/usr/bin/python3
 import json
@@ -45,23 +51,49 @@ if "--version" in args:
     print("pi integration fixture", flush=True)
     raise SystemExit(0)
 
-# The Bridge loads the installed MCP adapter package before its interaction extension file.
-nonce_match = None
+# The Bridge's extension raises tool approval as a confirm dialog; the dialog's title is the extension's own.
+# An installed MCP adapter package is also an --extension, and is a directory.
+dialog_title = None
 for index, value in enumerate(args[:-1]):
     if value == "--extension" and os.path.isfile(args[index + 1]):
-        nonce_match = nonce_match or re.search(r"""const bridgeNonce = ["']([^"']+)["']""", open(args[index + 1], encoding="utf-8").read())
-if nonce_match is None:
-    raise RuntimeError("the actual Bridge did not expose its native interaction extension")
+        with open(args[index + 1], encoding="utf-8") as extension:
+            dialog = re.search(r"""ctx\.ui\.confirm\(["']([^"']+)["']""", extension.read())
+        dialog_title = dialog.group(1) if dialog else dialog_title
+if dialog_title is None:
+    raise RuntimeError("the actual Bridge did not load an extension that confirms tool use")
 if "--mcp-config" in args:
     with open(args[args.index("--mcp-config") + 1], encoding="utf-8") as mcp_config:
         record({"kind": "mcp", "pid": os.getpid(), "servers": sorted(json.load(mcp_config).get("mcpServers", {}))})
-permission_token = nonce_match.group(1) + "-1"
-permission_title = "Permission: bash [cli-bridge-marker:" + permission_token + "]"
+session_id = args[args.index("--session" if "--session" in args else "--session-id") + 1]
 
 def send(value):
     print(json.dumps(value), flush=True)
 
+def respond(command, **fields):
+    send({"id": command.get("id"), "type": "response", "command": command.get("type"), "success": True, **fields})
+
+def update(kind, **fields):
+    send({"type": "message_update", "assistantMessageEvent": {"type": kind, "contentIndex": 0, **fields}})
+
+def settle(text, usage, stop_reason="stop"):
+    """End the run the way Pi does: its last message, the turn, the agent, then no work left."""
+    if text:
+        update("text_delta", delta=text)
+    message = {"role": "assistant", "content": [{"type": "text", "text": text}] if text else [], "usage": usage, "stopReason": stop_reason}
+    send({"type": "message_end", "message": message})
+    send({"type": "turn_end", "message": message, "toolResults": []})
+    send({"type": "agent_end", "messages": [message], "willRetry": False})
+    send({"type": "agent_settled", "aborted": stop_reason == "aborted"})
+
+TOOL = {"toolCallId": "actual-tool", "toolName": "bash"}
+TOOL_ARGS = {"command": "printf integration"}
+DIALOG_ID = "native-permission"
+
+def finish_tool(output, is_error):
+    send({"type": "tool_execution_end", **TOOL, "result": {"content": [{"type": "text", "text": output}]}, "isError": is_error})
+
 turns = 0
+awaiting_permission = False
 for line in sys.stdin:
     message = json.loads(line)
     kind = message.get("type")
@@ -71,45 +103,41 @@ for line in sys.stdin:
         record({"kind": "command", "pid": os.getpid(), "type": "prompt", "turn": turns, "message": prompt_message})
         if "fail-turn" in prompt_message:
             # A runner that refuses the turn: the Bridge ends the run failed and records this as its cause.
-            send({"id": message.get("id"), "type": "response", "command": "prompt", "success": False, "error": "fixture runner refused the turn: upstream said no"})
+            respond(message, success=False, error="fixture runner refused the turn: upstream said no")
             continue
-        send({"id": message.get("id"), "type": "response", "command": "prompt", "success": True})
-        send({"type": "session", "id": "actual-bridge-pi-session"})
+        respond(message)
         send({"type": "agent_start"})
         send({"type": "turn_start"})
-        identity_marker = None
-        if "identity-a" in prompt_message:
-            identity_marker = "identity-a"
-        elif "identity-b" in prompt_message:
-            identity_marker = "identity-b"
+        identity_marker = next((marker for marker in ("identity-a", "identity-b") if marker in prompt_message), None)
         if identity_marker is not None:
-            send({"type": "message_update", "assistantMessageEvent": {"type": "text_delta", "contentIndex": 0, "delta": identity_marker}})
-            send({"type": "turn_end", "message": {"usage": {"input": 3, "output": 1}}})
-            send({"type": "agent_end"})
-            send({"type": "agent_settled"})
-            continue
-        if turns == 1:
-            send({"type": "message_update", "assistantMessageEvent": {"type": "thinking_delta", "contentIndex": 0, "delta": "native reasoning"}})
-            send({"type": "plan_submitted", "plan": {"id": "native-plan", "revision": 1, "title": "Native plan", "body": "Use the retained interaction path.", "submittedAt": "2026-08-28T00:00:00.000Z"}})
-            send({"type": "extension_ui_request", "id": "native-permission", "method": "select", "title": permission_title, "options": ["allow_once", "deny"]})
+            settle(identity_marker, {"input": 3, "output": 1})
+        elif turns == 1:
+            update("thinking_delta", delta="native reasoning")
+            update("toolcall_end", toolCall={"type": "toolCall", "id": TOOL["toolCallId"], "name": TOOL["toolName"], "arguments": TOOL_ARGS})
+            send({"type": "tool_execution_start", **TOOL, "args": TOOL_ARGS})
+            awaiting_permission = True
+            send({"type": "extension_ui_request", "id": DIALOG_ID, "method": "confirm", "title": dialog_title,
+                  "message": json.dumps({"toolName": TOOL["toolName"], "input": TOOL_ARGS})})
         else:
-            send({"type": "message_update", "assistantMessageEvent": {"type": "text_delta", "contentIndex": 0, "delta": "native continuation accepted"}})
-            send({"type": "turn_end", "message": {"usage": {"input": 5, "output": 4}}})
-            send({"type": "agent_end"})
-            send({"type": "agent_settled"})
-    elif kind == "extension_ui_response" and message.get("id") == "native-permission":
-        value = str(message.get("value"))
-        send({"type": "extension_ui_request", "id": "marker-notification", "method": "notify", "message": "cli-bridge.permission-applied.v1:" + permission_token + ":" + value})
-        send({"type": "tool_execution_start", "toolCallId": "actual-tool", "toolName": "bash", "args": {"command": "printf integration"}})
-        send({"type": "tool_execution_end", "toolCallId": "actual-tool", "toolName": "bash", "args": {"command": "printf integration"}, "result": "integration", "isError": False})
-        send({"type": "message_update", "assistantMessageEvent": {"type": "text_delta", "contentIndex": 0, "delta": "native response accepted"}})
-        send({"type": "turn_end", "message": {"usage": {"input": 4, "output": 3}}})
-        send({"type": "agent_end"})
-        send({"type": "agent_settled"})
+            settle("native continuation accepted", {"input": 5, "output": 4})
+    elif kind == "extension_ui_response" and message.get("id") == DIALOG_ID and awaiting_permission:
+        awaiting_permission = False
+        # The extension lets the tool run only for a dialog answered with confirmed: true.
+        allowed = message.get("confirmed") is True
+        finish_tool("integration" if allowed else "permission denied", not allowed)
+        settle("native response accepted" if allowed else "native response refused", {"input": 4, "output": 3})
     elif kind == "get_state":
-        send({"id": message.get("id"), "type": "response", "command": "get_state", "success": True, "data": {"sessionId": "actual-bridge-pi-session", "messageCount": turns * 2}})
+        respond(message, data={"sessionId": session_id, "messageCount": turns * 2})
+    elif kind == "get_commands":
+        respond(message, data={"commands": []})
     elif kind == "abort":
-        send({"id": message.get("id"), "type": "response", "command": "abort", "success": True})
+        if awaiting_permission:
+            awaiting_permission = False
+            finish_tool("permission denied", True)
+            settle("", {"input": 4, "output": 0}, "aborted")
+        respond(message)
+    elif message.get("id") is not None and kind != "extension_ui_response":
+        respond(message, success=False, error="Unknown command: " + str(kind))
 `;
 
 interface FakePiTraceEntry {
@@ -280,7 +308,7 @@ async function waitForBridge(
   baseUrl: string,
   logs: () => string,
 ): Promise<void> {
-  const deadline = Date.now() + 15_000;
+  const deadline = Date.now() + BRIDGE_START_MS;
   while (Date.now() < deadline) {
     if (child.exitCode !== null) {
       throw new Error(`actual Bridge exited during startup with code ${child.exitCode}`);
@@ -293,7 +321,7 @@ async function waitForBridge(
     }
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
-  throw new Error(`actual Bridge did not listen within 15000ms\n${logs()}`);
+  throw new Error(`actual Bridge did not listen within ${BRIDGE_START_MS}ms\n${logs()}`);
 }
 
 async function stopChild(child: ReturnType<typeof spawn>): Promise<void> {

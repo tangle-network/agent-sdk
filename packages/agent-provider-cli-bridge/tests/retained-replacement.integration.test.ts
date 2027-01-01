@@ -1,7 +1,7 @@
 import type { AgentEnvironment, AgentTurnResult } from "@tangle-network/agent-interface";
 import { describe, expect, it } from "vitest";
 import { createCliBridgeProvider } from "@tangle-network/agent-provider-cli-bridge";
-import { startActualBridge } from "./actual-bridge.js";
+import { BRIDGE_START_MS, startActualBridge } from "./actual-bridge.js";
 
 const actualBridge = process.env.CLI_BRIDGE_INTEGRATION_ROOT?.trim() ? describe : describe.skip;
 
@@ -103,7 +103,7 @@ actualBridge("a Runtime replacement dispatched into the prior session", () => {
     } finally {
       await bridge.stop();
     }
-  }, 45_000);
+  }, BRIDGE_START_MS + 45_000);
 
   // A native retained turn mounts its attachments in the native process it starts. The Bridge
   // writes Pi's MCP configuration where the harness reads it unprotected, so it resolves no bearer
@@ -147,5 +147,5 @@ actualBridge("a Runtime replacement dispatched into the prior session", () => {
     } finally {
       await bridge.stop();
     }
-  }, 45_000);
+  }, BRIDGE_START_MS + 45_000);
 });

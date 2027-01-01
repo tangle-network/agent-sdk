@@ -6,7 +6,7 @@ import {
   closeExactCliBridgeSession,
   createCliBridgeProvider,
 } from "@tangle-network/agent-provider-cli-bridge";
-import { startActualBridge } from "./actual-bridge.js";
+import { BRIDGE_START_MS, startActualBridge } from "./actual-bridge.js";
 
 const actualBridge = process.env.CLI_BRIDGE_INTEGRATION_ROOT?.trim() ? describe : describe.skip;
 
@@ -73,7 +73,7 @@ actualBridge("testkit conformance on a Claude Code native session", () => {
     } finally {
       await bridge.stop();
     }
-  }, 45_000);
+  }, BRIDGE_START_MS + 45_000);
 
   // The suite is the testkit's own: a detached turn keeps one durable control reference, a
   // competing run cannot read it, every event has a stable id, and both the same client and a

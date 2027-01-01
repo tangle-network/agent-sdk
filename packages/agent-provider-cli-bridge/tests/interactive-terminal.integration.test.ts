@@ -31,7 +31,7 @@ import {
   cliBridgeControls,
   createCliBridgeProvider,
 } from "@tangle-network/agent-provider-cli-bridge";
-import { startActualBridge } from "./actual-bridge.js";
+import { BRIDGE_START_MS, startActualBridge } from "./actual-bridge.js";
 
 /** Read one observer stream into memory until it ends, as a client beside the terminal would. */
 function observe(session: AgentSession, options: { since?: string; executionId?: string } = {}) {
@@ -297,7 +297,7 @@ terminalBridge("the Bridge's terminal sessions as interactiveAgent", () => {
     // The route's document and the terminal document are read together.
     expect(cliBridgeControls(await provider.capabilities()).terminal).toEqual(NINE_FLAGS);
     environment = await provider.create(createInput("sdk-terminal-environment"));
-  }, 60_000);
+  }, BRIDGE_START_MS + 60_000);
 
   afterAll(async () => {
     await bridge?.stop();
