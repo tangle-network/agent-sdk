@@ -61,6 +61,15 @@ export type CliBridgeNativeSessionCache = Map<
 >;
 
 const MAX_NATIVE_CONTINUATION_RESPONSE_BYTES = 1_048_576;
+const MAX_REMEMBERED_SESSIONS = 1_000;
+
+type CreateFields = ReadonlyMap<string, Sha256Digest>;
+
+/**
+ * The digest of each field a provider created its sessions with. The Bridge answers with one
+ * digest over all of them, so only this can name the field that a refused resume changed.
+ */
+const sessionCreateFields = new WeakMap<CliBridgeProviderOptions, Map<string, CreateFields>>();
 
 /**
  * The route keeps one native runner process per session and proves the whole retained contract.
@@ -550,7 +559,20 @@ async function createCliBridgeNativeSession(
   const body = toRetainedSessionBody(options, environmentInput, profile, sessionId, model);
   // Bridge excludes process-ephemeral attachments from the retained create identity.
   const { runtime_attachments: _attachments, ...createIdentity } = body;
-  const createRequestDigest = canonicalCandidateDigest(createIdentity);
+  const request: CliBridgeSessionRequest = {
+    sessionId,
+    model,
+    digests: [
+      canonicalCandidateDigest(createIdentity),
+      // Releases up to 2.0.45 sent the environment's metadata too, and the Bridge keeps their sessions.
+      ...(environmentInput.metadata === undefined
+        ? []
+        : [canonicalCandidateDigest({ ...createIdentity, metadata: environmentInput.metadata })]),
+    ],
+    fields: new Map(
+      Object.entries(createIdentity).map(([field, value]) => [field, canonicalCandidateDigest(value)]),
+    ),
+  };
   const url = `${trimSlash(options.baseUrl)}/v1/sessions`;
   const init = {
     method: "POST" as const,
@@ -560,15 +582,7 @@ async function createCliBridgeNativeSession(
   };
   const response = await transport.fetch(url, init);
   if (response.status === 409) {
-    return recoverConflictingNativeSession(
-      options,
-      sessionId,
-      model,
-      createRequestDigest,
-      transport,
-      signal,
-      response,
-    );
+    return recoverConflictingNativeSession(options, request, transport, signal, response);
   }
   if (!response.ok) {
     throw new CliBridgeRequestRejectedError(
@@ -580,28 +594,61 @@ async function createCliBridgeNativeSession(
       ),
     );
   }
-  return parseNativeSessionView(
+  const session = parseNativeSessionView(
+    options,
     await readBoundedCliBridgeResponse(
       response,
       MAX_CLI_BRIDGE_CONTROL_RESPONSE_BYTES,
       signal,
     ),
-    sessionId,
-    model,
-    createRequestDigest,
+    request,
     response.status === 201,
   );
+  rememberSessionFields(options, request);
+  return session;
+}
+
+/** What one environment asks of a session, whether it creates the session or finds it there. */
+interface CliBridgeSessionRequest {
+  readonly sessionId: string;
+  readonly model: string;
+  readonly digests: readonly Sha256Digest[];
+  readonly fields: CreateFields;
+}
+
+function rememberSessionFields(
+  options: CliBridgeProviderOptions,
+  { sessionId, fields }: CliBridgeSessionRequest,
+): void {
+  const remembered = sessionCreateFields.get(options) ?? new Map<string, CreateFields>();
+  sessionCreateFields.set(options, remembered);
+  remembered.set(sessionId, fields);
+  const oldest = remembered.keys().next();
+  if (remembered.size > MAX_REMEMBERED_SESSIONS && !oldest.done) remembered.delete(oldest.value);
+}
+
+/** Say what a session keeps for its whole life, and which part of it this request changes. */
+function differentCreateRequest(
+  options: CliBridgeProviderOptions,
+  { sessionId, fields }: CliBridgeSessionRequest,
+): string {
+  const before = sessionCreateFields.get(options)?.get(sessionId);
+  const changed = before === undefined ? [] : [...new Set([...before.keys(), ...fields.keys()])]
+    .filter((field) => before.get(field) !== fields.get(field));
+  const difference = changed.length > 0
+    ? `${changed.join(", ")} changed`
+    : "cwd, execution, mode, interaction_policy, agent_profile, env or provider_options differs";
+  return `cli-bridge retained session ${JSON.stringify(sessionId)} was created with another request: ${difference}. A session keeps what it was created with; use a new session id to change it.`;
 }
 
 async function recoverConflictingNativeSession(
   options: CliBridgeProviderOptions,
-  sessionId: string,
-  model: string,
-  createRequestDigest: Sha256Digest,
+  request: CliBridgeSessionRequest,
   transport: CliBridgeTransport,
   signal: AbortSignal | undefined,
   conflictResponse: CliBridgeResponse,
 ): Promise<CliBridgeNativeSession> {
+  const { sessionId } = request;
   const conflict = safeJson(await readBoundedCliBridgeResponse(
     conflictResponse,
     MAX_CLI_BRIDGE_CONTROL_RESPONSE_BYTES,
@@ -639,25 +686,24 @@ async function recoverConflictingNativeSession(
     );
   }
   return parseNativeSessionView(
+    options,
     await readBoundedCliBridgeResponse(
       response,
       MAX_CLI_BRIDGE_CONTROL_RESPONSE_BYTES,
       signal,
     ),
-    sessionId,
-    model,
-    createRequestDigest,
+    request,
     false,
   );
 }
 
 function parseNativeSessionView(
+  options: CliBridgeProviderOptions,
   value: string,
-  expectedId: string,
-  expectedModel: string,
-  expectedCreateRequestDigest: Sha256Digest,
+  request: CliBridgeSessionRequest,
   created: boolean,
 ): NativeSessionView {
+  const { sessionId: expectedId, model: expectedModel } = request;
   const parsed = safeJson(value);
   const id = parsed?.id;
   const model = parsed?.model;
@@ -680,10 +726,8 @@ function parseNativeSessionView(
       `cli-bridge retained session ${JSON.stringify(expectedId)} is bound to model ${JSON.stringify(model)}`,
     );
   }
-  if (parsedDigest.data !== expectedCreateRequestDigest) {
-    throw new Error(
-      `cli-bridge retained session ${JSON.stringify(expectedId)} has a different creation request digest`,
-    );
+  if (!request.digests.includes(parsedDigest.data)) {
+    throw new Error(differentCreateRequest(options, request));
   }
   return {
     id,

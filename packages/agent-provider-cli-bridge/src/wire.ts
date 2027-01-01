@@ -145,6 +145,12 @@ export function resolveBridgeModel(
   return `${harness}/${model}`;
 }
 
+/**
+ * The create request of a native session, which the Bridge keeps as the session's identity.
+ *
+ * It leaves out the environment's metadata: that labels one environment, and a session outlives
+ * it. A graph node that resumes its session does so from a new environment with new labels.
+ */
 export function toRetainedSessionBody(
   options: CliBridgeProviderOptions,
   environmentInput: CreateAgentEnvironmentInput,
@@ -165,9 +171,6 @@ export function toRetainedSessionBody(
     ...(execution !== undefined ? { execution } : {}),
     ...(profile ? { agent_profile: profile } : {}),
     ...(environmentInput.env === undefined ? {} : { env }),
-    ...(environmentInput.metadata !== undefined
-      ? { metadata: environmentInput.metadata }
-      : {}),
     ...(environmentInput.providerOptions !== undefined
       ? { provider_options: environmentInput.providerOptions }
       : {}),

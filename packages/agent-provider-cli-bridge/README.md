@@ -141,8 +141,10 @@ Replay and result reads fail loudly after cli-bridge's configured replay retenti
 Stopping a `session.events()` reader detaches only that replay observer.
 Stopping a direct `environment.stream()` reader or destroying the environment cancels its active bridge runs and waits for terminal confirmation.
 By default, destroying an environment leaves terminal native sessions open for later turns.
+A later environment continues such a session: dispatch a turn with its `sessionId` from an environment created with the same profile, model, working directory, environment variables and provider options. The environment's `name`, `metadata` and `idempotencyKey` can differ. When something the session was created with did change, the turn is refused, and the error names it.
 An isolated session can occupy an executor slot between turns. A private graph runner with exclusive ownership can set `closeNativeSessionsOnDestroy: true` and destroy the environment after saving its result and transcript.
 This closes sessions the handle created with a confirmed HTTP 201 and an exact terminal run. Sessions read through another handle or recovered from a create conflict stay open.
+Leave the option off when a later step resumes the session: the Bridge starts no turn in a closed one.
 For manual cleanup, call `closeExactCliBridgeSession(options, controlRef)` once the session's last run has ended.
 The provider verifies the exact run and session before it closes the session.
 Repeat cleanup of the same closed session succeeds without sending another close request.

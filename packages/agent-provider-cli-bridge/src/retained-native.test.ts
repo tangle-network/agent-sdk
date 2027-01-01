@@ -809,9 +809,10 @@ describe("cli-bridge native retained sessions", () => {
       cwd: "",
       execution: { kind: "host", jail: { mode: "fs-jail" }, acquireTimeoutMs: MAX_CLI_BRIDGE_TIMEOUT_MS },
       env: { BRIDGE_TEST_MODE: "retained" },
-      metadata: { source: "focused-test" },
       provider_options: { route: "native" },
     });
+    // Metadata labels the environment, and the session outlives it.
+    expect(requests[0]?.body).not.toHaveProperty("metadata");
     expect(requests[1]?.body).toEqual({
       message: "inspect the attachment",
       parts: [{ type: "file", filename: "README.md", path: "README.md" }],
@@ -824,8 +825,111 @@ describe("cli-bridge native retained sessions", () => {
       context: {},
       provider_options: {},
     });
-    expect(requests[0]?.body).not.toHaveProperty("metadata.route");
-    expect(requests[1]?.body).not.toHaveProperty("metadata.route");
+    expect(requests[1]?.body).not.toHaveProperty("metadata");
+  });
+
+  describe("a session resumed from a new environment", () => {
+    /** A stand-in Bridge that keeps its sessions as the real one does: a create for a known id is a conflict. */
+    function bridgeWithSessions() {
+      const digests = new Map<string, string>();
+      const turns: Array<{ session: string; environment: unknown }> = [];
+      const answer = createNativeFetch([]);
+      const fetch: typeof globalThis.fetch = async (url, init) => {
+        const { pathname } = new URL(String(url));
+        const [, , collection, id, action] = pathname.split("/");
+        if (collection !== "sessions") return answer(url, init);
+        const body = init?.body === undefined ? undefined : JSON.parse(String(init.body)) as Record<string, unknown>;
+        if (id === undefined) {
+          if (digests.has(String(body!.id))) {
+            return Response.json({
+              error: { type: "session_identity_conflict", message: `retained session ${JSON.stringify(body!.id)} already exists` },
+            }, { status: 409 });
+          }
+          digests.set(String(body!.id), canonicalCandidateDigest(body!));
+          return Response.json(sessionView(digests.get(String(body!.id))!), { status: 201 });
+        }
+        if (action === undefined) return Response.json(sessionView(digests.get(id)!));
+        turns.push({ session: id, environment: body!.environment_id });
+        return Response.json({
+          session: sessionView(digests.get(id)!),
+          run: {
+            id: body!.run_id,
+            provider: body!.provider,
+            environmentId: body!.environment_id,
+            executionId: body!.execution_id,
+            sessionId: id,
+            requestDigest: runDigest,
+            status: "running",
+            terminal: false,
+          },
+          context_boundary: null,
+        }, { status: 202 });
+      };
+      return { digests, turns, fetch };
+    }
+
+    const visit = async (
+      provider: ReturnType<typeof createCliBridgeProvider>,
+      name: string,
+      input: Partial<CreateAgentEnvironmentInput> = {},
+    ) => {
+      const environment = await provider.create({
+        profile: { name: "native-pi", harness: "pi" },
+        workspace: { cwd: { base: "host", path: "/work" } },
+        // Agent Runtime labels every environment with the key of the worker it was made for.
+        metadata: { retainedIdempotencyKey: `runtime:${name}` },
+        idempotencyKey: `runtime:${name}`,
+        ...input,
+      });
+      await environment.dispatch!({ prompt: name, sessionId, turnId: `${name}-turn`, executionId: `${name}-run` });
+      return environment;
+    };
+    const connect = (bridge: ReturnType<typeof bridgeWithSessions>) => createCliBridgeProvider({
+      baseUrl,
+      defaultModel: model,
+      capabilities: defaultCliBridgeCapabilities("pi"),
+      fetch: bridge.fetch,
+    });
+
+    it("continues the conversation, also after the provider restarted", async () => {
+      const bridge = bridgeWithSessions();
+      const provider = connect(bridge);
+      const draft = await visit(provider, "draft");
+      const revise = await visit(provider, "revise");
+      const restarted = await visit(connect(bridge), "after-restart");
+
+      expect(new Set([draft.id, revise.id, restarted.id]).size).toBe(3);
+      expect(bridge.turns).toEqual([draft, revise, restarted].map(({ id }) => ({ session: sessionId, environment: id })));
+    });
+
+    it("finds a session that an earlier release created with the environment's metadata", async () => {
+      const bridge = bridgeWithSessions();
+      bridge.digests.set(sessionId, canonicalCandidateDigest({
+        id: sessionId,
+        model,
+        interaction_policy: "interactive",
+        cwd: "/work",
+        agent_profile: { name: "native-pi", harness: "pi" },
+        metadata: { retainedIdempotencyKey: "runtime:draft" },
+      }));
+
+      await visit(connect(bridge), "draft");
+      expect(bridge.turns).toHaveLength(1);
+    });
+
+    it("refuses a changed session and names what changed", async () => {
+      const bridge = bridgeWithSessions();
+      const provider = connect(bridge);
+      await visit(provider, "draft");
+
+      const changed = { workspace: { cwd: { base: "host" as const, path: "/elsewhere" } }, env: { MODE: "revise" } };
+      await expect(visit(provider, "revise", changed)).rejects.toThrow(
+        `cli-bridge retained session ${JSON.stringify(sessionId)} was created with another request: cwd, env changed.`,
+      );
+      // Another process did not see the session's create request, so it can only say what is compared.
+      await expect(visit(connect(bridge), "revise", changed)).rejects.toThrow(/another request: cwd, execution, .* differs/u);
+      expect(bridge.turns).toHaveLength(1);
+    });
   });
 
   it("rejects retained inputs that Bridge cannot represent before network use", async () => {
