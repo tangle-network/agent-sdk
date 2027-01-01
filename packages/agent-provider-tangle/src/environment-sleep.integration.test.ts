@@ -10,23 +10,24 @@ const EMPTY_DISK = "22222222-2222-4222-8222-222222222222";
 const BACKUP = "33333333-3333-4333-8333-333333333333";
 const CAME_FROM: Record<string, string> = { [FILES]: "fresh", [EMPTY_DISK]: "unknown", [BACKUP]: "restored" };
 
-/** A Sandbox API that stops and resumes one sandbox, behind the real SDK over HTTP. */
+/** A Sandbox API that stops and resumes one sandbox and takes turns, behind the real SDK over HTTP. */
 async function sandboxApi() {
   const state = {
     status: "running", payerHasMoney: true, stops: true, readsUntilStopped: 0, changes: [] as string[],
+    metadata: {} as Record<string, unknown>, turns: [] as Record<string, unknown>[],
     files: FILES as string | undefined,
     /** What the sandbox has after its next resume. */
     afterResume: FILES as string | undefined,
   };
   let baseUrl = "";
-  const server = createServer((request, response) => {
+  const server = createServer(async (request, response) => {
     const path = new URL(request.url!, "http://fixture").pathname;
     const answer = (status: number, body: unknown) => {
       response.writeHead(status, { "content-type": "application/json" });
       response.end(JSON.stringify(body));
     };
     const sandbox = () => ({
-      id: ID, status: state.status, createdAt: new Date(0).toISOString(),
+      id: ID, status: state.status, createdAt: new Date(0).toISOString(), metadata: state.metadata,
       // The platform reports an accepted stop as `stopped`, and its phase says whether it is done.
       ...(state.status !== "stopped" ? {} : { lifecycleState: state.readsUntilStopped > 0 ? "suspending" : "suspended" }),
       // The platform names the files of a stopped sandbox as well.
@@ -55,7 +56,20 @@ async function sandboxApi() {
       state.changes.push(state.status);
       return answer(200, sandbox());
     }
-    if (path.endsWith("/capabilities") && state.status === "running") return answer(200, RETAINED_DEPLOYMENT_DOCUMENT);
+    if (state.status !== "running") return answer(503, { error: { code: "SANDBOX_STOPPED", message: "The sandbox is stopped" } });
+    if (path.endsWith("/capabilities")) return answer(200, { ...RETAINED_DEPLOYMENT_DOCUMENT, cliAuthReferences: true });
+    if (path.endsWith("/runtime/backend")) return answer(200, { type: "claude-code", status: "running" });
+    // No earlier turn has this id.
+    if (path.endsWith("/messages/turns")) return response.writeHead(204).end();
+    if (path.endsWith("/agents/run/stream")) {
+      let body = "";
+      for await (const chunk of request) body += chunk;
+      const { sessionId, runControlRef, ...turn } = JSON.parse(body) as Record<string, unknown>;
+      state.turns.push(turn);
+      const started = { executionId: request.headers["x-execution-id"], sessionId, runControlRef };
+      response.writeHead(200, { "content-type": "text/event-stream" });
+      return response.end(`event: execution.started\ndata: ${JSON.stringify(started)}\n\n`);
+    }
     return answer(404, { error: { code: "NOT_FOUND", message: "unknown route" } });
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -149,4 +163,40 @@ it("offers neither operation when the platform does not name the sandbox's files
   state.files = undefined;
   const environment = await createTangleProvider({ client: client() }).get!(ID);
   expect(environment!.sleep ?? environment!.wake).toBeUndefined();
+}, 30_000);
+
+it.each([
+  ["the router", {}],
+  // A sandbox with a subscription cannot prove while it sleeps that it takes the credential.
+  ["a subscription", { modelCredentials: { cliAuth: { account: "research", secretEnv: "RESEARCH", format: "token" } } }],
+])("takes a turn on %s after a wake by a caller that restarted", async (_payer, metadata) => {
+  const { state, client } = await sandboxApi();
+  state.metadata = metadata;
+  const first = await createTangleProvider({ client: client() }).get!(ID);
+  const kept = await first!.sleep!();
+
+  const provider = createTangleProvider({ client: client() });
+  const asleep = await provider.get!(ID);
+  expect(await asleep!.wake!(kept)).toEqual({ files: "same", ...kept });
+
+  const awake = await provider.get!(ID);
+  const turn = await awake!.dispatch!({ prompt: "go on", turnId: "worker:1" });
+  expect(turn.metadata).toMatchObject({ dispatched: true });
+  expect(awake!.session!(turn.id).id).toBe(turn.id);
+  expect(state.turns).toHaveLength(1);
+  expect(state.changes).toEqual(["stopped", "running"]);
+}, 30_000);
+
+it("starts no turn on a subscription through an environment that was read while it slept", async () => {
+  const { state, client } = await sandboxApi();
+  state.metadata = { modelCredentials: { cliAuth: { account: "research", secretEnv: "RESEARCH", format: "token" } } };
+  const provider = createTangleProvider({ client: client() });
+  const kept = await (await provider.get!(ID))!.sleep!();
+  const asleep = await provider.get!(ID);
+  await asleep!.wake!(kept);
+  expect(asleep!.dispatch).toBeUndefined();
+  await expect((async () => {
+    for await (const _event of asleep!.stream({ prompt: "go on" })) { /* none */ }
+  })()).rejects.toThrow(/does not prove native credential/);
+  expect(state.turns).toEqual([]);
 }, 30_000);

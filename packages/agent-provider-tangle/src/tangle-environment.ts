@@ -94,6 +94,8 @@ import { bindTangleEvidenceEnvironment, clearTangleControlRef, noteTangleSession
 import { retainTangleFileOutput } from "./tangle-retained-file.js";
 import { assertNativeCaptureHarness } from "./tangle-native-capture-proof.js";
 
+const UNPROVEN_CLI_AUTH = "Tangle selected sandbox does not prove native credential reference support";
+
 /** Compose measured sandbox operations; metadata records intent, never grant authority. */
 export async function sandboxInstanceAsEnvironment(
   box: SandboxInstanceLike,
@@ -143,8 +145,10 @@ export async function sandboxInstanceAsEnvironment(
   const recordedCredentials = box.metadata?.modelCredentials;
   const recordedNativeReference = recordedCredentials !== null && typeof recordedCredentials === "object" &&
     Object.hasOwn(recordedCredentials, "cliAuth");
-  if ((request?.requireCliAuthReferences || recordedNativeReference) && !deployment.cliAuthReferences) {
-    throw new Error("Tangle selected sandbox does not prove native credential reference support");
+  // A sleeping sandbox cannot answer, and it has to be read to be woken. No turn starts through such a read.
+  if (!deployment.cliAuthReferences &&
+      (request?.requireCliAuthReferences || (recordedNativeReference && box.status !== "stopped"))) {
+    throw new Error(UNPROVEN_CLI_AUTH);
   }
   const persistedNative = recordedNativeReference
     ? captureModelCredentials(recordedCredentials as { cliAuth: CliAuthReference })
@@ -480,8 +484,8 @@ function environmentTurnPreparation(
     if (backend?.model?.cliAuth !== undefined && boundCredentialSource !== "subscription") {
       throw new Error("Tangle router environment cannot inherit native subscription credentials");
     }
-    if (backend?.model?.cliAuth !== undefined && !deployment.cliAuthReferences) {
-      throw new Error("Tangle selected sandbox does not prove native credential reference support");
+    if ((nativeReference ?? backend?.model?.cliAuth) !== undefined && !deployment.cliAuthReferences) {
+      throw new Error(UNPROVEN_CLI_AUTH);
     }
     if (!request?.requireNativeSessionCapture) return;
     if (!request.captureCapabilities) throw new Error("Tangle native capture has no measured container capability document");
