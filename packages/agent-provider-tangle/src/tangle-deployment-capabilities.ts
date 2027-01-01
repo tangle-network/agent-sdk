@@ -152,7 +152,7 @@ export function deploymentCapabilitySupport(
  */
 export async function readDeploymentCapabilitySupport(
   box: SandboxInstanceLike,
-  options?: { signal?: AbortSignal },
+  options?: { signal?: AbortSignal; retryReadOnWake?: boolean },
 ): Promise<DeploymentCapabilitySupport> {
   if (typeof box.capabilities !== "function") return UNPROVEN_DEPLOYMENT;
   if (statusFromUnknown(box.status) !== "running") return UNPROVEN_DEPLOYMENT;
@@ -162,6 +162,8 @@ export async function readDeploymentCapabilitySupport(
     document = await awaitWithSignal(box.capabilities(), options?.signal);
   } catch (error) {
     options?.signal?.throwIfAborted();
+    // Wake can retry this read on the same handle after the sandbox has resumed.
+    if (options?.retryReadOnWake) throw error;
     console.warn(
       `Tangle capability discovery failed for sandbox ${box.id}: the deployment backs nothing`,
       error,

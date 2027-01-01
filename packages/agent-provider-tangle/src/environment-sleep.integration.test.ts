@@ -14,6 +14,7 @@ const CAME_FROM: Record<string, string> = { [FILES]: "fresh", [EMPTY_DISK]: "unk
 async function sandboxApi() {
   const state = {
     status: "running", payerHasMoney: true, stops: true, readsUntilStopped: 0, changes: [] as string[],
+    capabilityReadUnavailable: false,
     files: FILES as string | undefined,
     /** What the sandbox has after its next resume. */
     afterResume: FILES as string | undefined,
@@ -38,7 +39,11 @@ async function sandboxApi() {
         connection: { runtimeUrl: `${baseUrl}/v1/sandboxes/${ID}/runtime`, authToken: "fixture-runtime-token", edgeStatus: "ready" },
       }),
     });
-    if (path === "/v1/backends") return answer(200, { backends: [], timestamp: new Date(0).toISOString() });
+    if (path === "/v1/backends") return answer(200, { backends: [{
+      type: "codex", name: "Codex", description: "HTTP fixture", callerCredentialOnly: false,
+      capabilities: { streaming: true, toolUse: true, reasoning: true, multimodal: false, imageInput: false,
+        contextWindow: 128_000, mcp: true, sessions: true, configurable: true, interactions: [] },
+    }], timestamp: new Date(0).toISOString() });
     if (path === `/v1/sandboxes/${ID}`) {
       const read = sandbox();
       if (state.status === "stopped" && state.readsUntilStopped > 0) state.readsUntilStopped -= 1;
@@ -55,7 +60,15 @@ async function sandboxApi() {
       state.changes.push(state.status);
       return answer(200, sandbox());
     }
-    if (path.endsWith("/capabilities") && state.status === "running") return answer(200, RETAINED_DEPLOYMENT_DOCUMENT);
+    if (path.endsWith("/backend") && state.status === "running") return answer(200, { type: "codex" });
+    if (path.endsWith("/capabilities") && state.status === "running") {
+      if (state.capabilityReadUnavailable) return answer(503, { error: { code: "UNAVAILABLE", message: "Discovery is unavailable" } });
+      return answer(200, RETAINED_DEPLOYMENT_DOCUMENT);
+    }
+    if (path.endsWith("/messages/turns") && request.method === "GET") {
+      response.writeHead(204);
+      return response.end();
+    }
     if (path.endsWith("/agents/run/stream") && request.method === "POST" && state.status === "running") {
       const chunks: Buffer[] = [];
       for await (const chunk of request) chunks.push(Buffer.from(chunk));
@@ -82,17 +95,24 @@ it("stops a sandbox and resumes it under the same id, also from another process"
   expect(state.status).toBe("stopped");
   expect(kept).toEqual({ filesystemId: FILES });
 
-  // The platform's refusal reaches the caller, and the sandbox sleeps on.
-  state.payerHasMoney = false;
-  await expect(environment!.wake!(kept)).rejects.toMatchObject({ status: 402 });
-  expect(state.status).toBe("stopped");
-
-  // A caller that restarted has a new handle.
-  state.payerHasMoney = true;
+  // A caller that restarted has a new handle. It cannot dispatch after a refused wake.
   const found = await createTangleProvider({ client: client() }).get!(ID);
   expect(found!.dispatch).toBeUndefined();
+  state.payerHasMoney = false;
+  await expect(found!.wake!(kept)).rejects.toMatchObject({ status: 402 });
+  expect(state.status).toBe("stopped");
+  expect(found!.dispatch).toBeUndefined();
+
+  // Resume succeeds, but live discovery fails. The same handle can retry without another resume.
+  state.payerHasMoney = true;
+  state.capabilityReadUnavailable = true;
+  await expect(found!.wake!(kept)).rejects.toMatchObject({ status: 503 });
+  expect(state.status).toBe("running");
+  expect(found!.dispatch).toBeUndefined();
+  state.capabilityReadUnavailable = false;
   expect(await found!.wake!(kept)).toEqual({ files: "same", ...kept });
   expect(found!.capabilities?.streaming.detach).toBe(true);
+  expect(found!.capabilities?.profile.systemPrompt).toEqual({ replace: true, append: false });
   const turn = await found!.dispatch!({ prompt: "Continue the work", sessionId: "retained-session", turnId: "after-wake" });
   expect(turn.id).toBe("retained-session");
   expect(turn.controlRef).toBeDefined();

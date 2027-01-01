@@ -133,7 +133,7 @@ export async function sandboxInstanceAsEnvironment(
   const budget = await environmentModelSendBudget(box, operation?.signal);
   const support = sandboxCapabilitySupport(box, client, request?.resources);
   const deployment = request?.captureCapabilities === undefined
-    ? await readDeploymentCapabilitySupport(box, operation)
+    ? await readDeploymentCapabilitySupport(box, existing ? { ...operation, retryReadOnWake: true } : operation)
     : deploymentCapabilitySupport(request.captureCapabilities);
   const recordedProxySecrets = box.metadata?.[PROXY_SECRETS_METADATA_KEY];
   const persistedProxySecrets = recordedProxySecrets === undefined ? undefined : captureProxySecrets(recordedProxySecrets);
