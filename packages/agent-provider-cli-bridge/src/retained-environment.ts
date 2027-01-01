@@ -183,6 +183,9 @@ export function createCliBridgeEnvironment(
       args.acceptedContextTransfer,
     );
     const total = createCliBridgeUsageTotal();
+    // A stream resumed after a cursor missed the earlier receipts. A later receipt then only proves
+    // the recorded total out of date, until the Bridge states its own total. Cursor 0 misses none.
+    let covered = turn.lastEventId === undefined || turn.lastEventId === "0";
     for await (const event of streamTrackedCliBridgeTurn(
       options,
       environmentInput,
@@ -195,9 +198,9 @@ export function createCliBridgeEnvironment(
       nativeSessions,
       useNativeRetainedTransport,
     )) {
-      // A stream resumed after a cursor missed the earlier receipts, so only the Bridge's own total counts.
-      if (total.add(event) && (turn.lastEventId === undefined || event.usageMode === "cumulative")) {
-        usageLog.record(prepared.run.executionId, total.usage ?? "incomplete");
+      if (total.add(event)) {
+        covered ||= event.usageMode === "cumulative";
+        usageLog.record(prepared.run.executionId, (covered ? total.usage : undefined) ?? "incomplete");
       }
       yield event;
     }
