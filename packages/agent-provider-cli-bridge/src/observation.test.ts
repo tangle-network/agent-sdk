@@ -137,7 +137,8 @@ describe("cli-bridge environment observation", () => {
       executionId: "execution-1",
     })) {
       if (event.usageMode === undefined) continue;
-      costs.push((await environment.observe!()).modelUsage?.value?.cost);
+      const usage = (await environment.observe!()).modelUsage;
+      costs.push(usage?.state === "known" ? usage.value.cost : undefined);
     }
     // These receipts carry no `cost_known`, as an earlier Bridge sends them.
     expect(costs).toEqual([0.01, 0.03, 0.03]);
