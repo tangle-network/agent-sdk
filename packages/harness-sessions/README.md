@@ -204,3 +204,28 @@ discovery. On macOS, the standalone live CLI defaults its libuv pool to 32
 threads for these metadata reads. An explicit `UV_THREADPOOL_SIZE` takes
 precedence. Large independent cold reads can use up to six local worker threads. Warm
 reads continue at the last complete newline.
+
+### Preview a continued session
+
+`harness-sessions continue <session-id-or-file> --on codex --dry-run` shows
+which messages and parts the destination could represent. Use `--json` for
+the receipt. The initial preview supports Claude Code and Codex destinations.
+It reads local history without opening a target program or contacting a model.
+
+```ts
+import { continueSession } from '@tangle-network/harness-sessions'
+
+const preview = await continueSession({
+  source: session,
+  on: { harness: 'codex', cwd: process.cwd() },
+  dryRun: true,
+})
+console.log(preview.receipt.planned.toolResults)
+```
+
+The source may also be an already read `HarnessSession`. Omit it when
+`CODEX_THREAD_ID` or `CLAUDE_CODE_SESSION_ID` identifies the caller.
+`--from <message-id>` includes that message as the last one in the preview.
+`--fork` marks the operation as a fork. A dry run has a null session ID and an
+empty resume command. The receipt lists planned decisions and excludes
+transcript text, tool arguments and profile values.

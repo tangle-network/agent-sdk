@@ -471,6 +471,9 @@ importers:
       '@tangle-network/agent-core':
         specifier: ^1.0.6
         version: link:../agent-core
+      '@tangle-network/agent-interface':
+        specifier: ^5.10.66
+        version: link:../agent-interface
       '@tangle-network/agent-trace-contract':
         specifier: ^2.2.0
         version: link:../agent-trace-contract
