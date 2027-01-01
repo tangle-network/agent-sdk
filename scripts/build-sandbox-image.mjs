@@ -132,9 +132,15 @@ const targets = {
       const region = process.env.DAYTONA_TARGET;
       // v2 takes the Dockerfile's contents, not its path.
       const image = await images.build(ImageBuilder.fromDockerfile(dockerfile), { name, ...(region ? { region } : {}) });
-      await images.followBuildLogs(image.id, { onLogs: (chunk) => log(chunk.trimEnd()) });
+      await images.followBuildLogs(image.id, { onLogs: (chunk) => log(chunk.trimEnd()), timeoutSeconds: 1_800 })
+        // Losing the log does not decide the build; the image's own state below does.
+        .catch((error) => log(`Daytona image build logs ended: ${error.message}`));
       // Without a budget this wait ends after one hold, whatever state the image reached.
-      const built = await images.get(image.id, { wait: "ready", timeoutSeconds: 1_800 });
+      // When the budget runs out it throws without the image, so read the state once more.
+      const built = await images.get(image.id, { wait: "ready", timeoutSeconds: 1_800 }).catch((error) => {
+        if (error.name !== "RequestTimeoutError") throw error;
+        return images.get(image.id);
+      });
       if (built.status !== "ready") throw new Failure(`Daytona image ${name} is ${built.status}${built.error ? `: ${built.error}` : ""}`);
       log(`Daytona image ${name} is ready`);
       return name;
