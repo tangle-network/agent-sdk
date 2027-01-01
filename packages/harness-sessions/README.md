@@ -15,7 +15,7 @@ npm install @tangle-network/harness-sessions
 - The catalog serves `STORES` and `SessionFormatId` for capture consumers. The sidecar's harness session contract (agent-container `packages/cli-agent-registry`) currently mirrors these declarations; its native-version adoption remains a separate consumer change.
 - The capture path reads captures through `listCapture` / `readCapture`.
 - Discovery's trace gate, agent-eval, agent-record and the blog read sessions only through this package.
-- Its dependencies are `@tangle-network/agent-core`, `@tangle-network/agent-trace-contract` and Node built-ins (`node:sqlite` for OpenCode).
+- It reads native stores with Node built-ins, including `node:sqlite` for OpenCode.
 
 ## Formats
 
@@ -205,6 +205,13 @@ threads for these metadata reads. An explicit `UV_THREADPOOL_SIZE` takes
 precedence. Large independent cold reads can use up to six local worker threads. Warm
 reads continue at the last complete newline.
 
+### Continue a Claude Code session in Codex
+
+Previously, a caller using the session readers had to translate the history,
+create a Codex thread and assemble its resume command. Now the caller can use
+`const next = await continueSession({ source, on: { harness: 'codex', cwd } })`
+and launch the command in `next.resume`. Keep the source open until Codex answers.
+
 ### Preview a continued session
 
 `harness-sessions continue <session-id-or-file> --on codex --dry-run` shows
@@ -237,7 +244,8 @@ A local write to Claude Code creates its project JSONL. A write to Codex
 starts its app-server in a temporary home, injects history and verifies the rollout
 before publishing it in the selected Codex store. Paired tool
 calls with object arguments and textual results are written in each target's
-tool format. The command prints the resume command after the receipt.
+tool format. Plain text arguments are wrapped in an `input` field. The receipt
+counts that conversion and rewritten tool identifiers as changes. The command prints the resume command after the receipt.
 Programmatic callers can launch the returned argv directly. The caller owns
 the source session and can end it once the new session has answered.
 
@@ -296,14 +304,15 @@ and [selection rules](src/continue-history.ts).
 
 Use an OpenCode session ID or a JSON file saved by `opencode export` as
 the source for either destination. Use `--on opencode` for the reverse
-direction. `--model` takes an OpenCode provider/model pair and defaults
-to `zai-coding-plan/glm-5.3`. The preview shows the selected provider and model.
+direction. Choose an explicit `--model provider/model` for OpenCode. Run
+`opencode models` to list the choices available to your account. The preview
+names the destination or asks you to choose one before a session is created.
 OpenCode imports into a temporary database in the selected workspace context.
 After it acknowledges the session, the SDK copies its project, session, messages
 and parts into the destination database in one SQLite transaction.
 
 OpenCode 1.19.6 decodes each imported message and part. Its tool part keeps
-the original call ID, name and input together with either the completed output
+the selected call ID, name and input together with either the completed output
 or the error. The SDK therefore folds a separate result message into the
 assistant's tool part and reports the message as changed. This format is
 supported by the upstream source. Qualification of these tool records in

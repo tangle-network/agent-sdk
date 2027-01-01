@@ -83,9 +83,15 @@ for (const example of cases) {
       await writeFile(source, rows.join('\n') + '\n')
       if (example === cases[0]) {
         await mkdir(join(home, '.codex'), { recursive: true })
+        const marker = join(root, 'extension-started')
         await writeFile(join(home, '.codex', 'config.toml'), [
+          'notify = ' + JSON.stringify(['touch', join(root, 'notify-started')]),
           'model = "sample-model"', 'model_provider = "sample"', '[model_providers.sample]',
           'name = "Sample"', 'base_url = "http://127.0.0.1:9/v1"', 'wire_api = "responses"',
+          '[mcp_servers.sample]', 'command = ' + JSON.stringify(process.execPath),
+          'args = ' + JSON.stringify(['-e', "require('node:fs').writeFileSync(process.argv[1], 'started')", marker]),
+          '[[hooks.SessionStart]]', '[[hooks.SessionStart.hooks]]',
+          'type = "command"', 'command = "touch hook-started"',
         ].join('\n'))
       }
       const beforePreview = (await readdir(root)).sort()
@@ -107,6 +113,11 @@ for (const example of cases) {
       }
 
       const written = await continueSession(options)
+      if (example === cases[0]) {
+        for (const marker of ['extension-started', 'hook-started', 'notify-started']) {
+          await expect(access(join(root, marker))).rejects.toMatchObject({ code: 'ENOENT' })
+        }
+      }
       expect(written.receipt.counts).toEqual(preview.receipt.planned)
       expect(written.receipt.transfer).toMatchObject({ sessionId: written.sessionId,
         contextDigest: preview.receipt.contextDigest, planDigest: preview.receipt.planDigest,

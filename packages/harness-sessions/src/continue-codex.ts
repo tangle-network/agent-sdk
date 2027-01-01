@@ -3,6 +3,8 @@ import { tmpdir } from 'node:os'
 import { isDeepStrictEqual } from 'node:util'
 import { publishSessionFile } from './continue-file.js'
 import { glob, lstat, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
+import { isRecord } from '@tangle-network/agent-core'
+import { parse, stringify } from 'smol-toml'
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import type { HistoryMessage } from './continue-history.js'
@@ -43,7 +45,17 @@ async function readSettings(directory: string, signal: AbortSignal) {
   if (basename(path).toLowerCase() === 'auth.json' || !(await stat(path)).isFile()) {
     throw new Error('Codex needs a regular configuration file')
   }
-  return readFile(path, { signal })
+  const text = await readFile(path, { encoding: 'utf8', signal })
+  try {
+    const config = parse(text)
+    // Keep the selected model and session settings in the staging home. An
+    // import opens a thread, which also initializes configured extensions.
+    delete config.mcp_servers
+    delete config.plugins
+    delete config.hooks
+    delete config.notify
+    return stringify(config)
+  } catch { throw new Error('Could not read Codex configuration for the import') }
 }
 
 /** The server can create a thread before it identifies it to the caller. Keep even
@@ -120,7 +132,14 @@ async function inject(home: string, cwd: string, items: object[], signal: AbortS
   try {
     await rpc('initialize', { clientInfo: { name: 'harness-sessions', version: '1' } })
     send({ method: 'initialized', params: {} })
-    const { thread } = await rpc('thread/start', { cwd, model, ephemeral: false })
+    const effective = await rpc('config/read', { cwd, includeLayers: false })
+    if (!isRecord(effective.config)) throw new Error('Codex did not return the workspace configuration')
+    const servers = effective.config.mcp_servers
+    if (servers != null && !isRecord(servers)) throw new Error('Invalid Codex workspace server configuration')
+    const config = servers && {
+      mcp_servers: Object.fromEntries(Object.keys(servers).map(name => [name, { enabled: false }])),
+    }
+    const { thread } = await rpc('thread/start', { cwd, model, ephemeral: false, config })
     if (!thread || typeof thread !== 'object' || !('id' in thread) || typeof thread.id !== 'string' ||
       !/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(thread.id)) throw new Error('Codex did not identify the new thread')
     for (let start = 0; start < items.length; start += 64) {

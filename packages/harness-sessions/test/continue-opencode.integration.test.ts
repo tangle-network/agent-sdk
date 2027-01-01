@@ -24,14 +24,14 @@ test.runIf(installed || process.env.REQUIRE_OPENCODE_INTEGRATION === '1')('rolls
     const source = join(root, sourceId + '.jsonl')
     const record = (role: string, content: unknown) => JSON.stringify({ uuid: randomUUID(), type: role,
       sessionId: sourceId, timestamp: '2025-04-03T02:01:00.000Z', cwd: root, message: { role, content } })
-    const options = { source, on: { harness: 'opencode' as const, home: root, cwd: root } }
+    const options = { source, on: { harness: 'opencode' as const, home: root, cwd: root, model: 'sample/local' } }
     await writeFile(source, record('assistant', [{ type: 'text', text: 'Start with the request.' }]) + '\n')
     for (const dryRun of [true, false]) {
       await expect(continueSession({ ...options, dryRun })).rejects.toThrow('OpenCode needs a user message')
     }
     await writeFile(source, record('user', 'Save the copper sample.') + '\n')
     const preview = await continueSession({ ...options, dryRun: true })
-    expect(preview.receipt.destination).toMatchObject({ provider: 'zai-coding-plan', model: 'zai-coding-plan/glm-5.3' })
+    expect(preview.receipt.destination).toMatchObject({ provider: 'sample', model: 'sample/local' })
     await cli(['db', 'SELECT 1'])
     const db = new DatabaseSync((await cli(['db', 'path'])).stdout.trim())
     try {
@@ -46,7 +46,7 @@ test.runIf(installed || process.env.REQUIRE_OPENCODE_INTEGRATION === '1')('rolls
       const { stdout } = await cli(['export', written.sessionId])
       const exported = JSON.parse(stdout)
       expect(exported.info.id).toBe(written.sessionId)
-      expect(exported.info.model).toMatchObject({ providerID: preview.receipt.destination.provider, id: 'glm-5.3' })
+      expect(exported.info.model).toMatchObject({ providerID: preview.receipt.destination.provider, id: 'local' })
       expect(exported.messages[0].parts[0].text).toBe('Save the copper sample.')
     } finally { db.close() }
   } finally { await rm(root, { recursive: true, force: true }) }

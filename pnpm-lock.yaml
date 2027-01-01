@@ -477,6 +477,9 @@ importers:
       '@tangle-network/agent-trace-contract':
         specifier: ^2.2.0
         version: link:../agent-trace-contract
+      smol-toml:
+        specifier: 1.9.0
+        version: 1.9.0
     devDependencies:
       '@types/node':
         specifier: 'catalog:'

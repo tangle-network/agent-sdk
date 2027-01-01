@@ -288,7 +288,9 @@ export function createFold(ref: SessionRef, mode: BuildMode, stats: SourceStats)
           const call = openCall(at)
           assistantMessage(at, call, [{ type: 'tool-call', toolCallId: callId }])
           tools.set(callId, { name, input: typeof raw === 'string' ? raw : '' })
-          builder.toolCall({ id: callId, name, ...argumentsOf(raw), at, messageId: openMessage! })
+          const args = kind === 'custom_tool_call' && typeof raw === 'string'
+            ? { input: raw, inputText: raw } : argumentsOf(raw)
+          builder.toolCall({ id: callId, name, ...args, at, messageId: openMessage! })
           if (kind === 'web_search_call') builder.toolResult(callId, { output: payload.action ?? null, text: null, isError: payload.status === 'failed', at, messageId: openMessage! })
         } else if (kind.endsWith('_call_output')) {
           const callId = str(payload.call_id) ?? ''

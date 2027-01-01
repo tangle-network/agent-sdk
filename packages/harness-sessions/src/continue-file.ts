@@ -30,19 +30,26 @@ export async function publishSessionFile(file: string, content: string | Buffer,
   return withDirectory(directory, async () => {
     const temporary = join(directory, '.' + randomUUID() + '.tmp')
     const handle = await open(temporary, 'wx', 0o600)
-    let linked = false
     try {
       try { await handle.writeFile(content) } finally { await handle.close() }
       signal.throwIfAborted()
       await link(temporary, file)
-      linked = true
-      await unlink(temporary)
-      signal.throwIfAborted()
-      return file
+      return await finishLinkedSession(temporary, file, signal)
     } catch (error) {
-      if (linked) await unlink(file)
       await rm(temporary, { force: true })
       throw error
     }
   })
+}
+
+/** Called only after this writer has exclusively linked the final name. */
+export async function finishLinkedSession(temporary: string, file: string, signal: AbortSignal) {
+  try {
+    await unlink(temporary)
+    signal.throwIfAborted()
+    return file
+  } catch (error) {
+    await unlink(file)
+    throw error
+  }
 }

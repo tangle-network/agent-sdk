@@ -64,12 +64,13 @@ async function continueWithSignal(options: ContinueSessionOptions, signal: Abort
         (row.leftOut ? ' Unselected parts stay in the source.' : '')
     }
   }
-  const callIds = new Set(history.flatMap(message => message.parts.flatMap(part => part.type === 'call' ? [part.id] : [])))
+  const callIds = new Set(messages.flatMap((message, i) => message.parts.flatMap((part, j) =>
+    part.type === 'tool-call' && decisions[i].parts[j].action === 'include' ? [part.toolCallId] : [])))
   counts.subagents.leftOut = options.from === undefined ? session.children.length :
     session.children.filter(child => child.toolCallId && callIds.has(child.toolCallId)).length
   const home = resolve(options.on.home ?? homedir())
   const cwd = resolve(options.on.cwd ?? session.cwd ?? process.cwd())
-  const model = options.on.model ?? (harness === 'opencode' ? 'zai-coding-plan/glm-5.3' : undefined)
+  const model = options.on.model
   if (model !== undefined && (!model.trim() || model.startsWith('-') || model.includes('\0'))) throw new Error('Invalid destination model')
   const acceptedBy = options.acceptedBy ?? null
   if (acceptedBy !== null && acceptedBy !== 'user' && acceptedBy !== 'policy') throw new Error('Unknown acceptance source')
@@ -86,7 +87,7 @@ async function continueWithSignal(options: ContinueSessionOptions, signal: Abort
   if (options.on.profile || options.goal) blockers.push('Native goal and profile materialization is unavailable')
   if (method && (!process.stdin.isTTY || !process.stderr.isTTY)) blockers.push('Kimi import-sessions requires a terminal')
   const id = randomUUID()
-  let write: () => Promise<{ sessionId: string; command: string[]; historyFile?: string }>
+  let write: (() => Promise<{ sessionId: string; command: string[]; historyFile?: string }>) | undefined
   const env: Record<string, string> = {}
   if (home !== homedir()) env.HOME = home
   if (configDir !== defaultDir || home !== homedir()) env[envKey] = configDir
@@ -127,11 +128,13 @@ async function continueWithSignal(options: ContinueSessionOptions, signal: Abort
     if (options.on.home === undefined && process.env.OPENCODE_DB) env.OPENCODE_DB = process.env.OPENCODE_DB
     if (env.OPENCODE_DB === ':memory:') blockers.push('OpenCode needs a persistent destination database')
     planStore = admissionStore = JSON.stringify([configDir, env.OPENCODE_DB ?? null, env.OPENCODE_RUNTIME_ID ?? null])
-    const create = planOpenCodeHistory(env, workspace, sessionId, history, model!)
-    write = async () => {
-      await create(signal)
-      return { sessionId, command: ['opencode', '--session', sessionId] }
-    }
+    if (model) {
+      const create = planOpenCodeHistory(env, workspace, sessionId, history, model)
+      write = async () => {
+        await create(signal)
+        return { sessionId, command: ['opencode', '--session', sessionId] }
+      }
+    } else blockers.push('OpenCode needs --model provider/model. Run opencode models to list the available choices')
   } else {
     const create = await planCodexHistory(configDir, workspace, history, signal, model)
     write = async () => {
@@ -145,11 +148,11 @@ async function continueWithSignal(options: ContinueSessionOptions, signal: Abort
   signal.throwIfAborted()
   if (options.dryRun) return { harness, sessionId: null, resume: [], receipt: {
     status: 'dry-run', ...importDetails, acceptedBy, requiresAcceptance, sourcePartial, operation: options.fork ? 'fork' : 'continue',
-    destination: { harness, model, ...(harness === 'opencode' && { provider: openCodeModel(model!).providerID }),
+    destination: { harness, model, ...(harness === 'opencode' && model && { provider: openCodeModel(model).providerID }),
       cwd: workspace, home }, sourceSessionId: session.nativeSessionId,
     from: messages[end].id, planned: counts, blockers, planDigest: receipt.planDigest, contextDigest: receipt.contextDigest,
   } }
-  if (blockers.length) throw new Error(blockers.join('. ') + '. Review --dry-run before continuing')
+  if (!write || blockers.length) throw new Error(blockers.join('. ') + '. Review --dry-run before continuing')
   if (requiresAcceptance && !acceptedBy) {
     const losses = Object.entries(counts).filter(([, row]) => row.changed || row.leftOut)
       .map(([kind, row]) => kind + ': ' + row.changed + ' changed, ' + row.leftOut + ' left out')

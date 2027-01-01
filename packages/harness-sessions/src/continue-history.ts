@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { looksLikeCredential } from '@tangle-network/agent-interface'
 import type { PortableContextMessagePlan } from '@tangle-network/agent-interface'
 import type { SessionMessage, SessionToolCall } from './schema.js'
@@ -54,18 +55,43 @@ function privateContent(value: unknown): boolean {
     keySuffix.test(key) || privateText(key) || privateContent(child))
 }
 
-function nativePair(call: SessionToolCall): { call: HistoryPart; result: HistoryPart; changed: boolean } | null {
-  if (!call.input || typeof call.input !== 'object' || Array.isArray(call.input) || !call.result) return null
-  const input = call.input as Record<string, unknown>
+// Reserve every already-portable spelling before assigning replacements so an
+// existing call cannot be mistaken for another call's generated identifier.
+function portableIdentifiers(values: string[], prefix: string) {
+  const ids = new Map<string, string>()
+  const used = new Set<string>()
+  const pending = new Set<string>()
+  for (const value of values) {
+    if (value.length > 0 && value.length <= 64 && !/[^A-Za-z0-9_-]/u.test(value)) {
+      ids.set(value, value)
+      used.add(value)
+    } else pending.add(value)
+  }
+  for (const value of [...pending].sort()) {
+    const base = prefix + createHash('sha256').update(value, 'utf16le').digest('hex').slice(0, 32)
+    let id = base
+    for (let suffix = 1; used.has(id); suffix++) id = base + '_' + suffix
+    ids.set(value, id)
+    used.add(id)
+  }
+  return ids
+}
+
+function nativePair(call: SessionToolCall, id: string, name: string) {
+  if (!call.result) return null
+  const wrapped = typeof call.input === 'string'
+  const input = wrapped ? { input: call.input } : call.input
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return null
   const output = call.result.output
   const plain = typeof output === 'string'
   const onlyText = Array.isArray(output) && output.every(block => block?.type === 'text' && typeof block.text === 'string')
   const text = plain ? output : onlyText ? output.map(block => block.text).join('\n') : call.result.text
   if (text === null || privateContent([call.name, call.id, input, text])) return null
   return {
-    call: { type: 'call', id: call.id, name: call.name, input },
-    result: { type: 'result', id: call.id, text, isError: call.result.isError },
-    changed: !plain,
+    call: { type: 'call' as const, id, name, input: input as Record<string, unknown> },
+    result: { type: 'result' as const, id, text, isError: call.result.isError },
+    callChanged: wrapped || id !== call.id || name !== call.name,
+    resultChanged: !plain || id !== call.id,
   }
 }
 
@@ -73,7 +99,11 @@ function nativePair(call: SessionToolCall): { call: HistoryPart; result: History
 export function selectHistory(messages: SessionMessage[], calls: SessionToolCall[], counts: ContinueCounts, harness: ContinueHarness) {
   const resultIds = new Set(messages.flatMap(message => message.parts.flatMap(part =>
     message.role === 'tool' && part.type === 'tool-result' ? [part.toolCallId] : [])))
-  const pairs = new Map(calls.filter(c => resultIds.has(c.id)).map(c => [c.id, nativePair(c)]))
+  const completed = calls.filter(call => resultIds.has(call.id))
+  const ids = portableIdentifiers(completed.map(call => call.id), 'call_')
+  const names = portableIdentifiers(completed.map(call => call.name), 'tool_')
+  const pairs = new Map(completed.map(call => [call.id, nativePair(call, ids.get(call.id)!,
+    harness === 'kimi-code' ? call.name : names.get(call.name)!)]))
   if (harness === 'opencode') counts.messages.reason += ' Result messages are folded into their native tool part.'
   if (harness === 'grok') counts.toolResults.reason += ' Failed results carry an error prefix in model history.'
   const active = new Set<string>()
@@ -96,16 +126,19 @@ export function selectHistory(messages: SessionMessage[], calls: SessionToolCall
         const pair = pairs.get(part.toolCallId)
         const isCall = part.type === 'tool-call'
         const kind = isCall ? counts.toolCalls : counts.toolResults
-        const resultChanged = pair?.changed || (pair?.result.type === 'result' && pair.result.isError && (harness === 'codex' || harness === 'grok'))
+        const resultChanged = pair?.resultChanged || (pair?.result.isError && (harness === 'codex' || harness === 'grok'))
         if (isCall && message.role === 'assistant' && pair && !active.has(part.toolCallId)) {
           active.add(part.toolCallId)
           selected = pair.call
+          if (pair.callChanged) changed = true
         } else if (!isCall && message.role === 'tool' && pair && active.delete(part.toolCallId)) {
           selected = pair.result
           if (resultChanged || harness === 'opencode') changed = true
         }
         reason = 'Incomplete, private or unrepresentable tool data stays in the source.'
-        account(kind, !selected ? 'leftOut' : !isCall && resultChanged ? 'changed' : 'whole', !selected ? reason : undefined)
+        const transformed = isCall ? pair?.callChanged : resultChanged
+        account(kind, !selected ? 'leftOut' : transformed ? 'changed' : 'whole', !selected ? reason :
+          transformed ? 'Tool references, input or result were adapted to the destination format.' : undefined)
       } else {
         const kind = part.type === 'reasoning' ? counts.reasoning : part.mediaType.startsWith('image/') ? counts.images : counts.attachments
         kind.leftOut++

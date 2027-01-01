@@ -14,7 +14,7 @@ export function openCodeModel(model: string) {
 }
 
 // OpenCode v1 messages bind a completed tool's input and output to one assistant part.
-function exportDocument(history: HistoryMessage[], sessionID: string, cwd: string, model: string) {
+export function openCodeDocument(history: HistoryMessage[], sessionID: string, cwd: string, model: string) {
   const route = openCodeModel(model)
   const results = new Map<string, { part: Extract<HistoryPart, { type: 'result' }>; at: string | null }>()
   for (const message of history) {
@@ -73,7 +73,7 @@ function exportDocument(history: HistoryMessage[], sessionID: string, cwd: strin
 export function planOpenCodeHistory(
   env: Record<string, string>, cwd: string, sessionID: string, history: HistoryMessage[], model: string,
 ) {
-  const document = exportDocument(history, sessionID, cwd, model)
+  const document = openCodeDocument(history, sessionID, cwd, model)
   const content = JSON.stringify(document)
   const messages = document.messages.length
   const parts = document.messages.reduce((total, message) => total + message.parts.length, 0)
