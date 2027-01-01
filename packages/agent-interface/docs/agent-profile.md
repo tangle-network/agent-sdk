@@ -53,6 +53,8 @@ So the prompt stays short: it says who the agent is. Everything else has a field
 
 The hook runs the tests when the agent wants to finish. If they fail, exit code 2 sends it back to work with their output, once.
 
+`deepwiki` is a public service that answers questions about open-source code. What the agent asks goes to it, so leave it out where the work is private.
+
 Save the JSON above as `profile.json` in your working directory. Parse it against the profile schema, then check whether the sandbox would admit it for Claude Code. The preflight runs locally and returns an error on refusal. A successful verdict can include a profile whose optional parts the harness will omit.
 
 ```ts
