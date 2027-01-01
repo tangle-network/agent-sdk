@@ -1,0 +1,35 @@
+#!/usr/bin/env sh
+# Pre-push typechecks the packages whose files are being pushed.
+set -eu
+
+if [ ! -d ./node_modules ]; then
+  printf 'pre-push: install dependencies first (pnpm install --frozen-lockfile)\n' >&2
+  exit 1
+fi
+
+remote_sha=""
+while read -r local_ref local_sha remote_ref remote_sha_in; do
+  remote_sha=$remote_sha_in
+done
+
+if [ -z "${remote_sha:-}" ] || [ "$remote_sha" = "0000000000000000000000000000000000000000" ]; then
+  base=$(git merge-base HEAD origin/main 2>/dev/null || git rev-parse HEAD)
+else
+  base=$remote_sha
+fi
+
+changed=$(git diff --name-only "$base" HEAD || true)
+packages=$(printf '%s\n' "$changed" | awk -F/ '$1=="packages" && $2!="" {print $2}' | sort -u)
+
+if [ -z "$packages" ]; then
+  if printf '%s\n' "$changed" | grep -Eq '^(package.json|pnpm-lock.yaml|pnpm-workspace.yaml|tsconfig)'; then
+    pnpm -r check-types
+  fi
+  exit 0
+fi
+
+for pkg in $packages; do
+  if [ -f "packages/$pkg/package.json" ]; then
+    pnpm --filter "./packages/$pkg" check-types
+  fi
+done

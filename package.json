@@ -5,6 +5,7 @@
   "type": "module",
   "packageManager": "pnpm@12.15.0",
   "scripts": {
+    "prepare": "sh scripts/enable-githooks.sh",
     "build": "pnpm -r build",
     "build:sandbox-image": "node scripts/build-sandbox-image.mjs",
     "check:control-artifacts": "node scripts/check-control-contract-artifacts.mjs && node scripts/sync-trace-contract-version.mjs --check",
@@ -16,6 +17,7 @@
     "changeset:publish": "changeset publish"
   },
   "devDependencies": {
+    "@biomejs/biome": "^2.6.4",
     "@changesets/cli": "^3.0.3",
     "@changesets/get-release-plan": "^5.0.2",
     "semver": "^7.8.5"
