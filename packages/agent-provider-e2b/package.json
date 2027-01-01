@@ -1,6 +1,6 @@
 {
   "name": "@tangle-network/agent-provider-e2b",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "description": "AgentEnvironmentProvider for E2B sandboxes running CLI Bridge from the box template",
   "type": "module",
   "license": "MIT",
@@ -45,7 +45,7 @@
   },
   "dependencies": {
     "@tangle-network/agent-interface": "^5.10.49",
-    "@tangle-network/agent-provider-cli-bridge": "^2.0.33",
+    "@tangle-network/agent-provider-cli-bridge": "^2.0.45",
     "e2b": "^2.68.0"
   },
   "devDependencies": {

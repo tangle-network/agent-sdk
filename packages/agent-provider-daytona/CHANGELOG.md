@@ -1,5 +1,14 @@
 # @tangle-network/agent-provider-daytona
 
+## 0.9.1
+
+### Patch Changes
+
+- A Daytona checkpoint is returned only when its image is ready. Before, `checkpoint()` waited once, for about a minute at most, and returned the checkpoint even when its image was still being made or had failed. It now waits up to ten minutes and fails with `provision_failed`, naming the state of the image.
+- Updated dependencies [170620a]
+  - @tangle-network/agent-core@1.0.9
+  - @tangle-network/agent-provider-cli-bridge@2.0.45
+
 ## 0.9.0
 
 ### Minor Changes
