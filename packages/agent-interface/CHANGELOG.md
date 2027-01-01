@@ -1,5 +1,12 @@
 # @tangle-network/agent-interface
 
+## 5.10.67
+
+### Patch Changes
+
+- d8a3623: `CanonicalStreamEventSchema` and `RuntimeEventEnvelopeSchema` now accept the `usage`, `todo`, `compaction` and `background` events that `StreamEvent` already names. Before, they refused all four, so such an event could not be recorded or replayed. A `background` event can also carry `toolCallId` and `child`: its kind, parent, name, model, session, turn and times, and whether it is still observed. Update every reader before a provider sends one of the four in a canonical envelope: an earlier version still refuses it.
+- 61774f0: A document refused as "must be finite, acyclic RFC 8785 JSON" now says where and why, such as `(at $.3.0: a string of 512 characters, half a character at 511)`. It names no key and no value.
+
 ## 5.10.66
 
 ### Patch Changes
