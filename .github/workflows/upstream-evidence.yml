@@ -34,7 +34,7 @@ concurrency:
 jobs:
   evidence:
     # Immutable reviewed body; a same-name tag cannot replace this implementation.
-    uses: tangle-network/agent-sdk/.github/workflows/upstream-trusted.yml@187658a0ad057970efe7ccb270c1f119d6d2d868
+    uses: tangle-network/agent-sdk/.github/workflows/upstream-trusted.yml@cfa18a5d60c86d880df248a3aece05e29c808a5d
     with:
       release_sha: ${{ inputs.release_sha }}
     secrets:
