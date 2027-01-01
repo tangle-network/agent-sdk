@@ -209,7 +209,7 @@ reads continue at the last complete newline.
 
 `harness-sessions continue <session-id-or-file> --on codex --dry-run` shows
 which messages and parts the destination could represent. Use `--json` for
-the receipt. The preview supports Claude Code, Codex and OpenCode destinations.
+the receipt. The preview supports Claude Code, Codex, OpenCode and Pi destinations.
 It reads local history without opening a target program or contacting a model.
 
 ```ts
@@ -258,6 +258,21 @@ assistant's tool part and reports the message as changed. This format is
 supported by the upstream source. Qualification of these tool records in
 a resumed OpenCode process is pending. [Import command](https://github.com/anomalyco/opencode/blob/v1.19.6/packages/opencode/src/cli/cmd/import.ts)
 and [tool schema](https://github.com/anomalyco/opencode/blob/v1.19.6/packages/schema/src/v1/session.ts).
+
+### Pi
+
+Use `--on pi` to write a Pi v3 JSONL session. The returned command opens
+its absolute path with `pi --session`. Each message points to the previous
+entry. Assistant tool calls retain their IDs and arguments. Each result
+gets a separate entry with the call ID, tool name and error flag. Imported
+assistant records use the label `imported` and zero usage for the local
+conversion. Set `--model` to choose the model for the next turn.
+
+The SDK uses Pi's per-workspace directory by default. It honors
+`PI_CODING_AGENT_DIR` and `PI_CODING_AGENT_SESSION_DIR` when no destination
+home is specified. A returned session file can also be used as a source.
+Real-program qualification is pending. [Pi session format](https://github.com/earendil-works/pi/blob/cd32f7725fdbddbaecdff5b1e68491563394e0ca/packages/coding-agent/docs/session-format.md)
+and [resume command](https://github.com/earendil-works/pi/blob/cd32f7725fdbddbaecdff5b1e68491563394e0ca/packages/coding-agent/docs/sessions.md).
 
 ### Compare with plain resume
 

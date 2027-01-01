@@ -9,6 +9,14 @@ import { prepareReceipt } from './continue-receipt.js'
 import { writeClaudeHistory } from './continue-claude.js'
 import { openCodeModel, writeOpenCodeHistory } from './continue-opencode.js'
 import { writeCodexHistory } from './continue-codex.js'
+import { writePiHistory } from './continue-pi.js'
+
+const stores = {
+  'claude-code': ['CLAUDE_CONFIG_DIR', '.claude'],
+  codex: ['CODEX_HOME', '.codex'],
+  opencode: ['XDG_DATA_HOME', '.local/share'],
+  pi: ['PI_CODING_AGENT_DIR', '.pi/agent'],
+} as const
 
 async function profilePartCount(file?: string): Promise<number> {
   if (file === undefined) return 0
@@ -25,7 +33,7 @@ export function continueSession(options: ContinueSessionOptions): Promise<Contin
 export async function continueSession(options: ContinueSessionOptions): Promise<ContinuePreview | ContinuedSession> {
   const { harness } = options.on
   if (!continueTargets.includes(harness)) throw new Error('Choose one of ' + continueTargets.join(', '))
-  if (harness !== 'codex' && harness !== 'claude-code' && harness !== 'opencode') throw new Error('This target has no import plan yet. Run harness-sessions continue <session> --on codex --dry-run')
+  if (harness !== 'codex' && harness !== 'claude-code' && harness !== 'opencode' && harness !== 'pi') throw new Error('This target has no import plan yet. Run harness-sessions continue <session> --on codex --dry-run')
   const session = await continueSource(options.source)
   const end = options.from === undefined ? session.messages.length - 1 : session.messages.findIndex(message => message.id === options.from)
   if (end < 0) throw new Error(options.from === undefined ? 'Source has no messages' : 'Selected source message was not found')
@@ -63,8 +71,8 @@ export async function continueSession(options: ContinueSessionOptions): Promise<
   if (options.on.profile || options.goal) throw new Error('Native goal and profile materialization is unavailable. Review the dry run first')
   const workspace = await realpath(cwd)
   if (!(await stat(workspace)).isDirectory()) throw new Error('Destination workspace must be an existing directory')
-  const [envKey, defaultDir] = harness === 'opencode' ? ['XDG_DATA_HOME', join(home, '.local', 'share')] :
-    harness === 'claude-code' ? ['CLAUDE_CONFIG_DIR', join(home, '.claude')] : ['CODEX_HOME', join(home, '.codex')]
+  const [envKey, suffix] = stores[harness]
+  const defaultDir = join(home, suffix)
   const configDir = resolve(options.on.home === undefined ? process.env[envKey] ?? defaultDir : defaultDir)
   const acceptedAt = new Date().toISOString()
   const prepare = (sessionId: string) => prepareReceipt(session, messages, history, decisions, { harness, cwd: workspace, configDir, sessionId, model },
@@ -81,6 +89,15 @@ export async function continueSession(options: ContinueSessionOptions): Promise<
     await writeClaudeHistory(configDir, workspace, sessionId, history, model)
     transfer = admit()
     command = ['claude', '--resume', sessionId]
+  } else if (harness === 'pi') {
+    sessionId = randomUUID()
+    const safePath = '--' + workspace.replace(/^[/\\]/u, '').replace(/[/\\:]/gu, '-') + '--'
+    const override = options.on.home === undefined && process.env.PI_CODING_AGENT_SESSION_DIR
+    const directory = override ? resolve(workspace, override) : join(configDir, 'sessions', safePath)
+    const admit = prepare(sessionId)
+    const file = await writePiHistory(directory, workspace, sessionId, history)
+    transfer = admit()
+    command = ['pi', '--session', file, '--session-dir', directory]
   } else if (harness === 'opencode') {
     sessionId = 'ses_' + randomUUID().replaceAll('-', '')
     env.HOME = home

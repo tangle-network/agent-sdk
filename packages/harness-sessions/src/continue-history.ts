@@ -114,6 +114,10 @@ export function selectHistory(messages: SessionMessage[], calls: SessionToolCall
       decision.reason = 'No selected content for the destination.'
       counts.messages.leftOut++
     } else {
+      if (harness === 'pi' && parts.length > 1 && parts.every(part => part.type === 'result')) {
+        changed = true
+        if (!counts.messages.reason.includes('one entry per result')) counts.messages.reason += ' Pi stores one entry per result.'
+      }
       account(counts.messages, changed || parts.length !== message.parts.length ? 'changed' : 'whole')
       history.push({ id: message.id, role: message.role === 'assistant' ? 'assistant' : 'user', at: message.at, parts })
     }
