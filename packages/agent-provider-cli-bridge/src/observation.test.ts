@@ -59,12 +59,6 @@ function usageStreamProvider(baseUrl: string, bearerToken?: string, receipts: {
   });
 }
 
-async function drain(events: AsyncIterable<unknown>): Promise<void> {
-  for await (const _event of events) {
-    // Drain the stream to its terminal condition.
-  }
-}
-
 function testDigest(value: string): `sha256:${string}` {
   return `sha256:${createHash("sha256").update(value).digest("hex")}`;
 }
