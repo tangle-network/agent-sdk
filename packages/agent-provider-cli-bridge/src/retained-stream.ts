@@ -558,6 +558,9 @@ async function terminalRunSnapshot(
   if (!snapshot.terminal || snapshot.status === "running") {
     throw new Error(`cli-bridge run "${runId}" remained active after its stream ended`);
   }
+  if (snapshot.status === "unknown") {
+    throw new Error(`cli-bridge run "${runId}" ended without proof: its agent may still be running`);
+  }
   return snapshot;
 }
 

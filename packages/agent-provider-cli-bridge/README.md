@@ -149,6 +149,8 @@ Leave the option off when a later step resumes the session: the Bridge starts no
 For manual cleanup, call `closeExactCliBridgeSession(options, controlRef)` once the session's last run has ended.
 The provider verifies the exact run and session before it closes the session.
 Repeat cleanup of the same closed session succeeds without sending another close request.
+When the Bridge does not know how that run ended, the session is closed and the call fails with `CliBridgeSessionCloseUnprovenError`, whose `controlRef` names the run: its agent may still be working. Repeating the call answers the same. Start no second run of that work before someone has looked.
+Reading such a run again, as `session.events()` does after a restart, fails at the end of its stream instead of reporting a completed turn.
 Keep the `controlRef` from durable admission so a process restart can perform the same cleanup.
 
 A route with a native session also exposes typed interactions, steering and native continuation; see [Native sessions](#native-sessions).

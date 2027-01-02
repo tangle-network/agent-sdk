@@ -8,3 +8,8 @@ Closing a cli-bridge environment no longer fails when the Bridge cannot prove th
 This is a major version of the provider because a caller that ignores the answer takes the environment for gone. Before you move to it, use an agent-runtime that reads the answer: 17.0.3 or later.
 
 Cancelling a single run still fails without proof, now also when the run's end is unknown or the Bridge has no record of it. So does leaving `environment.stream()` early (`break`) when the run ends as unknown; the close afterwards names the run. The answer has a new type, `AgentEnvironmentDestroyResult`, and `AgentEnvironment.destroy` returns `Promise<void | AgentEnvironmentDestroyResult>`.
+
+Callers read the answer of `destroy()`: while `agentMayStillBeRunning` is not empty, the environment must not be treated as gone. Two more places follow the same rule for a run that ended without proof (`terminal` with the status `unknown`):
+
+- `closeExactCliBridgeSession` still closes the session of such a run and then fails with the new `CliBridgeSessionCloseUnprovenError`, whose `controlRef` names the run. It returned as if the agent had stopped. Repeating the call answers the same.
+- Reading such a run again, as `session.events()` does after a restart, fails at the end of its stream. It could report a completed turn.
