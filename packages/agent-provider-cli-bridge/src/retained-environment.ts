@@ -370,21 +370,27 @@ export function createCliBridgeEnvironment(
         // A replay reader can bind a control reference without owning the runner.
         // Only a fresh native session and its exact terminal run permit this close.
         if (args.cancelRunsOnDestroy && options.closeNativeSessionsOnDestroy === true) {
+          // One session that cannot be closed keeps no other one open. The caller can destroy again:
+          // a session that is closed by then answers without a second close.
+          const failures: unknown[] = [];
           for (const [id, pending] of nativeSessions) {
-            const session = await pending;
-            if (!session.created) continue;
-            const control = sessions.get(id)?.current.controlRef;
-            if (!control) continue;
+            let control: AgentExactRunControlRef | undefined;
             try {
-              await closeExactCliBridgeSession(options, control, destroyOptions?.signal);
+              if (!(await pending).created) continue;
+              control = sessions.get(id)?.current.controlRef;
+              if (control) await closeExactCliBridgeSession(options, control, destroyOptions?.signal);
             } catch (error) {
               // Closing frees the session's slot and can stop what is left of an unproven run. When it
               // fails there, the answer below already names that run.
               destroyOptions?.signal?.throwIfAborted();
-              if (unproven.some((run) => run.runId === control.runId)) continue;
-              if (!(error instanceof CliBridgeSessionCloseUnprovenError)) throw error;
-              unproven.push(error.controlRef);
+              if (control && unproven.some((run) => run.runId === control?.runId)) continue;
+              if (error instanceof CliBridgeSessionCloseUnprovenError) unproven.push(error.controlRef);
+              else failures.push(error);
             }
+          }
+          if (failures.length === 1) throw failures[0];
+          if (failures.length > 1) {
+            throw new AggregateError(failures, "cli-bridge environment session close failed");
           }
         }
         cleanupConfirmed = true;
