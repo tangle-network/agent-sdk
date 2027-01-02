@@ -43,7 +43,19 @@ export function toOtlpSpans(session: HarnessSession, options: OtlpProjectionOpti
     }),
   ]
   const messageByCall = new Map<string, HarnessSession['messages'][number]>()
-  for (const message of session.messages) if (message.modelCallId) messageByCall.set(message.modelCallId, message)
+  const requested = new Map<string, Set<string>>()
+  for (const message of session.messages) {
+    const id = message.modelCallId
+    if (!id) continue
+    messageByCall.set(id, message)
+    if (message.role !== 'assistant') continue
+    for (const part of message.parts) {
+      if (part.type !== 'tool-call' || !part.toolCallId) continue
+      const ids = requested.get(id) ?? new Set<string>()
+      ids.add(part.toolCallId)
+      requested.set(id, ids)
+    }
+  }
   const llmIdByMessage = new Map<string, string>()
   for (const call of session.modelCalls) {
     const id = spanId(`llm:${call.id}`)
@@ -69,6 +81,8 @@ export function toOtlpSpans(session: HarnessSession, options: OtlpProjectionOpti
         ...(call.usage?.reasoning != null ? { 'gen_ai.usage.reasoning_tokens': call.usage.reasoning } : {}),
         ...(call.reasoningEffort ? { 'gen_ai.request.reasoning_effort': call.reasoningEffort } : {}),
         ...(call.stopReason ? { 'gen_ai.response.finish_reasons': [call.stopReason] } : {}),
+        // The response still names the batch when an execution span is missing downstream.
+        ...(requested.has(call.id) ? { 'tangle.harness_session.requested_tool_calls': requested.get(call.id)!.size } : {}),
         ...(call.error?.httpStatus != null ? { 'http.response.status_code': call.error.httpStatus } : {}),
         'tangle.harness_session.model_source': session.modelSource,
         ...(chars > 0 && text ? { 'output.value': cap(text, chars) } : {}),
