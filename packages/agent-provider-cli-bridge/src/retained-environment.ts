@@ -113,9 +113,18 @@ function assertCliBridgeTurnAllowed(allowed: boolean, surface: string): void {
   );
 }
 
+/** An environment of this provider. */
+export interface CliBridgeEnvironment extends AgentEnvironment {
+  /**
+   * Releases the environment. Read the answer: while `agentMayStillBeRunning` names a run, its agent
+   * may still be working, and the environment must not be treated as gone.
+   */
+  destroy(options?: { signal?: AbortSignal }): Promise<void | AgentEnvironmentDestroyResult>;
+}
+
 export function createCliBridgeEnvironment(
   args: CreateCliBridgeEnvironmentArgs,
-): AgentEnvironment {
+): CliBridgeEnvironment {
   const { options, providerName, environmentInput, environmentId } = args;
   const transport = createCliBridgeTransport(options);
   const runs = new Map<string, CliBridgeRun>();
@@ -400,7 +409,7 @@ export function createCliBridgeEnvironment(
         throw error;
       }
     },
-  } satisfies AgentEnvironment;
+  } satisfies CliBridgeEnvironment;
 }
 
 interface CreateCliBridgeSessionArgs {

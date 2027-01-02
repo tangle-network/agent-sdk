@@ -16,6 +16,8 @@
   - Reading such a run again, as `session.events()` does after a restart, fails at the end of its stream. It could report a completed turn, or a safely cancelled one. Resuming `environment.stream()` with `lastEventId` after the run was reported as cancelled now asks how it ended. A proven cancel ends the stream cleanly. An unknown end fails the same way, and the close still names the run. Both readers also fail when the Bridge still calls the run active after 30 seconds. That is not an end: read again from the same event.
   
   An environment rebuilt by another process cancels nothing and names no run when closed; ask `session.status()`.
+  
+  The types say it too: `create` and `get` of `CliBridgeProvider` return the new `CliBridgeEnvironment`, whose `destroy()` is always there and returns the answer. Code that hands the call on as `Promise<void>`, or implements `CliBridgeProvider` itself, no longer compiles until it does.
 
 ### Patch Changes
 
