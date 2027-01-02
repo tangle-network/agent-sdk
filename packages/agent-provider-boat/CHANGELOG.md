@@ -1,5 +1,22 @@
 # @tangle-network/agent-provider-boat
 
+## 0.2.0
+
+### Minor Changes
+
+- Move to the new breaking release of a dependency. This release is outside consumers' caret ranges, so they stay on the previous line until they move.
+  
+  - `@tangle-network/agent-provider-boat` exposes the breaking release of `@tangle-network/agent-provider-cli-bridge`.
+  - `@tangle-network/agent-provider-computesdk` exposes the breaking release of `@tangle-network/agent-provider-cli-bridge`.
+  - `@tangle-network/agent-provider-daytona` exposes the breaking release of `@tangle-network/agent-provider-cli-bridge`.
+  - `@tangle-network/agent-provider-e2b` exposes the breaking release of `@tangle-network/agent-provider-cli-bridge`.
+
+### Patch Changes
+
+- Updated dependencies [a45d008]
+  - @tangle-network/agent-interface@5.10.72
+  - @tangle-network/agent-provider-cli-bridge@3.0.0
+
 ## 0.1.2
 
 ### Patch Changes
