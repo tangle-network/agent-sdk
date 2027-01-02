@@ -4,9 +4,9 @@ import {
   AgentEnvironmentGetOptionsSchema,
 } from "@tangle-network/agent-interface/environment-provider";
 import type {
-  AgentEnvironment,
   AgentEnvironmentCapabilities,
   AgentEnvironmentCreateIdempotencyRecord,
+  AgentEnvironmentGetOptions,
   AgentEnvironmentProvider,
   CreateAgentEnvironmentInput,
 } from "@tangle-network/agent-interface/environment-provider";
@@ -25,6 +25,7 @@ import {
 } from "@tangle-network/agent-interface";
 import {
   createCliBridgeEnvironment,
+  type CliBridgeEnvironment,
 } from "./retained-environment.js";
 import {
   lookupExactCliBridgeRun,
@@ -64,6 +65,7 @@ import { resolveBridgeModel } from "./wire.js";
 
 export type { CliBridgeProviderOptions } from "./provider-options.js";
 export type { CliBridgeExecution } from "./provider-options.js";
+export type { CliBridgeEnvironment } from "./retained-environment.js";
 export { MAX_CLI_BRIDGE_TIMEOUT_MS } from "./provider-options.js";
 export type { CliBridgeRunLookupInput } from "./retained-control.js";
 export { cliBridgeControls, type CliBridgeControls } from "./controls.js";
@@ -79,6 +81,8 @@ export {
 } from "./runner-listings.js";
 
 export interface CliBridgeProvider extends AgentEnvironmentProvider {
+  create(input: CreateAgentEnvironmentInput): Promise<CliBridgeEnvironment>;
+  get(id: string, options?: AgentEnvironmentGetOptions): Promise<CliBridgeEnvironment | null>;
   /** Recover the server-issued digest for one pre-dispatch retained admission. */
   lookupRun(input: CliBridgeRunLookupInput): Promise<AgentExactRunControlRef | null>;
   /**
@@ -103,7 +107,7 @@ export function createCliBridgeProvider(
   const name = options.name ?? "cli-bridge";
   const createRecords = new Map<
     string,
-    AgentEnvironmentCreateIdempotencyRecord<AgentEnvironment>
+    AgentEnvironmentCreateIdempotencyRecord<CliBridgeEnvironment>
   >();
   // What each environment this provider created was created from. `get` rebuilds that
   // environment from it, so a later attempt in this process can prove ownership through the
@@ -182,7 +186,7 @@ export function createCliBridgeProvider(
   };
   const createEnvironment = async (
     input: CreateAgentEnvironmentInput,
-  ): Promise<AgentEnvironment> => {
+  ): Promise<CliBridgeEnvironment> => {
     if (input.workspace?.snapshot !== undefined) {
       throw new Error("CLI Bridge provider does not support portable workspace snapshots");
     }
