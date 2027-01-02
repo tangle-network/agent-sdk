@@ -32,6 +32,7 @@ import {
   cancelCliBridgeRun,
   cancelExactCliBridgeRun,
   CliBridgeCancellationUnprovenError,
+  CliBridgeSessionCloseUnprovenError,
   closeExactCliBridgeSession,
   getCliBridgeRun,
 } from "./retained-control.js";
@@ -365,12 +366,16 @@ export function createCliBridgeEnvironment(
             if (!session.created) continue;
             const control = sessions.get(id)?.current.controlRef;
             if (!control) continue;
-            const closing = closeExactCliBridgeSession(options, control, destroyOptions?.signal);
-            // Closing frees the session's slot and can stop what is left of an unproven run. When it
-            // fails there, the answer below already names that run.
-            if (unproven.some((run) => run.runId === control.runId)) {
-              await closing.catch(() => destroyOptions?.signal?.throwIfAborted());
-            } else await closing;
+            try {
+              await closeExactCliBridgeSession(options, control, destroyOptions?.signal);
+            } catch (error) {
+              // Closing frees the session's slot and can stop what is left of an unproven run. When it
+              // fails there, the answer below already names that run.
+              destroyOptions?.signal?.throwIfAborted();
+              if (unproven.some((run) => run.runId === control.runId)) continue;
+              if (!(error instanceof CliBridgeSessionCloseUnprovenError)) throw error;
+              unproven.push(error.controlRef);
+            }
           }
         }
         cleanupConfirmed = true;

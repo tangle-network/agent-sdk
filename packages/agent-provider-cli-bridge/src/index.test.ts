@@ -1706,10 +1706,15 @@ describe("createCliBridgeProvider", () => {
 
   it("does not let a stale completed result flip a replayed cancellation", async () => {
     let resultRequests = 0;
+    let statusReads = 0;
     const provider = createCliBridgeProvider({
       baseUrl: "http://bridge.local",
       defaultModel: "opencode",
       fetch: async (_url, init) => {
+        if (init?.method === "GET") {
+          statusReads += 1;
+          return runResponse("replay-cancel", "cancelled", true);
+        }
         const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
         if (body.stream === false) {
           resultRequests += 1;
@@ -1751,6 +1756,8 @@ describe("createCliBridgeProvider", () => {
     // A cancelled terminal is authoritative, so the withheld result is never
     // requested and a stale completion cannot add or replace a terminal event.
     expect(resultRequests).toBe(0);
+    // A resumed stream asks how the cancelled run ended.
+    expect(statusReads).toBe(1);
     expect(events.map((event) => event.type)).toEqual(["status"]);
     expect(events[0]).toMatchObject({
       type: "status",

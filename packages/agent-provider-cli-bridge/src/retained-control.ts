@@ -38,7 +38,23 @@ export class CliBridgeCancellationUnprovenError extends Error {
   }
 }
 
-/** Release one terminal native session using the exact retained run it last owned. */
+/**
+ * The session is closed, but the Bridge does not know how its last run ended, so that run's agent may
+ * still be working. Closing it again does not change that.
+ */
+export class CliBridgeSessionCloseUnprovenError extends Error {
+  override readonly name = "CliBridgeSessionCloseUnprovenError";
+  constructor(readonly controlRef: AgentExactRunControlRef) {
+    super(
+      `cli-bridge closed session "${controlRef.sessionId}" without proof that its run "${controlRef.runId}" stopped: its agent may still be running`,
+    );
+  }
+}
+
+/**
+ * Release one terminal native session using the exact retained run it last owned. It closes the
+ * session of a run whose end is unknown too, and then fails with `CliBridgeSessionCloseUnprovenError`.
+ */
 export async function closeExactCliBridgeSession(
   options: CliBridgeProviderOptions,
   controlRef: AgentExactRunControlRef,
@@ -75,7 +91,10 @@ export async function closeExactCliBridgeSession(
     if (current?.id !== exact.sessionId || current.run_id !== exact.runId) {
       throw new Error("cli-bridge session close targets another retained run");
     }
-    if (current.status === "closed") return;
+    if (current.status === "closed") {
+      if (run.status === "unknown") throw new CliBridgeSessionCloseUnprovenError(exact);
+      return;
+    }
     if (current.status === "running") {
       throw new Error("cli-bridge cannot close an active retained session");
     }
@@ -106,6 +125,7 @@ export async function closeExactCliBridgeSession(
     ) {
       throw new Error("cli-bridge session close did not confirm the exact closed session");
     }
+    if (run.status === "unknown") throw new CliBridgeSessionCloseUnprovenError(exact);
   } finally {
     await transport.close();
   }
