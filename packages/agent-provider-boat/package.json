@@ -1,6 +1,6 @@
 {
   "name": "@tangle-network/agent-provider-boat",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "description": "AgentEnvironmentProvider for Boat sandboxes (boat.dev) running CLI Bridge from the stock image or a prepared snapshot",
   "type": "module",
   "license": "MIT",
@@ -49,8 +49,8 @@
   "dependencies": {
     "@boatdev/sdk": "^1.17.0",
     "@tangle-network/agent-core": "^1.0.9",
-    "@tangle-network/agent-interface": "^5.10.53",
-    "@tangle-network/agent-provider-cli-bridge": "^2.0.45"
+    "@tangle-network/agent-interface": "^5.10.72",
+    "@tangle-network/agent-provider-cli-bridge": "^3.0.0"
   },
   "devDependencies": {
     "@tangle-network/agent-provider-testkit": "workspace:*",
