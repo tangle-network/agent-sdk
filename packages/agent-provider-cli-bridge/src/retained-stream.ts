@@ -417,7 +417,12 @@ async function* finishCliBridgeStream(
   if (!sawProtocolEnd) {
     throw new Error("cli-bridge stream ended without the [DONE] protocol marker");
   }
-  if (cancelledTerminalSeen) return;
+  if (cancelledTerminalSeen) {
+    // "cancelled" says what was asked, not that the agent stopped. A live turn's environment remembers
+    // that by the event; a later reader has only the run's status.
+    if (reconnect || lastEventId !== undefined) await terminalRunSnapshot(runId, readAuthoritativeRun);
+    return;
+  }
   if (!completed && lastEventId === undefined) {
     let snapshot: CliBridgeRunSnapshot;
     try {
@@ -455,8 +460,8 @@ async function* finishCliBridgeStream(
           onResponse,
         );
       } catch (error) {
-        if (error instanceof CliBridgeRunCancelledError) return;
-        throw error;
+        if (!(error instanceof CliBridgeRunCancelledError)) throw error;
+        await terminalRunSnapshot(runId, readAuthoritativeRun);
       }
     } else if (requestBody === undefined) {
       await terminalRunSnapshot(runId, readAuthoritativeRun);

@@ -33,6 +33,10 @@ const run: AgentExactRunControlRef = {
   requestDigest: digest("run-1"),
 };
 
+const cancelledFrame = `id: 1\ndata: ${JSON.stringify({
+  error: { type: "run_cancelled", message: "cancelled" },
+})}\n\n`;
+
 const runAnswer = (control: AgentExactRunControlRef, status: string): Response =>
   Response.json({ ...control, id: control.runId, status, terminal: true });
 
@@ -83,7 +87,8 @@ describe("a run that ended without proof", () => {
       })}\n\ndata: [DONE]\n\n`,
       undefined,
     ],
-  ])("is never read again as a completed turn: %s", async (_name, frames, since) => {
+    ["the answer stops after the word that it was cancelled", `${cancelledFrame}data: [DONE]\n\n`, undefined],
+  ])("is never read again as a turn that ended safely: %s", async (_name, frames, since) => {
     const read = async (status: string) => {
       const environment = await createCliBridgeProvider({
         baseUrl,
@@ -112,6 +117,73 @@ describe("a run that ended without proof", () => {
       message: 'cli-bridge run "run-1" ended without proof: its agent may still be running',
     });
   });
+
+  it.each(["1:0", "1"])(
+    "is named by the close when its stream is resumed after the word that it was cancelled, from %s",
+    async (lastEventId) => {
+      const resume = async (status: string) => {
+        let control: AgentExactRunControlRef | undefined;
+        const environment = await createCliBridgeProvider({
+          baseUrl,
+          defaultModel: "opencode/model",
+          fetch: async (url, init) => {
+            const { pathname } = new URL(String(url));
+            const body = init?.body === undefined
+              ? undefined
+              : JSON.parse(String(init.body)) as Record<string, unknown>;
+            if (pathname.endsWith("/cancel")) {
+              return Response.json({
+                operationId: body!.operationId,
+                requestDigest: body!.requestDigest,
+                run: body!.run,
+                status: "accepted",
+                effect: "not_live",
+              });
+            }
+            if (!pathname.endsWith("/chat/completions")) return runAnswer(control!, status);
+            control ??= {
+              runId: String(body!.run_id),
+              provider: String(body!.provider),
+              environmentId: String(body!.environment_id),
+              sessionId: String(body!.session_id),
+              executionId: String(body!.execution_id),
+              requestDigest: run.requestDigest,
+            };
+            const headers = runHeaders(control);
+            if (body!.stream === false) {
+              return Response.json(
+                { error: { type: "run_cancelled", message: "cancelled" } },
+                { status: 409, headers: { ...headers, "content-type": "application/json" } },
+              );
+            }
+            const since = new Headers(init?.headers as HeadersInit).get("last-event-id");
+            return new Response(`${since === "1" ? "" : cancelledFrame}data: [DONE]\n\n`, { headers });
+          },
+        }).create({ idempotencyKey: "environment-1", profile: { name: "worker" } });
+        const read = async (since?: string) => {
+          const ids: (string | undefined)[] = [];
+          for await (const event of environment.stream({
+            prompt: "work",
+            sessionId: run.sessionId,
+            turnId: "turn-1",
+            executionId: "run-1",
+            ...(since === undefined ? {} : { lastEventId: since }),
+          })) ids.push(event.id);
+          return ids;
+        };
+        expect(await read()).toEqual(["1:0"]);
+        const failure = await read(lastEventId).then(() => undefined, (error: unknown) => error);
+        return { control, failure, answer: await environment.destroy!() };
+      };
+
+      expect(await resume("cancelled")).toMatchObject({ failure: undefined, answer: undefined });
+      const unproven = await resume("unknown");
+      expect(unproven.answer).toEqual({ agentMayStillBeRunning: [unproven.control] });
+      expect(unproven.failure).toMatchObject({
+        message: expect.stringContaining("ended without proof: its agent may still be running"),
+      });
+    },
+  );
 
   it("is named by the close of its environment, also when only the session's close finds out", async () => {
     let control: AgentExactRunControlRef | undefined;
