@@ -356,16 +356,15 @@ export function createCliBridgeEnvironment(
               return snapshot;
             }),
           );
-          const failures = cancellations.flatMap((result) => {
-            if (result.status === "fulfilled") return [];
-            if (!(result.reason instanceof CliBridgeCancellationUnprovenError)) return [result.reason];
-            unproven.push(result.reason.controlRef);
-            return [];
-          });
-          if (failures.length === 1) throw failures[0];
-          if (failures.length > 1) {
+          const failures: unknown[] = cancellations.flatMap((result) =>
+            result.status === "rejected" ? [result.reason] : [],
+          );
+          // A failed close has no return value. Keep every unproven run in the rejection too.
+          if (!failures.every((error) => error instanceof CliBridgeCancellationUnprovenError)) {
+            if (failures.length === 1) throw failures[0];
             throw new AggregateError(failures, "cli-bridge environment cancellation failed");
           }
+          for (const error of failures) unproven.push(error.controlRef);
         }
         // A replay reader can bind a control reference without owning the runner.
         // Only a fresh native session and its exact terminal run permit this close.

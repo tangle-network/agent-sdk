@@ -12,7 +12,7 @@ import {
   type NativeContextContinuationTurn,
 } from "@tangle-network/agent-interface";
 import { describe, expect, it } from "vitest";
-import { createCliBridgeProvider } from "@tangle-network/agent-provider-cli-bridge";
+import { CliBridgeCancellationUnprovenError, createCliBridgeProvider } from "@tangle-network/agent-provider-cli-bridge";
 
 const BRIDGE_ROOT = process.env.CLI_BRIDGE_INTEGRATION_ROOT?.trim();
 const describeActualBridge = BRIDGE_ROOT ? describe : describe.skip;
@@ -483,6 +483,27 @@ describeActualBridge("actual cli-bridge native interaction contract", () => {
       expect(controlRefA.sessionId).not.toBe(controlRefB.sessionId);
       expect(controlRefA.runId).not.toBe(controlRefB.runId);
       expect(controlRefA.executionId).not.toBe(controlRefB.executionId);
+
+      // A recovery can have a missing run and a conflicting cancellation in the same close.
+      // Record B's exact cancellation first so the Bridge can detect the changed execution ID.
+      await environment.session!(controlRefB.sessionId).cancel();
+      const recovery = await provider.get(environment.id);
+      if (!recovery) throw new Error("could not reopen the concurrent environment");
+      const missing = { ...controlRefA, runId: "sdk-cli-bridge-missing-run", sessionId: "missing-session" };
+      const conflict = { ...controlRefB, executionId: controlRefA.executionId };
+      recovery.session!(missing.sessionId, { controlRef: missing });
+      recovery.session!(conflict.sessionId, { controlRef: conflict });
+      const failure: unknown = await recovery.destroy().catch((error: unknown) => error);
+      if (!(failure instanceof AggregateError)) throw new Error("expected both cancellation errors", { cause: failure });
+      expect(failure.errors).toHaveLength(2);
+      const [uncertain, rejected] = failure.errors;
+      expect(uncertain).toBeInstanceOf(CliBridgeCancellationUnprovenError);
+      expect(uncertain.controlRef).toEqual(missing);
+      expect(rejected.message).toContain(`run "${controlRefB.runId}": conflict`);
+
+      // The same uncertain run on its own still closes with a recovery reference.
+      environment.session!(missing.sessionId, { controlRef: missing });
+      await expect(environment.destroy()).resolves.toEqual({ agentMayStillBeRunning: [missing] });
     } finally {
       await bridge.stop();
     }
