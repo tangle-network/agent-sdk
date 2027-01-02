@@ -1,7 +1,7 @@
 import { stat } from 'node:fs/promises'
-import { join, resolve, sep } from 'node:path'
+import { join } from 'node:path'
 import { listCapture, RETENTION_SESSIONS } from './capture.js'
-import { isNativeStoreDatabase, nativeStoreSessions } from './native-store.js'
+import { refsForFile } from './session-file.js'
 import { listReaders, readerFor } from './registry.js'
 import type { SessionRef } from './schema.js'
 
@@ -16,23 +16,6 @@ async function isDir(path: string): Promise<boolean> {
   } catch {
     return false
   }
-}
-
-function harnessOfFile(path: string): string | null {
-  const absolute = resolve(path).split(sep).join('/')
-  const known = listReaders().find(reader => reader.stores.some(store => absolute.includes('/' + store.root + '/')))
-  return known?.harness ?? (/rollout-[^/]*\.jsonl$/u.test(path) ? 'codex' : null)
-}
-
-async function refsForFile(path: string, harness: string | null, session: string | null): Promise<SessionRef[]> {
-  if (await isNativeStoreDatabase(path)) {
-    return nativeStoreSessions(path, { ...(harness && { harness }), ...(session && { nativeSessionId: session }) })
-  }
-  const h = harness ?? harnessOfFile(path)
-  if (h === null) throw new Error(`cannot tell which harness wrote ${path}; pass --harness`)
-  const reader = readerFor(h)
-  if (!reader.refForFile) throw new Error(`The ${reader.harness} reader requires its native store`)
-  return [reader.refForFile(path)]
 }
 
 export async function readCommand(argv: string[]): Promise<void> {

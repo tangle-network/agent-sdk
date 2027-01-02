@@ -71,3 +71,7 @@ export {
 } from './bounded-family.js'
 export { completeLinePrefix, locateDeclaredSessionFiles, readHeldSessionFile, type DeclaredSessionFile, type DeclaredSessionStore } from './declared-files.js'
 export { liveSessions, type AttentionItem, type LiveOptions, type LiveStore } from './projections/live.js'
+export { continueSession } from './continue.js'
+export { continueTargets, type ContinueHarness, type ContinueSessionOptions, type ContinuePreview,
+  type ContinuedSession, type ContinueCount, type ContinueCounts, type ContinueKind } from './continue-types.js'
+export { continuePairSupport, type ContinueFidelity } from './continue-support.js'

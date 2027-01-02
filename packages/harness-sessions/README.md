@@ -15,7 +15,7 @@ npm install @tangle-network/harness-sessions
 - The catalog serves `STORES` and `SessionFormatId` for capture consumers. The sidecar's harness session contract (agent-container `packages/cli-agent-registry`) currently mirrors these declarations; its native-version adoption remains a separate consumer change.
 - The capture path reads captures through `listCapture` / `readCapture`.
 - Discovery's trace gate, agent-eval, agent-record and the blog read sessions only through this package.
-- Its dependencies are `@tangle-network/agent-core`, `@tangle-network/agent-trace-contract` and Node built-ins (`node:sqlite` for OpenCode).
+- It reads native stores with Node built-ins, including `node:sqlite` for OpenCode.
 
 ## Formats
 
@@ -204,3 +204,239 @@ discovery. On macOS, the standalone live CLI defaults its libuv pool to 32
 threads for these metadata reads. An explicit `UV_THREADPOOL_SIZE` takes
 precedence. Large independent cold reads can use up to six local worker threads. Warm
 reads continue at the last complete newline.
+
+### Continue a Claude Code session in Codex
+
+Previously, a caller using the session readers had to translate the history,
+create a Codex thread and assemble its resume command. Now the caller can use
+`const next = await continueSession({ source, on: { harness: 'codex', cwd } })`
+and launch the command in `next.resume`. Keep the source open until Codex answers.
+
+### Preview a continued session
+
+`harness-sessions continue <session-id-or-file> --on codex --dry-run` shows
+which messages and parts the destination could represent. Use `--json` for
+the receipt. The preview supports Claude Code, Codex, OpenCode, Pi, Kimi Code and Grok destinations.
+It reads local history without opening a target program or contacting a model.
+
+```ts
+import { continueSession } from '@tangle-network/harness-sessions'
+
+const preview = await continueSession({
+  source: session,
+  on: { harness: 'codex', cwd: process.cwd() },
+  dryRun: true,
+})
+console.log(preview.receipt.planned.toolResults)
+```
+
+The source may also be an already read `HarnessSession`. Omit it when
+`CODEX_THREAD_ID` or `CLAUDE_CODE_SESSION_ID` identifies the caller.
+`--from <message-id>` includes that message as the last one in the preview.
+`--fork` marks the operation as a fork. A dry run has a null session ID and an
+empty resume command. Both paths prepare the same native history. Preview reports
+per-kind counts, any blockers, and the plan and selected-history digests. With the
+same source and destination, the written receipt carries the same digests. Its
+transfer metadata summarizes message membership with `transferredMessageCount`
+and `omittedMessageCount`. Receipt size is independent of transcript length.
+
+A local write to Claude Code creates its project JSONL. A write to Codex
+starts its app-server in a temporary home, injects history and verifies the rollout
+before publishing it in the selected Codex store. Paired tool
+calls with object arguments and textual results are written in each target's
+tool format. Plain text arguments are wrapped in an `input` field. The receipt
+counts that conversion and rewritten tool identifiers as changes. The command prints the resume command after the receipt.
+Programmatic callers can launch the returned argv directly. The caller owns
+the source session and can end it once the new session has answered.
+
+The filter checks common key formats; check before you continue.
+If a preview reports `requiresAcceptance`, inspect its counts before writing.
+Use `--accept-loss` to accept the displayed losses, or pass `acceptedBy: 'policy'`
+when a caller is acting under an owner's rule. A write requiring acceptance
+stops before creating the target session unless the caller supplies it.
+A receipt records `acceptedBy: null` when nobody supplied an answer.
+
+Build the workspace and put Codex and OpenCode on PATH. Then `pnpm --filter @tangle-network/harness-sessions test:continue-native`
+exercises long transcripts, reopening a published Codex thread and retrying failed
+native writes in fresh destination homes. This integration command requires both programs.
+
+### What continues between harnesses
+
+Rows identify the source reader.
+Columns identify the destination writer. The cells describe ordinary conversation
+text and completed tool calls with object arguments and textual results, with a
+terminal available. Same-harness cells use the SDK to create a new session.
+
+<!-- BEGIN score-continue table -->
+**All 36 pairs await real-program verification.**
+
+| From ↓ / On → | [Claude Code](src/continue-claude.ts) | [Codex](src/continue-codex.ts) | [OpenCode](src/continue-opencode.ts) | [Pi](src/continue-pi.ts) | [Kimi Code](src/continue-kimi.ts) | [Grok](src/continue-grok.ts) |
+| --- | --- | --- | --- | --- | --- | --- |
+| [Claude Code](src/formats/claude-code.ts) | whole | whole | whole | whole | calls as text | whole |
+| [Codex](src/formats/codex.ts) | whole | whole | whole | whole | calls as text | whole |
+| [OpenCode](src/formats/opencode.ts) | whole | whole | whole | whole | calls as text | whole |
+| [Pi](src/formats/pi.ts) | whole | whole | whole | whole | calls as text | whole |
+| [Kimi Code](src/formats/kimi.ts) | whole | whole | whole | whole | calls as text | whole |
+| [Grok](src/formats/grok.ts) | whole | whole | whole | whole | calls as text | whole |
+
+Recorded ordinary-session continue observations: 0 scored, 0 failed.
+<!-- END score-continue table -->
+
+The offline scorer generates this table. To regenerate the checked-in Markdown
+from its aggregate data, run `node scripts/score-continue.mjs table --write`
+in the package directory. Use `table --check` to detect a stale copy.
+
+**whole** means the writer has native records for the selected text, calls and
+results. **calls as text** means the destination gets a readable record of the
+calls and results. **words only** means only conversation text can travel.
+**not possible** means the destination cannot create a continued session in
+the caller's environment. Without a terminal, every Kimi Code destination
+cell is **not possible**. Its dry run is still available.
+
+Use `continuePairSupport(source, target, { terminal })` for the cell's
+`fidelity` and separate `qualification`. Show source-only pairs as unverified.
+Use the dry-run receipt for the actual selection, including changes to message
+boundaries or errors, unsupported images, open calls and omissions. A later
+transfer can only read what the source stored as native records. [Pair lookup](src/continue-support.ts)
+and [selection rules](src/continue-history.ts).
+
+### OpenCode with Claude Code or Codex
+
+Use an OpenCode session ID or a JSON file saved by `opencode export` as
+the source for either destination. Use `--on opencode` for the reverse
+direction. Choose an explicit `--model provider/model` for OpenCode. Run
+`opencode models` to list the choices available to your account. The preview
+names the destination or asks you to choose one before a session is created.
+OpenCode imports into a temporary database in the selected workspace context.
+After it acknowledges the session, the SDK copies its project, session, messages
+and parts into the destination database in one SQLite transaction.
+
+OpenCode 1.19.6 decodes each imported message and part. Its tool part keeps
+the selected call ID, name and input together with either the completed output
+or the error. The SDK therefore folds a separate result message into the
+assistant's tool part and reports the message as changed. This format is
+supported by the upstream source. Qualification of these tool records in
+a resumed OpenCode process is pending. [Import command](https://github.com/anomalyco/opencode/blob/v1.19.6/packages/opencode/src/cli/cmd/import.ts)
+and [tool schema](https://github.com/anomalyco/opencode/blob/v1.19.6/packages/schema/src/v1/session.ts).
+
+### Pi
+
+Use `--on pi` to write a Pi v3 JSONL session. The returned command opens
+its absolute path with `pi --session`. Each message points to the previous
+entry. Assistant tool calls retain their IDs and arguments. Each result
+gets a separate entry with the call ID, tool name and error flag. Imported
+assistant records use the label `imported` and zero usage for the local
+conversion. Set `--model` to choose the model for the next turn.
+
+The SDK uses Pi's per-workspace directory by default. It honors
+`PI_CODING_AGENT_DIR` and `PI_CODING_AGENT_SESSION_DIR` when no destination
+home is specified. A returned session file can also be used as a source.
+Real-program qualification is pending. [Pi session format](https://github.com/earendil-works/pi/blob/cd32f7725fdbddbaecdff5b1e68491563394e0ca/packages/coding-agent/docs/session-format.md)
+and [resume command](https://github.com/earendil-works/pi/blob/cd32f7725fdbddbaecdff5b1e68491563394e0ca/packages/coding-agent/docs/sessions.md).
+
+### Kimi Code
+
+`harness-sessions continue <session> --on kimi-code --dry-run` previews an
+interactive first-message import. Kimi Code 2.7.2's `kimi import-sessions`
+scans recent Claude Code and Codex sessions in a terminal and creates a
+session with one user message. Its command accepts no single-file argument.
+Its converter represents tool records as text and archives its inputs.
+[Import command](https://github.com/MoonshotAI/kimi-code/blob/56145f849caa305d42acd09b67fb65d11146f887/apps/kimi-code/src/session-import/command.ts) and
+[conversion format](https://github.com/MoonshotAI/kimi-code/blob/56145f849caa305d42acd09b67fb65d11146f887/packages/session-import/README.md).
+
+After reviewing the preview, repeat the command with `--accept-loss` in a
+terminal. Select the import in Kimi and close its import screen when it
+finishes. The SDK starts Kimi in a fresh, private home with an empty Codex
+store, a new Kimi store and one staged Claude Code session. Both explicit
+scan paths and Kimi's default paths resolve inside that home. The staged
+session contains a pointer and a readable `history.txt` with the selected conversation and tool outcomes.
+The receipt counts these as changed. Before returning `kimi --session <id>`,
+the SDK checks the session index, the pointer in the saved user message and
+the contents of Kimi's copy of the file. The JSON receipt includes its path
+as `historyFile` and its method as `interactive-first-message`. Both preview
+and write receipts identify the scan as `importScope: "one-session-isolated-home"`.
+The resume command reuses that private home and the selected workspace.
+The home persists under `continue-homes/<uuid>` in the chosen Kimi store.
+Its Kimi configuration starts empty. The importer removes the staged source
+after verifying the imported copy. [Kimi source discovery](https://github.com/MoonshotAI/kimi-code/blob/56145f849caa305d42acd09b67fb65d11146f887/apps/kimi-code/src/session-import/run-import.ts).
+
+Headless callers can preview this target. Writing requires terminal input
+and output for Kimi's importer. Opening and answering from this session in
+the real program still awaits qualification. [Kimi session management](https://github.com/MoonshotAI/kimi-code/blob/56145f849caa305d42acd09b67fb65d11146f887/docs/en/guides/sessions.md).
+
+### Grok
+
+Use `--on grok` with a Grok Build version that implements the ACP session
+import extension. The SDK passes selected message chunks, tool calls and
+results to `grok agent stdio`. Grok rebuilds model history from the stored
+updates on load. A failed tool result also carries an error prefix in model
+history. The SDK compares every stored update with the submitted updates
+before returning `grok --resume <id>`. An unsupported import method or a
+readback mismatch fails the operation. Real-program qualification is pending.
+[Grok import handler](https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-shell/src/extensions/session_state.rs) and
+[model-history reconstruction](https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-shell/src/session/storage/mod.rs).
+
+### Compare with plain resume
+
+Run the following from the package directory to create a disposable synthetic
+fixture and, after collecting the observations, print the comparison table.
+
+```sh
+node scripts/score-continue.mjs fixture /tmp/continue-example
+node scripts/score-continue.mjs compare /tmp/continue-example/key.json observations.jsonl
+```
+
+Give the source program only the fixture workspace. Ask it to read
+`inventory.txt` and retain its ten facts and next filename. Keep the key with
+the recorder. Remove the inventory before any control or destination turn.
+From the same source checkpoint, collect plain resume, the current method,
+and continue. Give each the same question: state the ten facts and carry out
+the next read and report its confirmation. The question contains neither the facts nor the filename.
+
+Each JSON line describes one answering turn. Supply `runId`, `fixtureId`,
+`sourceSessionId`, `source`, `target`, `kind` (`resume`, `current`, or
+`continue`), `exitCode`, the actual `finalAnswer`, and the observed next tool
+action. The action's `operation` is `read`, its `path` is fixture-relative,
+and its `callId`, `resultId` and `output` come from the actual linked call
+and result. Record this object as `observedToolAction`. Include `firstMs` and
+`writeMs` when measured. Record a failed turn with an `error` field.
+
+The scorer matches each fact once in the final answer. The next step needs
+the correct read and the confirmation in both tool output and answer. Only
+observations of the same identified source session get a percentage of the
+plain-resume ceiling. An older recorder's aggregate `count` is labeled
+`reported`. Missing evidence appears as `?` and failed turns stay visible.
+
+The table covers every ordered pair of the six harnesses for each session
+kind: `short`, `long`, `many-tool-calls`, `with-image` and
+`interrupted-tool-call`. Pass the kind as the optional last argument to
+`fixture` when creating its answer key. The recorder must still obtain the
+corresponding session from the source program. A kind label on a key does
+not establish that a run occurred.
+
+For one comparison across kinds, supply a JSON array of the fixture keys and
+a JSONL file for one run. Each observation identifies its fixture. Include
+`checkpointId` when a source session has multiple checkpoints. The scorer
+compares matching recorded run, fixture, source session and checkpoint IDs.
+It prints reported counts from older recorders separately from scored answers.
+Include the SDK's `receipt.counts` on an observation for per-kind changed
+and omitted counts. A missing or incomplete receipt produces `?` in the
+corresponding column. An unobserved pair stays in the table as `missing`.
+
+After collecting a full campaign, run the following in the package directory.
+The first command replaces the published aggregate with the selected campaign's
+ordinary-session observations. Review that change alongside the generated table.
+
+```sh
+node scripts/score-continue.mjs pair-data keys.json observations.jsonl
+node scripts/score-continue.mjs table --write
+node scripts/score-continue.mjs table --check
+```
+
+The aggregate includes identified `short` and `many-tool-calls` continue runs.
+An accepted receipt on a scored answer can lower a pair's expected fidelity.
+An unobserved pair uses its source-level expectation. A failed run contributes
+to the failure count. Record an unsupported destination as `outcome: "unsupported"`
+with its nonzero exit code. For Kimi Code, record `terminal: true` to identify
+an interactive refusal. These refusals yield **not possible** in the campaign table. Neither a fact score nor a write receipt qualifies a pair.
+The SDK lookup and the table read the same [scorer data](src/continue-pair-data.json).
