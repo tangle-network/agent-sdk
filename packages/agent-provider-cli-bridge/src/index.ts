@@ -72,6 +72,8 @@ export { cliBridgeControls, type CliBridgeControls } from "./controls.js";
 export { safeEndpointFromBaseUrl } from "./observation.js";
 export {
   CliBridgeCancellationUnprovenError,
+  CliBridgeEnvironmentCloseError,
+  CliBridgeRunEndUnprovenError,
   CliBridgeSessionCloseUnprovenError,
   closeExactCliBridgeSession,
 } from "./retained-control.js";

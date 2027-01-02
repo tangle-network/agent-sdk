@@ -12,7 +12,7 @@ import {
   type NativeContextContinuationTurn,
 } from "@tangle-network/agent-interface";
 import { describe, expect, it } from "vitest";
-import { CliBridgeCancellationUnprovenError, createCliBridgeProvider } from "@tangle-network/agent-provider-cli-bridge";
+import { CliBridgeEnvironmentCloseError, createCliBridgeProvider } from "@tangle-network/agent-provider-cli-bridge";
 
 const BRIDGE_ROOT = process.env.CLI_BRIDGE_INTEGRATION_ROOT?.trim();
 const describeActualBridge = BRIDGE_ROOT ? describe : describe.skip;
@@ -494,12 +494,12 @@ describeActualBridge("actual cli-bridge native interaction contract", () => {
       recovery.session!(missing.sessionId, { controlRef: missing });
       recovery.session!(conflict.sessionId, { controlRef: conflict });
       const failure: unknown = await recovery.destroy().catch((error: unknown) => error);
-      if (!(failure instanceof AggregateError)) throw new Error("expected both cancellation errors", { cause: failure });
-      expect(failure.errors).toHaveLength(2);
-      const [uncertain, rejected] = failure.errors;
-      expect(uncertain).toBeInstanceOf(CliBridgeCancellationUnprovenError);
-      expect(uncertain.controlRef).toEqual(missing);
-      expect(rejected.message).toContain(`run "${controlRefB.runId}": conflict`);
+      if (!(failure instanceof CliBridgeEnvironmentCloseError)) {
+        throw new Error("expected an unconfirmed run alongside the cancellation failure", { cause: failure });
+      }
+      expect(failure.agentMayStillBeRunning).toEqual([missing]);
+      expect(failure.errors).toHaveLength(1);
+      expect(failure.errors[0].message).toContain(`run "${controlRefB.runId}": conflict`);
 
       // The same uncertain run on its own still closes with a recovery reference.
       environment.session!(missing.sessionId, { controlRef: missing });

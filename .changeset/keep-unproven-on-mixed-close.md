@@ -2,4 +2,4 @@
 "@tangle-network/agent-provider-cli-bridge": minor
 ---
 
-When one cancellation fails and the Bridge cannot confirm that another agent stopped, `environment.destroy()` now includes both errors in its `AggregateError`. Use the new `CliBridgeCancellationUnprovenError` export to recognize the unconfirmed agent and recover its exact `controlRef`.
+If a cancellation or native session close fails while an agent's stop is unconfirmed, `environment.destroy()` now throws `CliBridgeEnvironmentCloseError`. Read its `agentMayStillBeRunning` for exact run references and its `errors` for the failures. For a single cancellation, the package now exports `CliBridgeCancellationUnprovenError`.

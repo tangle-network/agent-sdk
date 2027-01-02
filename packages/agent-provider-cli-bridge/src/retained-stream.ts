@@ -15,7 +15,7 @@ import {
   isTerminalCanonicalEvent,
   retainedCanonicalEvent,
 } from "./retained-canonical-event.js";
-import { detachCliBridgeReader } from "./retained-control.js";
+import { CliBridgeRunEndUnprovenError, detachCliBridgeReader } from "./retained-control.js";
 import { createRetainedToolParts } from "./retained-tool-parts.js";
 import type { CliBridgeProviderOptions } from "./provider-options.js";
 import type { CliBridgeRunSnapshot } from "./retained-run-state.js";
@@ -428,6 +428,7 @@ async function* finishCliBridgeStream(
     try {
       snapshot = await terminalRunSnapshot(runId, readAuthoritativeRun);
     } catch (error) {
+      if (error instanceof CliBridgeRunEndUnprovenError) throw error;
       throw new Error("cli-bridge stream ended without a terminal result", {
         cause: error,
       });
@@ -482,11 +483,10 @@ async function* finishCliBridgeStream(
         onResponse,
       );
     } catch (error) {
-      if (error instanceof CliBridgeRunCancelledError) {
-        terminalEvent = cancelledEvent(error.detail);
-      } else {
-        throw error;
-      }
+      if (!(error instanceof CliBridgeRunCancelledError)) throw error;
+      // As above: only a later reader asks, a live turn's environment remembers by the event.
+      if (lastEventId !== undefined) await terminalRunSnapshot(runId, readAuthoritativeRun);
+      terminalEvent = cancelledEvent(error.detail);
     }
     if (result !== undefined) {
       const finalModelRequests = result.modelRequests ??
@@ -564,7 +564,8 @@ async function terminalRunSnapshot(
     throw new Error(`cli-bridge run "${runId}" remained active after its stream ended`);
   }
   if (snapshot.status === "unknown") {
-    throw new Error(`cli-bridge run "${runId}" ended without proof: its agent may still be running`);
+    if (!snapshot.controlRef) throw new Error("cli-bridge run status omitted exact run coordinates");
+    throw new CliBridgeRunEndUnprovenError(snapshot.controlRef);
   }
   return snapshot;
 }

@@ -27,6 +27,18 @@ import { assertCliBridgeRunId, runSnapshot, safeJson } from "./wire.js";
 
 const DEFAULT_CANCELLATION_WAIT_MS = 30_000;
 
+/** The environment could not close and some agents may still be running. */
+export class CliBridgeEnvironmentCloseError extends AggregateError {
+  override readonly name = "CliBridgeEnvironmentCloseError";
+  constructor(
+    failures: readonly unknown[],
+    message: string,
+    readonly agentMayStillBeRunning: readonly AgentExactRunControlRef[],
+  ) {
+    super(failures, message);
+  }
+}
+
 /**
  * The Bridge gave no proof that the run's agent stopped: its answer or the run's end is unknown, or
  * it has no record of the run. Asking again does not change that.
@@ -48,6 +60,17 @@ export class CliBridgeSessionCloseUnprovenError extends Error {
     super(
       `cli-bridge closed session "${controlRef.sessionId}" without proof that its run "${controlRef.runId}" stopped: its agent may still be running`,
     );
+  }
+}
+
+/**
+ * The run is over and the Bridge does not know how it ended, so the run's agent may still be working.
+ * Reading its events again does not change that.
+ */
+export class CliBridgeRunEndUnprovenError extends Error {
+  override readonly name = "CliBridgeRunEndUnprovenError";
+  constructor(readonly controlRef: AgentExactRunControlRef) {
+    super(`cli-bridge run "${controlRef.runId}" ended without proof: its agent may still be running`);
   }
 }
 

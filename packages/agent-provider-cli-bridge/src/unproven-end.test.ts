@@ -7,6 +7,7 @@ import type { AgentEnvironmentEvent } from "@tangle-network/agent-interface/envi
 import { describe, expect, it } from "vitest";
 import { cliBridgeEnvironmentId } from "./environment-identity.js";
 import {
+  CliBridgeRunEndUnprovenError,
   CliBridgeSessionCloseUnprovenError,
   closeExactCliBridgeSession,
   createCliBridgeProvider,
@@ -113,91 +114,152 @@ describe("a run that ended without proof", () => {
     expect((await read("done")).failure).toBeUndefined();
     const unproven = await read("unknown");
     expect(unproven.types).not.toContain("result");
+    expect(unproven.failure).toBeInstanceOf(CliBridgeRunEndUnprovenError);
     expect(unproven.failure).toMatchObject({
+      controlRef: run,
       message: 'cli-bridge run "run-1" ended without proof: its agent may still be running',
     });
   });
 
+  const completedFrame = `id: 1\ndata: ${JSON.stringify({
+    choices: [{ delta: { content: "all done" }, finish_reason: "stop" }],
+  })}\n\n`;
+
+  /** One one-shot turn whose full result is "cancelled". It streams `first`, and `frames` when resumed from before it. */
+  const cancelledTurn = async (frames: string, first = frames) => {
+    const bridge: { status: string; control?: AgentExactRunControlRef } = { status: "cancelled" };
+    let streams = 0;
+    const environment = await createCliBridgeProvider({
+      baseUrl,
+      defaultModel: "opencode/model",
+      fetch: async (url, init) => {
+        const { pathname } = new URL(String(url));
+        const body = init?.body === undefined
+          ? undefined
+          : JSON.parse(String(init.body)) as Record<string, unknown>;
+        if (pathname.endsWith("/cancel")) {
+          return Response.json({
+            operationId: body!.operationId,
+            requestDigest: body!.requestDigest,
+            run: body!.run,
+            status: "accepted",
+            effect: "not_live",
+          });
+        }
+        if (!pathname.endsWith("/chat/completions")) {
+          return bridge.status === "running"
+            ? Response.json({ ...bridge.control!, id: bridge.control!.runId, status: "running", terminal: false })
+            : runAnswer(bridge.control!, bridge.status);
+        }
+        bridge.control ??= {
+          runId: String(body!.run_id),
+          provider: String(body!.provider),
+          environmentId: String(body!.environment_id),
+          sessionId: String(body!.session_id),
+          executionId: String(body!.execution_id),
+          requestDigest: run.requestDigest,
+        };
+        const headers = runHeaders(bridge.control);
+        if (body!.stream === false) {
+          return Response.json(
+            { error: { type: "run_cancelled", message: "cancelled" } },
+            { status: 409, headers: { ...headers, "content-type": "application/json" } },
+          );
+        }
+        const since = new Headers(init?.headers as HeadersInit).get("last-event-id");
+        const sent = streams++ === 0 ? first : frames;
+        return new Response(`${since === "1" ? "" : sent}data: [DONE]\n\n`, { headers });
+      },
+    }).create({ idempotencyKey: "environment-1", profile: { name: "worker" } });
+    const read = async (since?: string) => {
+      const events: AgentEnvironmentEvent[] = [];
+      let failure: unknown;
+      try {
+        for await (const event of environment.stream({
+          prompt: "work",
+          sessionId: run.sessionId,
+          turnId: "turn-1",
+          executionId: "run-1",
+          ...(since === undefined ? {} : { lastEventId: since }),
+        })) events.push(event);
+      } catch (error) {
+        failure = error;
+      }
+      return { events: events.map(({ id, type }) => ({ id, type })), failure };
+    };
+    return { bridge, environment, read };
+  };
+  const cancelledEvents = [{ id: "1:0", type: "status" }];
+
   it.each(["1:0", "1"])(
     "is named by the close when its stream is resumed after the word that it was cancelled, from %s",
     async (lastEventId) => {
-      const resume = async (status: string) => {
-        let control: AgentExactRunControlRef | undefined;
-        const environment = await createCliBridgeProvider({
-          baseUrl,
-          defaultModel: "opencode/model",
-          fetch: async (url, init) => {
-            const { pathname } = new URL(String(url));
-            const body = init?.body === undefined
-              ? undefined
-              : JSON.parse(String(init.body)) as Record<string, unknown>;
-            if (pathname.endsWith("/cancel")) {
-              return Response.json({
-                operationId: body!.operationId,
-                requestDigest: body!.requestDigest,
-                run: body!.run,
-                status: "accepted",
-                effect: "not_live",
-              });
-            }
-            if (!pathname.endsWith("/chat/completions")) return runAnswer(control!, status);
-            control ??= {
-              runId: String(body!.run_id),
-              provider: String(body!.provider),
-              environmentId: String(body!.environment_id),
-              sessionId: String(body!.session_id),
-              executionId: String(body!.execution_id),
-              requestDigest: run.requestDigest,
-            };
-            const headers = runHeaders(control);
-            if (body!.stream === false) {
-              return Response.json(
-                { error: { type: "run_cancelled", message: "cancelled" } },
-                { status: 409, headers: { ...headers, "content-type": "application/json" } },
-              );
-            }
-            const since = new Headers(init?.headers as HeadersInit).get("last-event-id");
-            return new Response(`${since === "1" ? "" : cancelledFrame}data: [DONE]\n\n`, { headers });
-          },
-        }).create({ idempotencyKey: "environment-1", profile: { name: "worker" } });
-        const read = async (since?: string) => {
-          const ids: (string | undefined)[] = [];
-          for await (const event of environment.stream({
-            prompt: "work",
-            sessionId: run.sessionId,
-            turnId: "turn-1",
-            executionId: "run-1",
-            ...(since === undefined ? {} : { lastEventId: since }),
-          })) ids.push(event.id);
-          return ids;
-        };
-        expect(await read()).toEqual(["1:0"]);
-        const failure = await read(lastEventId).then(() => undefined, (error: unknown) => error);
-        return { control, failure, answer: await environment.destroy!() };
-      };
+      const proven = await cancelledTurn(cancelledFrame);
+      expect(await proven.read()).toEqual({ events: cancelledEvents, failure: undefined });
+      expect(await proven.read(lastEventId)).toEqual({ events: [], failure: undefined });
+      expect(await proven.environment.destroy!()).toBeUndefined();
 
-      expect(await resume("cancelled")).toMatchObject({ failure: undefined, answer: undefined });
-      const unproven = await resume("unknown");
-      expect(unproven.answer).toEqual({ agentMayStillBeRunning: [unproven.control] });
-      expect(unproven.failure).toMatchObject({
-        message: expect.stringContaining("ended without proof: its agent may still be running"),
+      const unproven = await cancelledTurn(cancelledFrame);
+      unproven.bridge.status = "unknown";
+      await unproven.read();
+      const { failure } = await unproven.read(lastEventId);
+      expect(failure).toBeInstanceOf(CliBridgeRunEndUnprovenError);
+      expect(failure).toMatchObject({ controlRef: unproven.bridge.control });
+      expect(await unproven.environment.destroy!()).toEqual({
+        agentMayStillBeRunning: [unproven.bridge.control],
       });
     },
   );
 
-  it("is named by the close of its environment, also when only the session's close finds out", async () => {
-    let control: AgentExactRunControlRef | undefined;
-    let sessionDigest = "";
-    let end = "done";
+  it("is not over while the Bridge still calls it active, and can be read again from the same event", async () => {
+    const { bridge, environment, read } = await cancelledTurn(cancelledFrame);
+    await read();
+    bridge.status = "running";
+    const active = await read("1:0");
+    expect(active.failure).not.toBeInstanceOf(CliBridgeRunEndUnprovenError);
+    expect(active.failure).toMatchObject({
+      message: expect.stringContaining("remained active after its stream ended"),
+    });
+    bridge.status = "cancelled";
+    expect(await read("1:0")).toEqual({ events: [], failure: undefined });
+    expect(await environment.destroy!()).toBeUndefined();
+  });
+
+  it("is not reported as cancelled when its resumed stream had said completed", async () => {
+    const proven = await cancelledTurn(completedFrame);
+    expect((await proven.read("0")).events.map(({ type }) => type)).toEqual(["message.part.updated", "status"]);
+
+    const unproven = await cancelledTurn(completedFrame);
+    unproven.bridge.status = "unknown";
+    const { events, failure } = await unproven.read("0");
+    expect(events.map(({ type }) => type)).not.toContain("status");
+    expect(failure).toBeInstanceOf(CliBridgeRunEndUnprovenError);
+    expect(await unproven.environment.destroy!()).toEqual({
+      agentMayStillBeRunning: [unproven.bridge.control],
+    });
+  });
+
+  it("names itself to the reader of a live stream that ended without a word", async () => {
+    const { bridge, read } = await cancelledTurn("");
+    bridge.status = "unknown";
+    const { failure } = await read();
+    expect(failure).toBeInstanceOf(CliBridgeRunEndUnprovenError);
+    expect(failure).toMatchObject({ controlRef: bridge.control });
+  });
+
+  /** An environment that closes its native sessions, with one completed turn in each of `sessionIds`. */
+  const nativeSessions = async (sessionIds: readonly string[]) => {
+    const turns = new Map<string, { digest: string; end: string; closed: boolean; control?: AgentExactRunControlRef }>();
+    const down = new Set<string>();
     const closes: string[] = [];
-    const sessionView = (runId: string | null, status: string) => ({
-      id: run.sessionId,
+    const view = (id: string, status: string) => ({
+      id,
       object: "session",
-      create_request_digest: sessionDigest,
+      create_request_digest: turns.get(id)!.digest,
       backend: "pi",
       model: "pi/model",
       status,
-      run_id: runId,
+      run_id: turns.get(id)!.control?.runId ?? null,
       internal_session_id: null,
       turns: 0,
       created_at: "2027-01-02T08:00:00.000Z",
@@ -212,32 +274,20 @@ describe("a run that ended without proof", () => {
       capabilities: defaultCliBridgeCapabilities("pi"),
       closeNativeSessionsOnDestroy: true,
       fetch: async (url, init) => {
-        const { pathname } = new URL(String(url));
+        const [, , kind, id, action] = new URL(String(url)).pathname.split("/");
         const body = init?.body === undefined
           ? undefined
           : JSON.parse(String(init.body)) as Record<string, unknown>;
-        if (pathname === "/v1/sessions") {
-          sessionDigest = canonicalCandidateDigest(body!);
-          return Response.json(sessionView(null, "idle"), { status: 201 });
+        if (kind === "sessions" && id === undefined) {
+          const created = String(body!.id);
+          turns.set(created, { digest: canonicalCandidateDigest(body!), end: "done", closed: false });
+          return Response.json(view(created, "idle"), { status: 201 });
         }
-        if (pathname.endsWith("/turns")) {
-          control = {
-            runId: String(body!.run_id),
-            provider: String(body!.provider),
-            environmentId: String(body!.environment_id),
-            sessionId: run.sessionId,
-            executionId: String(body!.execution_id),
-            requestDigest: run.requestDigest,
-          };
-          return Response.json({
-            session: sessionView(null, "running"),
-            run: { ...control, id: control.runId, status: "running", terminal: false },
-            context_boundary: null,
-          }, { status: 202 });
-        }
-        if (pathname.endsWith("/events")) {
+        if (kind === "runs") {
+          const turn = [...turns.values()].find(({ control }) => control?.runId === id)!;
+          if (action !== "events") return runAnswer(turn.control!, turn.end);
           const envelope = {
-            runId: control!.runId,
+            runId: id,
             eventId: "event-1",
             sequence: 1,
             cursor: "1",
@@ -246,29 +296,75 @@ describe("a run that ended without proof", () => {
             event: { type: "status", status: "completed" },
           };
           return new Response(`id: 1\nevent: status\ndata: ${JSON.stringify(envelope)}\n\n`, {
-            headers: runHeaders(control!),
+            headers: runHeaders(turn.control!),
           });
         }
-        if (pathname === `/v1/runs/${control!.runId}`) return runAnswer(control!, end);
-        if (pathname.endsWith("/close")) {
-          closes.push(pathname);
-          return Response.json({ closed: true, session: sessionView(control!.runId, "closed") });
+        const turn = turns.get(id!)!;
+        if (action === "turns") {
+          const session = view(id!, "running");
+          turn.control = {
+            runId: String(body!.run_id),
+            provider: String(body!.provider),
+            environmentId: String(body!.environment_id),
+            sessionId: id!,
+            executionId: String(body!.execution_id),
+            requestDigest: digest(String(body!.run_id)),
+          };
+          return Response.json({
+            session,
+            run: { ...turn.control, id: turn.control.runId, status: "running", terminal: false },
+            context_boundary: null,
+          }, { status: 202 });
         }
-        return Response.json(sessionView(control!.runId, closes.length > 0 ? "closed" : "idle"));
+        if (action === "close") {
+          closes.push(id!);
+          if (down.has(id!)) return new Response("down", { status: 503 });
+          turn.closed = true;
+          return Response.json({ closed: true, session: view(id!, "closed") });
+        }
+        return Response.json(view(id!, turn.closed ? "closed" : "idle"));
       },
     }).create({ idempotencyKey: "environment-1", profile: { name: "worker", harness: "pi" } });
-
-    for await (const _event of environment.stream({
-      prompt: "work",
-      sessionId: run.sessionId,
-      turnId: "turn-1",
-      executionId: "run-1",
-    })) {
-      // The turn ends here, so the environment keeps no run to cancel.
+    for (const sessionId of sessionIds) {
+      for await (const _event of environment.stream({
+        prompt: "work",
+        sessionId,
+        turnId: `turn-${sessionId}`,
+        executionId: `run-${sessionId}`,
+      })) {
+        // The turn ends here, so the environment keeps no run to cancel.
+      }
     }
-    end = "unknown";
+    return { environment, turns, down, closes };
+  };
 
-    expect(await environment.destroy!()).toEqual({ agentMayStillBeRunning: [control] });
-    expect(closes).toEqual([`/v1/sessions/${run.sessionId}/close`]);
+  it("is named by the close of its environment, also when only the session's close finds out", async () => {
+    const { environment, turns, closes } = await nativeSessions(["session-1"]);
+    turns.get("session-1")!.end = "unknown";
+
+    expect(await environment.destroy!()).toEqual({
+      agentMayStillBeRunning: [turns.get("session-1")!.control],
+    });
+    expect(closes).toEqual(["session-1"]);
+  });
+
+  it("does not stay in an open session because another session could not be closed", async () => {
+    const { environment, turns, down, closes } = await nativeSessions(["session-1", "session-2", "session-3"]);
+    down.add("session-1").add("session-2");
+    turns.get("session-3")!.end = "unknown";
+
+    const failure = await environment.destroy!().then(() => undefined, (error: unknown) => error);
+    expect(closes).toEqual(["session-1", "session-2", "session-3"]);
+    expect((failure as AggregateError).errors.map(String)).toEqual([
+      "Error: cli-bridge session close returned HTTP 503",
+      "Error: cli-bridge session close returned HTTP 503",
+    ]);
+
+    // Asked again, it closes what is left and still names the run.
+    down.clear();
+    expect(await environment.destroy!()).toEqual({
+      agentMayStillBeRunning: [turns.get("session-3")!.control],
+    });
+    expect(closes).toEqual(["session-1", "session-2", "session-3", "session-1", "session-2"]);
   });
 });

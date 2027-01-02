@@ -1779,10 +1779,15 @@ describe("createCliBridgeProvider", () => {
 
   it("lets authoritative cancellation replace a raced completion after a cursor", async () => {
     let requests = 0;
+    let statusReads = 0;
     const provider = createCliBridgeProvider({
       baseUrl: "http://bridge.local",
       defaultModel: "opencode",
       fetch: async (url, init) => {
+        if (init?.method === "GET") {
+          statusReads += 1;
+          return runResponse("raced-cancel", "cancelled", true);
+        }
         requests += 1;
         const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
         if (body.stream === false) {
@@ -1827,6 +1832,7 @@ describe("createCliBridgeProvider", () => {
     })) events.push(event);
 
     expect(requests).toBe(2);
+    expect(statusReads).toBe(1);
     expect(events.map((event) => event.type)).toEqual([
       "message.part.updated",
       "status",

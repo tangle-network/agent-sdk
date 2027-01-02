@@ -141,7 +141,7 @@ Replay and result reads fail loudly after cli-bridge's configured replay retenti
 Stopping a `session.events()` reader detaches only that replay observer.
 Stopping a direct `environment.stream()` reader or destroying the environment cancels its active bridge runs and waits for terminal confirmation.
 When the only uncertainty is whether a run's agent stopped, `environment.destroy()` still closes the environment and resolves with `{ agentMayStillBeRunning: [run] }`. That agent can go on working on the Bridge's machine and use its account. Cancelling that run alone still fails.
-If a different run's cancellation also fails, `destroy()` rejects with an `AggregateError`. Import `CliBridgeCancellationUnprovenError` from this package and look for `cause instanceof CliBridgeCancellationUnprovenError` in `error.errors`. Each match carries the exact `controlRef` of an agent that may still be working.
+If a cancellation or native session close also fails, `destroy()` rejects with `CliBridgeEnvironmentCloseError`. Read `agentMayStillBeRunning` for the exact run references and `errors` for the failures. This also applies when the Bridge can't confirm the cancellation and then fails to close the same session. Check the references before starting more work. A single run's `cancel()` can instead throw `CliBridgeCancellationUnprovenError` with its `controlRef`.
 By default, destroying an environment leaves terminal native sessions open for later turns.
 A later environment continues such a session: dispatch a turn with its `sessionId` from an environment created with the same profile, model, working directory, environment variables and provider options. The environment's `name`, `metadata` and `idempotencyKey` can differ. When something the session was created with did change, the turn is refused, and the error names it.
 An isolated session can occupy an executor slot between turns. A private graph runner with exclusive ownership can set `closeNativeSessionsOnDestroy: true` and destroy the environment after saving its result and transcript.
@@ -151,7 +151,7 @@ For manual cleanup, call `closeExactCliBridgeSession(options, controlRef)` once 
 The provider verifies the exact run and session before it closes the session.
 Repeat cleanup of the same closed session succeeds without sending another close request.
 When the Bridge does not know how that run ended, the session is closed and the call fails with `CliBridgeSessionCloseUnprovenError`, whose `controlRef` names the run: its agent may still be working. Repeating the call answers the same. Start no second run of that work before someone has looked.
-Reading such a run again, as `session.events()` does after a restart, fails at the end of its stream instead of reporting a completed turn.
+Reading such a run again, as `session.events()` does after a restart, fails at the end of its stream with `CliBridgeRunEndUnprovenError` instead of reporting a completed turn. Its `controlRef` names the run.
 Keep the `controlRef` from durable admission so a process restart can perform the same cleanup.
 
 A route with a native session also exposes typed interactions, steering and native continuation; see [Native sessions](#native-sessions).

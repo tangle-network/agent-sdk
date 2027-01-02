@@ -32,6 +32,7 @@ import {
   cancelCliBridgeRun,
   cancelExactCliBridgeRun,
   CliBridgeCancellationUnprovenError,
+  CliBridgeEnvironmentCloseError,
   CliBridgeSessionCloseUnprovenError,
   closeExactCliBridgeSession,
   getCliBridgeRun,
@@ -343,6 +344,13 @@ export function createCliBridgeEnvironment(
         // The caller of a single cancel asked whether that run stopped, so there the missing proof is
         // an error. Closing the environment has its own work to finish, and says which run is unproven.
         const unproven: AgentExactRunControlRef[] = [];
+        // A rejected close has no result. Keep its recovery references alongside the failures.
+        const checkFailures = (failures: unknown[], message: string) => {
+          if (!failures.length) return;
+          if (unproven.length) throw new CliBridgeEnvironmentCloseError(failures, message, unproven);
+          if (failures.length === 1) throw failures[0];
+          throw new AggregateError(failures, message);
+        };
         if (args.cancelRunsOnDestroy) {
           const cancellations = await Promise.allSettled(
             Array.from(runs.values()).map(async (run) => {
@@ -356,35 +364,35 @@ export function createCliBridgeEnvironment(
               return snapshot;
             }),
           );
-          const failures: unknown[] = cancellations.flatMap((result) =>
-            result.status === "rejected" ? [result.reason] : [],
-          );
-          // A failed close has no return value. Keep every unproven run in the rejection too.
-          if (!failures.every((error) => error instanceof CliBridgeCancellationUnprovenError)) {
-            if (failures.length === 1) throw failures[0];
-            throw new AggregateError(failures, "cli-bridge environment cancellation failed");
-          }
-          for (const error of failures) unproven.push(error.controlRef);
+          const failures = cancellations.flatMap((result) => {
+            if (result.status === "fulfilled") return [];
+            if (!(result.reason instanceof CliBridgeCancellationUnprovenError)) return [result.reason];
+            unproven.push(result.reason.controlRef);
+            return [];
+          });
+          checkFailures(failures, "cli-bridge environment cancellation failed");
         }
         // A replay reader can bind a control reference without owning the runner.
         // Only a fresh native session and its exact terminal run permit this close.
         if (args.cancelRunsOnDestroy && options.closeNativeSessionsOnDestroy === true) {
+          // One session that cannot be closed keeps no other one open. The caller can destroy again:
+          // a session that is closed by then answers without a second close.
+          const failures: unknown[] = [];
           for (const [id, pending] of nativeSessions) {
-            const session = await pending;
-            if (!session.created) continue;
-            const control = sessions.get(id)?.current.controlRef;
-            if (!control) continue;
             try {
-              await closeExactCliBridgeSession(options, control, destroyOptions?.signal);
+              if (!(await pending).created) continue;
+              const control = sessions.get(id)?.current.controlRef;
+              if (control) await closeExactCliBridgeSession(options, control, destroyOptions?.signal);
             } catch (error) {
-              // Closing frees the session's slot and can stop what is left of an unproven run. When it
-              // fails there, the answer below already names that run.
               destroyOptions?.signal?.throwIfAborted();
-              if (unproven.some((run) => run.runId === control.runId)) continue;
-              if (!(error instanceof CliBridgeSessionCloseUnprovenError)) throw error;
-              unproven.push(error.controlRef);
+              // Only a confirmed session close can repeat a cancellation's uncertain outcome.
+              // A failed close still needs a retry, even for that same run.
+              if (error instanceof CliBridgeSessionCloseUnprovenError) {
+                if (!unproven.some((run) => run.runId === error.controlRef.runId)) unproven.push(error.controlRef);
+              } else failures.push(error);
             }
           }
+          checkFailures(failures, "cli-bridge environment session close failed");
         }
         cleanupConfirmed = true;
         args.onDestroyed?.();
