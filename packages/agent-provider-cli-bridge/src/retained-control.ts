@@ -52,6 +52,17 @@ export class CliBridgeSessionCloseUnprovenError extends Error {
 }
 
 /**
+ * The run is over and the Bridge does not know how it ended, so the run's agent may still be working.
+ * Reading its events again does not change that.
+ */
+export class CliBridgeRunEndUnprovenError extends Error {
+  override readonly name = "CliBridgeRunEndUnprovenError";
+  constructor(readonly controlRef: AgentExactRunControlRef) {
+    super(`cli-bridge run "${controlRef.runId}" ended without proof: its agent may still be running`);
+  }
+}
+
+/**
  * Release one terminal native session using the exact retained run it last owned. It closes the
  * session of a run whose end is unknown too, and then fails with `CliBridgeSessionCloseUnprovenError`.
  */

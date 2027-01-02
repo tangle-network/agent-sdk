@@ -70,7 +70,11 @@ export { MAX_CLI_BRIDGE_TIMEOUT_MS } from "./provider-options.js";
 export type { CliBridgeRunLookupInput } from "./retained-control.js";
 export { cliBridgeControls, type CliBridgeControls } from "./controls.js";
 export { safeEndpointFromBaseUrl } from "./observation.js";
-export { CliBridgeSessionCloseUnprovenError, closeExactCliBridgeSession } from "./retained-control.js";
+export {
+  CliBridgeRunEndUnprovenError,
+  CliBridgeSessionCloseUnprovenError,
+  closeExactCliBridgeSession,
+} from "./retained-control.js";
 export { CliBridgeInteractiveError } from "./interactive.js";
 export {
   CliBridgeListingError,
