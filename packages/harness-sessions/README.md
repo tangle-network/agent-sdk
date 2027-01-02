@@ -98,6 +98,7 @@ Projections trim; the reader never does:
 
 - `toChatMessages(session)`: agent-eval's chat-with-tools messages.
 - `toOtlpSpans(session)`: contract spans (`@tangle-network/agent-trace-contract`), one LLM span per model call and one TOOL span per tool call.
+  When a response names tool calls, its LLM span carries `tangle.harness_session.requested_tool_calls`, the number of distinct request IDs seen in its assistant messages. This count survives `contentChars: 0`. It can reveal a missing tool span. It cannot tell you which requests ran or succeeded. Absence leaves the request count unknown.
 - `toTurns(session)`: the blog's turns, with the model, usage and error of each assistant turn.
 
 ### Recorded command exits

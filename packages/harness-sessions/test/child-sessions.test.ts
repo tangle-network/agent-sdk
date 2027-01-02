@@ -30,6 +30,12 @@ describe('recorded Kimi child sessions', () => {
         }).usage).toEqual(session.usage)
         const spans = toOtlpSpans(session, { contentChars: 0 })
         expect(validateTraceSpans(spans).findings.filter((finding) => finding.severity === 'error')).toEqual([])
+        if (ref.nativeSessionId === 'parent') {
+          // Fourteen requests across nine turns, including two batches of three.
+          const turns = spans.filter((span) => span.name === 'llm.call')
+          expect(turns.map((turn) => turn.attributes['tangle.harness_session.requested_tool_calls']))
+            .toEqual([1, 1, 3, 3, 2, 2, 1, 1, undefined])
+        }
         expect(spans[0]!.attributes['tangle.harness_session.parent'] ?? null).toBe(ref.parentNativeSessionId)
         expect(session.servedModels).toEqual({})
         return session
