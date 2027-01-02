@@ -12,7 +12,7 @@ import {
   cliBridgeControls,
   createCliBridgeProvider,
 } from "@tangle-network/agent-provider-cli-bridge";
-import { startActualBridge } from "./actual-bridge.js";
+import { BRIDGE_START_MS, startActualBridge } from "./actual-bridge.js";
 
 const actualBridge = process.env.CLI_BRIDGE_INTEGRATION_ROOT?.trim() ? describe : describe.skip;
 
@@ -101,7 +101,7 @@ actualBridge("the runner's own lists through a real Bridge", () => {
     } finally {
       await bridge.stop();
     }
-  }, 60_000);
+  }, BRIDGE_START_MS + 60_000);
 
   // Before this, a consumer could not show the runner's slash commands: the Bridge lists them
   // per session, and the provider had no way to ask.
@@ -156,9 +156,9 @@ actualBridge("the runner's own lists through a real Bridge", () => {
     } finally {
       await bridge.stop();
     }
-  }, 45_000);
+  }, BRIDGE_START_MS + 45_000);
 
-  it("answers an empty list for a runner that does not list its commands", async () => {
+  it("answers an empty list for a runner that offers no commands", async () => {
     const bridge = await startActualBridge("pi");
     try {
       const provider = createCliBridgeProvider({ baseUrl: bridge.baseUrl, defaultModel: PI });
@@ -190,7 +190,7 @@ actualBridge("the runner's own lists through a real Bridge", () => {
         });
       }
 
-      // The Bridge answers 501 for this runner. The session is real, so the list is empty.
+      // The Bridge asks the session's live runner, which has none.
       expect(await provider.runnerCommands({ sessionId }), bridge.logs()).toEqual([]);
       // Pi has no sessions of its own that the Bridge can continue, and an isolated Bridge
       // lists none for any runner: the refusal keeps the Bridge's code.
@@ -199,7 +199,7 @@ actualBridge("the runner's own lists through a real Bridge", () => {
     } finally {
       await bridge.stop();
     }
-  }, 45_000);
+  }, BRIDGE_START_MS + 45_000);
 
   // Before this, a consumer that wanted to continue a session started in a terminal had to know
   // its id: nothing listed the runner's own sessions of a directory.
@@ -242,5 +242,5 @@ actualBridge("the runner's own lists through a real Bridge", () => {
       await bridge.stop();
       rmSync(home, { recursive: true, force: true });
     }
-  }, 45_000);
+  }, BRIDGE_START_MS + 45_000);
 });

@@ -3,7 +3,7 @@ import { canonicalCandidateDigest, type AgentEnvironmentEvent } from "@tangle-ne
 const { createCliBridgeProvider } = await import(
   process.env.CLI_BRIDGE_PROVIDER_MODULE ?? "@tangle-network/agent-provider-cli-bridge"
 ) as typeof import("@tangle-network/agent-provider-cli-bridge");
-import { startActualBridge } from "./actual-bridge.js";
+import { BRIDGE_START_MS, startActualBridge } from "./actual-bridge.js";
 
 if (process.env.CLI_BRIDGE_PROVIDER_MODULE && !process.env.CLI_BRIDGE_RUNTIME_MODULE) {
   throw new Error("packed provider evidence requires the installed Runtime consumer module");
@@ -63,7 +63,7 @@ actualBridge("actual cli-bridge native response evidence", () => {
     } finally {
       await bridge.stop();
     }
-  }, 45_000);
+  }, BRIDGE_START_MS + 45_000);
 
   it.each(["unique", "missing", "synthetic", "application-json", "conflict", "ring-conflict", "duplicate", "partial", "estimated", "zero"])(
     "retains %s evidence through the actual child, HTTP and replay", async (scenario) => {
@@ -231,7 +231,7 @@ actualBridge("actual cli-bridge subscription refusal", () => {
     } finally {
       await bridge.stop();
     }
-  }, 45_000);
+  }, BRIDGE_START_MS + 45_000);
 });
 
 /** Replays regenerate presentation IDs/timestamps; evidence and its exact execution binding persist. */

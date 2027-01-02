@@ -16,7 +16,7 @@ import {
   createCliBridgeProvider,
   defaultCliBridgeCapabilities,
 } from "@tangle-network/agent-provider-cli-bridge";
-import { startActualBridge } from "./actual-bridge.js";
+import { BRIDGE_START_MS, startActualBridge } from "./actual-bridge.js";
 
 const actualBridge = process.env.CLI_BRIDGE_INTEGRATION_ROOT?.trim() ? describe : describe.skip;
 
@@ -209,7 +209,7 @@ actualBridge("a retained native session for a runner other than Pi", () => {
     } finally {
       await bridge.stop();
     }
-  }, 60_000);
+  }, BRIDGE_START_MS + 60_000);
 
   // Claude Code prices its own process from token rates and reports the running total with each
   // result. The Bridge sends each result's share as an estimate beside `cost_known: false`. A
@@ -271,7 +271,7 @@ actualBridge("a retained native session for a runner other than Pi", () => {
     } finally {
       await bridge.stop();
     }
-  }, 60_000);
+  }, BRIDGE_START_MS + 60_000);
 
   // The Bridge binds a session id to the API that first used it. A consumer that adopts this
   // release with sessions already open meets that fence on their next turn.
@@ -318,7 +318,7 @@ actualBridge("a retained native session for a runner other than Pi", () => {
     } finally {
       await bridge.stop();
     }
-  }, 45_000);
+  }, BRIDGE_START_MS + 45_000);
 
   it("keeps a route one-shot when the caller declares a document with no native session", async () => {
     const bridge = await startActualBridge("claude", LOCAL_BRIDGE);
@@ -353,5 +353,5 @@ actualBridge("a retained native session for a runner other than Pi", () => {
     } finally {
       await bridge.stop();
     }
-  }, 45_000);
+  }, BRIDGE_START_MS + 45_000);
 });

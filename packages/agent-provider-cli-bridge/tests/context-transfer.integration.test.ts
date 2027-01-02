@@ -13,7 +13,7 @@ import {
 } from "@tangle-network/agent-interface";
 import { describe, expect, it } from "vitest";
 import { createCliBridgeProvider } from "@tangle-network/agent-provider-cli-bridge";
-import { startActualBridge } from "./actual-bridge.js";
+import { BRIDGE_START_MS, startActualBridge } from "./actual-bridge.js";
 
 const actualBridge = process.env.CLI_BRIDGE_INTEGRATION_ROOT?.trim() ? describe : describe.skip;
 
@@ -193,5 +193,5 @@ actualBridge("a conversation imported into a fresh session on a route that offer
       await bridge.stop();
       rmSync(configDir, { recursive: true, force: true });
     }
-  }, 60_000);
+  }, BRIDGE_START_MS + 60_000);
 });

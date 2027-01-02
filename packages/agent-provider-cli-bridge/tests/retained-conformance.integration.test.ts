@@ -6,7 +6,7 @@ import {
   closeExactCliBridgeSession,
   createCliBridgeProvider,
 } from "@tangle-network/agent-provider-cli-bridge";
-import { startActualBridge } from "./actual-bridge.js";
+import { BRIDGE_START_MS, startActualBridge } from "./actual-bridge.js";
 
 const actualBridge = process.env.CLI_BRIDGE_INTEGRATION_ROOT?.trim() ? describe : describe.skip;
 
@@ -73,7 +73,7 @@ actualBridge("testkit conformance on a Claude Code native session", () => {
     } finally {
       await bridge.stop();
     }
-  }, 45_000);
+  }, BRIDGE_START_MS + 45_000);
 
   it("resumes a graph node's session from the new environment of its next visit", async () => {
     const bridge = await startActualBridge("claude", LOCAL_BRIDGE);

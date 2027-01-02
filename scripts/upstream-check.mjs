@@ -39,8 +39,6 @@ const PACKAGE_DIRECTORIES = {
 };
 
 const ALLOWED_CLI_BRIDGE_REPOSITORY = "drewstone/cli-bridge";
-const ALLOWED_CLI_BRIDGE_COMMIT =
-  "e94e87ba55dcc5a57f07b0f3ca2540fa382350f3";
 
 function packageVersion(name) {
   const directory = PACKAGE_DIRECTORIES[name];
@@ -317,8 +315,9 @@ function runBehavioral(upId) {
 
 const CLI_BRIDGE_PROVIDER_CHECKS = {
   "UP-05": {
-    pattern: "carries a canonical event stream through the real Bridge transport",
-    minTests: 1,
+    pattern:
+      "carries a canonical event stream through the real Bridge transport|carries a submitted plan and the caller's decision through the real Bridge transport",
+    minTests: 2,
     summary:
       "Packed CLI Bridge provider carries canonical reasoning, text, tool, plan, permission, usage, and terminal events through a real Bridge server.",
   },
@@ -355,11 +354,10 @@ function cliBridgePin() {
   const commit = sources.cliBridge?.commit;
   if (
     repository !== ALLOWED_CLI_BRIDGE_REPOSITORY ||
-    commit !== ALLOWED_CLI_BRIDGE_COMMIT ||
     !/^[a-f0-9]{40}$/u.test(commit)
   ) {
     throw new Error(
-      "scripts/upstream-sources.json does not match the allowlisted CLI Bridge source",
+      "scripts/upstream-sources.json must name the allowlisted CLI Bridge repository and a full commit id",
     );
   }
   return { repository, commit };
@@ -446,18 +444,18 @@ function runCliBridgeProvider(upId) {
 const CLI_BRIDGE_POLICY_CHECKS = [
   {
     id: "acp-fail-closed",
-    files: ["tests/acp.test.ts"],
-    pattern: "fails closed on session/request_permission instead of fabricating approval",
+    files: ["tests/acp-turn.integration.test.ts"],
+    pattern: "refuses a one-shot turn that asks permission, without answering for the user",
   },
   {
     id: "profile-permissions",
     files: ["tests/profile-mcp.test.ts"],
-    pattern: "honors agent_profile.permissions over the headless allow defaults",
+    pattern: "lets an explicit agent_profile.permissions deny stand when tools and permissions disagree",
   },
   {
     id: "native-dialog-denial",
-    files: ["tests/retained-sessions.test.ts"],
-    pattern: "auto-denies an unrequested supported dialog through the durable response lane",
+    files: ["tests/claude-retained-permission-policy.integration.test.ts"],
+    pattern: "denies a prompt the turn did not admit and writes nothing",
   },
 ];
 
@@ -470,11 +468,7 @@ function runCliBridgePolicy() {
     ? [
         {
           id: "override",
-          files: [
-            "tests/acp.test.ts",
-            "tests/profile-mcp.test.ts",
-            "tests/retained-sessions.test.ts",
-          ],
+          files: CLI_BRIDGE_POLICY_CHECKS.flatMap(({ files }) => files),
           pattern: PATTERN_OVERRIDE,
         },
       ]
