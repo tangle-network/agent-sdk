@@ -27,6 +27,17 @@ import { assertCliBridgeRunId, runSnapshot, safeJson } from "./wire.js";
 
 const DEFAULT_CANCELLATION_WAIT_MS = 30_000;
 
+/**
+ * The Bridge gave no proof that the run's agent stopped: its answer or the run's end is unknown, or
+ * it has no record of the run. Asking again does not change that.
+ */
+export class CliBridgeCancellationUnprovenError extends Error {
+  override readonly name = "CliBridgeCancellationUnprovenError";
+  constructor(readonly controlRef: AgentExactRunControlRef) {
+    super(`cli-bridge did not prove cancellation for run "${controlRef.runId}": unknown`);
+  }
+}
+
 /** Release one terminal native session using the exact retained run it last owned. */
 export async function closeExactCliBridgeSession(
   options: CliBridgeProviderOptions,
@@ -226,7 +237,7 @@ async function performCliBridgeCancellation(
         `cli-bridge cannot safely cancel unknown run "${run.id}"`,
       );
     }
-    if (snapshot.terminal) return snapshot;
+    if (snapshot.terminal && snapshot.status !== "unknown") return snapshot;
   }
   const exactRequest = automaticCancellationRequest(run);
   const response = await waitForOperation(transport.fetch(
@@ -251,19 +262,15 @@ async function performCliBridgeCancellation(
     response.status,
     responseText,
   );
-  if (
-    acknowledgement.status === "conflict" ||
-    acknowledgement.status === "unknown" ||
-    acknowledgement.effect === "unknown"
-  ) {
-    throw new Error(
-      `cli-bridge did not prove cancellation for run "${run.id}": ${acknowledgement.status}`,
-    );
+  if (acknowledgement.status === "conflict") {
+    throw new Error(`cli-bridge did not prove cancellation for run "${run.id}": conflict`);
   }
+  if (acknowledgement.status === "unknown" || acknowledgement.effect === "unknown") {
+    throw new CliBridgeCancellationUnprovenError(exactRequest.run);
+  }
+  // "Not live" says that the Bridge has nothing to cancel. How the run ended is in its own record.
   if (acknowledgement.effect === "cancelled") {
-    snapshot = exactTerminalCancellationSnapshot(run, "cancelled");
-  } else if (acknowledgement.effect === "not_live") {
-    snapshot = exactTerminalCancellationSnapshot(run, "unknown");
+    snapshot = exactCancelledSnapshot(run);
   }
   while (snapshot === null || !snapshot.terminal) {
     const remainingMs = deadline - Date.now();
@@ -275,13 +282,12 @@ async function performCliBridgeCancellation(
       Math.min(remainingMs, 30_000),
       signal,
     );
-    if (snapshot === null) {
-      throw new Error(`cli-bridge lost run "${run.id}" before confirming cancellation`);
-    }
+    if (snapshot === null) throw new CliBridgeCancellationUnprovenError(exactRequest.run);
   }
   if (!snapshot?.terminal) {
     throw new Error(`cli-bridge run "${run.id}" did not confirm terminal cancellation`);
   }
+  if (snapshot.status === "unknown") throw new CliBridgeCancellationUnprovenError(exactRequest.run);
   for (const reader of run.readers) {
     reader.abort(
       new DOMException(`cli-bridge run ended ${snapshot.status}`, "AbortError"),
@@ -290,10 +296,7 @@ async function performCliBridgeCancellation(
   return snapshot;
 }
 
-function exactTerminalCancellationSnapshot(
-  run: CliBridgeRun,
-  status: "cancelled" | "unknown",
-): CliBridgeRunSnapshot {
+function exactCancelledSnapshot(run: CliBridgeRun): CliBridgeRunSnapshot {
   if (run.controlRef === undefined) {
     throw new Error("cli-bridge exact cancellation lost its bound run identity");
   }
@@ -301,7 +304,7 @@ function exactTerminalCancellationSnapshot(
     id: run.id,
     requestDigest: run.controlRef.requestDigest,
     controlRef: run.controlRef,
-    status,
+    status: "cancelled",
     terminal: true,
   };
 }
@@ -445,6 +448,7 @@ export async function getCliBridgeRun(
   }
   const snapshot = runSnapshot(responseText);
   bindCliBridgeRunSnapshot(run, snapshot);
+  if (snapshot.terminal) run.endUnproven = snapshot.status === "unknown";
   return snapshot;
 }
 

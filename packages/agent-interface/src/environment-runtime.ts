@@ -514,7 +514,23 @@ export interface AgentEnvironment {
     files: "same" | "restored";
     filesystemId: string;
   }>;
-  destroy?(options?: { signal?: AbortSignal }): Promise<void>;
+  /**
+   * Release this environment. A first call that resolves with nothing means it is gone. A provider
+   * whose environment is not a machine of its own can release it and still not prove that an agent
+   * in it stopped; it then resolves with {@link AgentEnvironmentDestroyResult} instead. Read the
+   * answer before you record the environment as destroyed. After such an answer, only a later one
+   * with no run left proves that the agents stopped; nothing does not.
+   */
+  destroy?(options?: { signal?: AbortSignal }): Promise<void | AgentEnvironmentDestroyResult>;
+}
+
+/** What `AgentEnvironment.destroy` answers when the environment closed and an agent may outlive it. */
+export interface AgentEnvironmentDestroyResult {
+  /**
+   * The runs whose agent the provider could not prove stopped. Each may still be running, change
+   * files and use its account. Empty only after an earlier answer: every run it named has stopped.
+   */
+  readonly agentMayStillBeRunning: readonly AgentExactRunControlRef[];
 }
 
 export interface AgentEnvironmentCapabilities {

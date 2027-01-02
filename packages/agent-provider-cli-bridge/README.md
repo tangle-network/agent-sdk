@@ -140,6 +140,7 @@ When `dispatch()` receives no `sessionId`, it creates one from that turn's stabl
 Replay and result reads fail loudly after cli-bridge's configured replay retention expires.
 Stopping a `session.events()` reader detaches only that replay observer.
 Stopping a direct `environment.stream()` reader or destroying the environment cancels its active bridge runs and waits for terminal confirmation.
+When the Bridge cannot prove that a run's agent stopped, `environment.destroy()` still closes the environment and resolves with `{ agentMayStillBeRunning: [run] }`. That agent can go on working on the Bridge's machine and use its account. Cancelling that run alone still fails.
 By default, destroying an environment leaves terminal native sessions open for later turns.
 A later environment continues such a session: dispatch a turn with its `sessionId` from an environment created with the same profile, model, working directory, environment variables and provider options. The environment's `name`, `metadata` and `idempotencyKey` can differ. When something the session was created with did change, the turn is refused, and the error names it.
 An isolated session can occupy an executor slot between turns. A private graph runner with exclusive ownership can set `closeNativeSessionsOnDestroy: true` and destroy the environment after saving its result and transcript.
